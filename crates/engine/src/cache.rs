@@ -19,11 +19,11 @@ use std::rc::Rc;
 use std::task::Waker;
 use std::time::{Duration, Instant};
 
-use sha1::{Digest, Sha1};
 use tsr_wire::peer::Block;
 use tsr_wire::torrent::{BLOCK, Info};
 
 use crate::Time;
+use crate::hasher::{Hash, Hasher};
 use crate::pool::{Pool, SLOT};
 use crate::quota::Quota;
 
@@ -130,6 +130,9 @@ pub struct PieceView {
 
 pub struct Cache {
     pool: Pool,
+    pub hasher: Hasher,
+    /// Pieces that are all here while their hashes are still to come.
+    unjudged: Vec<Key>,
     /// In slots.
     limit: u32,
     /// What the pieces may come to take, never above the limit.
@@ -176,6 +179,8 @@ impl Cache {
     pub fn new(limit: usize) -> Cache {
         Cache {
             pool: Pool::default(),
+            hasher: Hasher::default(),
+            unjudged: Vec::new(),
             limit: slots(limit),
             reserved: 0,
             torrents: BTreeMap::new(),
@@ -555,7 +560,7 @@ impl Cache {
         if self.buffer(ticket).is_none() {
             return Filled::Stale;
         }
-        let Key { torrent, piece } = ticket.key;
+        let torrent = ticket.key.torrent;
         let span = self.span(ticket.key);
         let Some(entry) = self.pieces.get_mut(&ticket.key) else {
             return Filled::Stale;
@@ -577,44 +582,68 @@ impl Cache {
                 break;
             }
             let length = length_of(&span, entry.hashed);
-            entry.hasher.update(&self.pool.get(slot.place)[..length]);
+            let data = &self.pool.get(slot.place)[..length];
+            self.hasher.update(&mut entry.hash, data);
             entry.hashed += 1;
         }
-        let whole = entry.hashed == entry.len();
-        let mut liars = Vec::new();
-        if whole {
-            let hash: [u8; 20] = std::mem::take(&mut entry.hasher).finalize().into();
-            if hash != self.torrents[&torrent].info.pieces[piece as usize] {
-                return Filled::Corrupt(piece, self.restart(ticket.key));
+        if entry.hashed == entry.len() {
+            if self.hasher.is_done(&entry.hash) {
+                return self.judge(ticket.key);
             }
-            entry.open = false;
-            entry.given = None;
-            for slot in &mut entry.blocks {
-                slot.state = State::Verified;
-            }
-            liars = entry.trial.take().map_or(liars, |trial| trial.liars());
+            self.unjudged.push(ticket.key);
         }
         let block = span.start + u64::from(ticket.block) * u64::from(BLOCK);
+        let came = block..block + u64::from(BLOCK);
+        for reader in &mut self.readers {
+            if reader.torrent == torrent && came.contains(&reader.pos) {
+                reader.wake();
+            }
+        }
+        self.note(torrent, false);
+        Filled::Stored
+    }
+
+    /// What came of a piece that was whole before its hash was known.
+    pub fn judged(&mut self) -> Option<(TorrentId, Filled)> {
+        let (pieces, hasher) = (&self.pieces, &mut self.hasher);
+        // It may be gone since, or not whole any more.
+        self.unjudged
+            .retain(|key| pieces.get(key).is_some_and(Piece::is_judged_next));
+        let done = |key: &Key| hasher.is_done(&pieces[key].hash);
+        let key = self.unjudged.iter().position(done)?;
+        let key = self.unjudged.swap_remove(key);
+        Some((key.torrent, self.judge(key)))
+    }
+
+    /// Compares the hash of a piece that is all here.
+    fn judge(&mut self, key: Key) -> Filled {
+        let Key { torrent, piece } = key;
+        let span = self.span(key);
+        let Some(entry) = self.pieces.get_mut(&key) else {
+            return Filled::Stale;
+        };
+        if self.hasher.finish(&mut entry.hash)
+            != self.torrents[&torrent].info.pieces[piece as usize]
+        {
+            return Filled::Corrupt(piece, self.restart(key));
+        }
+        entry.open = false;
+        entry.given = None;
+        for slot in &mut entry.blocks {
+            slot.state = State::Verified;
+        }
+        let liars = entry.trial.take().map(|trial| trial.liars());
         for reader in &mut self.readers {
             if reader.torrent != torrent {
                 continue;
             }
-            let came = match whole {
-                true => span.clone(),
-                false => block..block + u64::from(BLOCK),
-            };
-            if came.contains(&reader.pos) {
+            if span.contains(&reader.pos) {
                 reader.wake();
             }
-            if whole {
-                reader.unchecked.retain(|&(index, ..)| index != piece);
-            }
+            reader.unchecked.retain(|&(index, ..)| index != piece);
         }
-        self.note(torrent, whole);
-        match whole {
-            true => Filled::Verified(piece, liars),
-            false => Filled::Stored,
-        }
+        self.note(torrent, true);
+        Filled::Verified(piece, liars.unwrap_or_default())
     }
 
     /// Starts a wrong piece over and closes the readers that were given some of it. Returns who
@@ -867,6 +896,8 @@ mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::task::Wake;
 
+    use sha1::{Digest, Sha1};
+
     const TORRENT: TorrentId = 1;
     const PEER: PeerId = 5;
 
@@ -1091,6 +1122,56 @@ mod tests {
         cache.distrust(TORRENT, PEER);
         assert_eq!(ready(&cache, other), 2);
         assert_eq!(fill(&mut cache, 2, 0), Filled::Stored, "the rest is gone");
+    }
+
+    #[test]
+    fn nothing_of_a_piece_is_given_while_its_hash_is_awaited() {
+        let mut cache = cache(8, 16);
+        let reader = open(&mut cache, 0);
+        cache.hasher.turn(true);
+        // Held up, the thread cannot be done before it is looked at.
+        let fill_all = |cache: &mut Cache, piece, byte| {
+            let key = Key {
+                torrent: TORRENT,
+                piece,
+            };
+            let state = cache.pieces[&key].hash.state();
+            let held = state.lock().unwrap();
+            for block in 0..2 {
+                let ticket = begin(cache, piece, block).unwrap();
+                cache.buffer(&ticket).unwrap().fill(byte);
+                assert_eq!(cache.filled(&ticket), Filled::Stored);
+            }
+            assert!(!cache.has_ready(reader) && !cache.whole(TORRENT).any(|whole| whole == piece));
+            assert_eq!(cache.judged(), None);
+            drop(held);
+        };
+        let wait = |cache: &mut Cache| loop {
+            if let Some((TORRENT, filled)) = cache.judged() {
+                return filled;
+            }
+            std::thread::yield_now();
+        };
+        fill_all(&mut cache, 1, 1);
+        assert_eq!(wait(&mut cache), Filled::Corrupt(1, vec![PEER]));
+        // A block that was taken away is not made up for by a hash it was still part of.
+        fill_all(&mut cache, 0, 0);
+        cache.distrust(TORRENT, PEER);
+        cache.hasher.turn(false);
+        assert_eq!(cache.judged(), None);
+        cache.hasher.turn(true);
+        fill_all(&mut cache, 0, 0);
+        // No reader comes to it any more, but it is as good as checked.
+        cache.close(reader);
+        let other = open(&mut cache, 8);
+        assert!(held(&cache).contains(&0));
+        assert_eq!(wait(&mut cache), Filled::Verified(0, vec![]));
+        assert!(cache.whole(TORRENT).eq([0]) && !cache.closed(other));
+        // Nor is one missed that is gone.
+        fill_all(&mut cache, 4, 0);
+        cache.remove(TORRENT);
+        cache.hasher.turn(false);
+        assert_eq!(cache.judged(), None);
     }
 
     #[test]

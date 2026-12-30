@@ -180,6 +180,7 @@ impl Cache {
                 let span = self.span(key);
                 let mut readers = self.of(key.torrent).peekable();
                 piece.open
+                    && !piece.is_judged_next()
                     && !self.doubtful.contains(&key)
                     && !self.kept.contains(&key)
                     && readers.peek().is_some()
@@ -349,7 +350,7 @@ impl Cache {
             self.reserved -= piece.held;
             piece.open = true;
             piece.generation = generation;
-            piece.hasher = Sha1::new();
+            piece.hash = Hash::default();
             piece.hashed = 0;
         }
         self.reserved += piece.reserved();

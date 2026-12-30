@@ -5,7 +5,7 @@
 //! `peer` receives them. `keeper` takes whole pieces from the cache to `storage`. `state` has all
 //! that these share.
 //!
-//! All of it but `keystream` runs on one thread, in the tasks of a [`tokio::runtime::LocalRuntime`].
+//! All of it but `keystream` and `hasher` runs on one thread, in the tasks of a [`tokio::runtime::LocalRuntime`].
 
 mod address;
 mod announce;
@@ -15,6 +15,7 @@ mod connect;
 mod dht;
 pub mod fetch;
 pub mod file;
+mod hasher;
 mod http1;
 mod incoming;
 mod keeper;
@@ -239,6 +240,7 @@ impl Engine {
     pub fn new(config: Config) -> Engine {
         let shared = Shared::new(config);
         tokio::task::spawn_local(Rc::clone(&shared).run());
+        tokio::task::spawn_local(Rc::clone(&shared).judge());
         Engine { shared }
     }
 

@@ -223,6 +223,9 @@ impl World {
     /// One millisecond.
     fn step(&mut self) {
         self.now += MS;
+        while let Some((_, filled)) = self.cache.judged() {
+            self.judged(filled);
+        }
         self.post();
         for id in 0..self.remotes.len() {
             self.serve(id);
@@ -291,29 +294,33 @@ impl World {
                     self.remotes[id].sent += 1;
                     self.sent += u64::from(block.length);
                     let filled = self.swarm().finish(peer, &block, ticket.as_ref());
-                    let liars = match filled {
-                        Filled::Verified(_, liars) => liars,
-                        Filled::Corrupt(_, senders) => {
-                            self.swarm().fill_all();
-                            Some(senders).filter(|s| s.len() == 1).unwrap_or_default()
-                        }
-                        _ => Vec::new(),
-                    };
-                    for &liar in &liars {
-                        assert!(
-                            self.remotes[liar as usize].manner.lies > 0,
-                            "{liar} is honest"
-                        );
-                        self.swarm().leave(liar);
-                        self.cache.distrust(TORRENT, liar);
-                    }
-                    if !liars.is_empty() {
-                        self.plan();
-                    }
+                    self.judged(filled);
                     self.swarm().fill(peer);
                 }
             }
             self.post();
+        }
+    }
+
+    fn judged(&mut self, filled: Filled) {
+        let liars = match filled {
+            Filled::Verified(_, liars) => liars,
+            Filled::Corrupt(_, senders) => {
+                self.swarm().fill_all();
+                Some(senders).filter(|s| s.len() == 1).unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
+        for &liar in &liars {
+            assert!(
+                self.remotes[liar as usize].manner.lies > 0,
+                "{liar} is honest"
+            );
+            self.swarm().leave(liar);
+            self.cache.distrust(TORRENT, liar);
+        }
+        if !liars.is_empty() {
+            self.plan();
         }
     }
 
@@ -591,8 +598,15 @@ fn a_peer_that_flaps_holds_up_nobody() {
 /// A piece that is wrong is fetched again, and who was given some of it is told.
 #[test]
 fn wrong_pieces_are_fetched_again() {
+    for threaded in [false, true] {
+        wrong_pieces(threaded);
+    }
+}
+
+fn wrong_pieces(threaded: bool) {
     let liar = Manner { lies: 1, ..FAST };
     let mut world = World::new(100, 4, 32, &[liar]);
+    world.cache.hasher.turn(threaded);
     let player = world.play(0);
     while !world.cache.closed(world.players[player].reader) {
         world.step();
@@ -626,11 +640,14 @@ fn a_liar_in_a_swarm_is_found() {
         round_trip: 50 * MS,
         ..FAST
     };
-    for (lies, piece) in [(1, 64), (1, 256), (10, 64), (100, 64)] {
-        println!("one block in {lies} is wrong, pieces of {piece} blocks");
+    let cases = [(1, 64), (1, 256), (10, 64), (100, 64)];
+    for (at, (lies, piece)) in cases.into_iter().cycle().take(2 * cases.len()).enumerate() {
+        let threaded = at >= cases.len();
+        println!("one block in {lies} is wrong, pieces of {piece} blocks, {threaded}");
         let mut manners = [honest; 10];
         manners[3].lies = lies;
         let mut world = World::new(4000, piece, 1024, &manners);
+        world.cache.hasher.turn(threaded);
         let mut player = world.play(0);
         world.players[player].rate = 2500;
         let (mut cut, mut stalled) = (0, Duration::ZERO);

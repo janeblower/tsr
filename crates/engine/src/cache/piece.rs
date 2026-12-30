@@ -105,7 +105,8 @@ pub(super) struct Piece {
     pub(super) first: u32,
     /// How many blocks have a slot.
     pub(super) held: u32,
-    pub(super) hasher: Sha1,
+    /// Of the first blocks, and how many those are.
+    pub(super) hash: Hash,
     pub(super) hashed: u32,
     /// Every block is here or to come. A piece is closed when its hash has matched, or when only
     /// what was read of it is worth keeping; from then on blocks may be let go.
@@ -123,7 +124,7 @@ impl Piece {
             missing: blocks,
             first: 0,
             held: 0,
-            hasher: Sha1::new(),
+            hash: Hash::default(),
             hashed: 0,
             open: true,
             given: None,
@@ -139,11 +140,17 @@ impl Piece {
         })
     }
 
-    /// Whether a block may be given to a reader. What was wrong once is given only when checked.
+    /// Whether all of it is here and only its hash is to come.
+    pub(super) fn is_judged_next(&self) -> bool {
+        self.open && self.hashed == self.len()
+    }
+
+    /// Whether a block may be given to a reader. What was wrong once is given only when checked,
+    /// and what is about to be is not given before.
     pub(super) fn may_give(&self, slot: &Slot) -> bool {
         match slot.state {
             State::Verified => true,
-            State::Here => self.trial.is_none(),
+            State::Here => self.trial.is_none() && !self.is_judged_next(),
             _ => false,
         }
     }
@@ -194,7 +201,7 @@ impl Piece {
             }
         }
         if purged.first().is_some_and(|&first| first < self.hashed) {
-            self.hasher = Sha1::new();
+            self.hash = Hash::default();
             self.hashed = 0;
         }
         purged

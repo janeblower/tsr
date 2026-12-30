@@ -12,7 +12,7 @@ use tsr_wire::peer::{Block, Frame, Handshake, Message, PIECE_HEADER, bitfield_fi
 use tsr_wire::pex;
 use tsr_wire::torrent::MAX_SIZE;
 
-use crate::cache::{Filled, PeerId, Ticket, TorrentId};
+use crate::cache::{PeerId, Ticket, TorrentId};
 use crate::connect::{Met, Way, invalid, meet};
 use crate::metadata::Arrived;
 use crate::pool::SLOT;
@@ -431,35 +431,8 @@ impl Connection {
         torrent.worked(self.peer);
         self.fed = true;
         let mut swarm = torrent.swarm(&mut state.cache, now);
-        let liars = match swarm.finish(self.peer, &incoming.block, incoming.ticket.as_ref()) {
-            Filled::Stale | Filled::Stored => return,
-            Filled::Verified(piece, liars) => {
-                if state.quota.is_open() {
-                    torrent.has(piece);
-                }
-                liars
-            }
-            Filled::Corrupt(piece, senders) => {
-                swarm.fill_all();
-                crate::debug!(
-                    "piece {piece} of {:?} is wrong, sent by {} peers",
-                    torrent.name,
-                    senders.len()
-                );
-                if senders.len() == 1 {
-                    senders
-                } else {
-                    Vec::new()
-                }
-            }
-        };
-        for &liar in &liars {
-            torrent.ban(liar, &mut state.cache, now);
-        }
-        // What is checked can be stored, and makes room for more.
-        if !liars.is_empty() || state.cache.has_goal(self.torrent) {
-            state.plan(now);
-        }
+        let filled = swarm.finish(self.peer, &incoming.block, incoming.ticket.as_ref());
+        state.judged(self.torrent, filled, now);
     }
 
     fn message(

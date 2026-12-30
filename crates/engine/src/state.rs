@@ -6,8 +6,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, ErrorKind};
 use std::net::SocketAddr;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::thread::available_parallelism;
 use std::time::{Duration, Instant};
 
+use tokio::runtime::Handle;
 use tokio::sync::{Notify, Semaphore};
 use tokio::task::spawn_local;
 use tsr_utp::Endpoint;
@@ -17,7 +20,7 @@ use tsr_wire::torrent::Info;
 use tsr_wire::tracker::Announce;
 
 use crate::address::{Host, Rules};
-use crate::cache::{Cache, PeerId, Shift, TorrentId};
+use crate::cache::{Cache, Filled, PeerId, Shift, TorrentId};
 use crate::connect::{Met, Way};
 use crate::dht::{Dht, Udp};
 use crate::keystream::Maker;
@@ -437,7 +440,11 @@ impl Shared {
 
     /// Runs the clock while a torrent is open.
     pub async fn run(self: Rc<Shared>) {
+        let metrics = Handle::current().metrics();
+        let look = || (Instant::now(), metrics.worker_total_busy_duration(0));
+        let alone = available_parallelism().is_ok_and(|threads| threads.get() == 1);
         loop {
+            let mut last = look();
             while self
                 .state
                 .borrow()
@@ -447,8 +454,35 @@ impl Shared {
             {
                 tokio::time::sleep(TICK).await;
                 self.tick(Instant::now());
+                let now = look();
+                let (passed, busy) = (now.0 - last.0, now.1 - last.1);
+                last = now;
+                let hasher = &mut self.state.borrow_mut().cache.hasher;
+                // Without the hashes it has less to do: that does not turn the thread off.
+                let much = if hasher.is_on() {
+                    passed / 4
+                } else {
+                    passed * 3 / 4
+                };
+                hasher.turn(busy > much && !alone);
             }
+            self.state.borrow_mut().cache.hasher.turn(false);
             self.opened.notified().await;
+        }
+    }
+
+    /// Acts on the hashes made by another thread.
+    pub async fn judge(self: Rc<Shared>) {
+        let news = Arc::clone(&self.state.borrow().cache.hasher.news);
+        loop {
+            news.notified().await;
+            let mut state = self.state.borrow_mut();
+            while let Some((id, filled)) = state.cache.judged() {
+                state.judged(id, filled, Instant::now());
+                if let Some(torrent) = state.torrents.get_mut(&id) {
+                    torrent.send();
+                }
+            }
         }
     }
 
@@ -985,6 +1019,42 @@ impl State {
             }
         }
         self.shifted(shift, now);
+    }
+
+    /// Acts on what came of a block, or of a piece that was to be checked.
+    pub fn judged(&mut self, id: TorrentId, filled: Filled, now: Instant) {
+        let Some(torrent) = self.torrents.get_mut(&id) else {
+            return;
+        };
+        let liars = match filled {
+            Filled::Stale | Filled::Stored => return,
+            Filled::Verified(piece, liars) => {
+                if self.quota.is_open() {
+                    torrent.has(piece);
+                }
+                liars
+            }
+            Filled::Corrupt(piece, senders) => {
+                torrent.swarm(&mut self.cache, now).fill_all();
+                crate::debug!(
+                    "piece {piece} of {:?} is wrong, sent by {} peers",
+                    torrent.name,
+                    senders.len()
+                );
+                if senders.len() == 1 {
+                    senders
+                } else {
+                    Vec::new()
+                }
+            }
+        };
+        for &liar in &liars {
+            torrent.ban(liar, &mut self.cache, now);
+        }
+        // What is checked can be stored, and makes room for more.
+        if !liars.is_empty() || self.cache.has_goal(id) {
+            self.plan(now);
+        }
     }
 
     pub fn shifted(&mut self, shift: Shift, now: Instant) {
