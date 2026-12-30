@@ -2,7 +2,7 @@
 //! runs them all, and none holds the state while it waits.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{self, ErrorKind};
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -61,6 +61,8 @@ const CHOKED: Duration = Duration::from_secs(60);
 /// no more than 1024 files, and each torrent takes up to 2 * [`Limits::connections`] of these.
 const MAX_OPEN: usize = 8;
 const MAX_FILES: usize = 800;
+/// Torrents removed lately whose best peers are remembered, in case one is added again.
+const MAX_LEFT: usize = 8;
 /// Trackers asked at a time, for all torrents together.
 const MAX_ANNOUNCES: usize = 64;
 /// The same of one torrent, so that those that hang keep nobody else waiting.
@@ -112,6 +114,8 @@ pub struct State {
     pub quota: Quota,
     /// Bytes that torrents forgotten since the start had received and given.
     pub past: (u64, u64),
+    /// Torrents removed lately, and the peers that gave something.
+    left: VecDeque<(InfoHash, Vec<(SocketAddr, Way)>)>,
     last_torrent: TorrentId,
     ticks: u32,
 }
@@ -225,7 +229,7 @@ pub struct Address {
     reached: bool,
     /// Attempts since the peer last let us in.
     failures: u32,
-    /// It has sent a block over the last connection.
+    /// It has sent something of use over the last connection.
     worked: bool,
     /// When the last attempt ended, and when the next is due.
     ended: Instant,
@@ -256,6 +260,11 @@ impl Address {
         let due = self.next <= now || hurry && self.ended + soon <= now;
         due && self.task.is_none() && !self.own
     }
+
+    /// The lower, the earlier it is to be tried.
+    fn rank(&self, peer: &SocketAddr, ports: &Ports) -> (u32, bool, (bool, Source)) {
+        (self.failures, !self.worked, ports.rank(peer, self.source))
+    }
 }
 
 impl Shared {
@@ -282,6 +291,7 @@ impl Shared {
                 torrents: BTreeMap::new(),
                 quota: Quota::new(limits.upload),
                 past: (0, 0),
+                left: VecDeque::new(),
                 last_torrent: 0,
                 ticks: 0,
             }),
@@ -709,6 +719,14 @@ impl Shared {
         state.past.0 += torrent.downloaded;
         state.past.1 += torrent.uploaded;
         torrent.settled.notify_waiters();
+        // Of a magnet link without its files it is not known yet whether it is private.
+        if torrent.info.as_ref().is_some_and(|info| !info.private) {
+            let good = torrent.addresses.iter().filter(|(_, it)| it.worked);
+            let good = good.filter_map(|(&peer, it)| Some((peer, it.way?)));
+            let good: Vec<_> = good.take(state.limits.connections).collect();
+            state.left.truncate(MAX_LEFT - 1);
+            state.left.push_front((torrent.hash, good));
+        }
         true
     }
 
@@ -812,10 +830,7 @@ impl Shared {
         let idle = torrent.addresses.iter();
         let idle = idle.filter(|(_, address)| address.is_due(hurry, now));
         let mut idle: Vec<_> = idle
-            .map(|(&peer, address)| {
-                let rank = (address.failures, ports.rank(&peer, address.source));
-                (rank, peer, address.way)
-            })
+            .map(|(&peer, address)| (address.rank(&peer, &ports), peer, address.way))
             .collect();
         idle.sort_by_key(|&(rank, ..)| rank);
         for (_, peer, way) in idle.into_iter().take(room) {
@@ -965,7 +980,7 @@ impl State {
         let trackers = own.iter().map(|url| Tracker::new(url, Source::Tracker));
         let trackers = trackers.chain(others).collect();
         let (info, info_bytes) = info.unzip();
-        let torrent = Torrent {
+        let mut torrent = Torrent {
             id: self.last_torrent,
             hash,
             name,
@@ -998,6 +1013,19 @@ impl State {
             silent: 0,
             reported: false,
         };
+        if let Some(at) = self.left.iter().position(|(left, _)| *left == hash) {
+            let (_, peers) = self.left.remove(at).unwrap_or_default();
+            for (peer, way) in peers {
+                if peer.is_ipv6() && !shared.udp.v6() {
+                    continue;
+                }
+                torrent.remember(peer, Source::Pex, Instant::now());
+                if let Some(address) = torrent.addresses.get_mut(&peer) {
+                    address.worked = true;
+                    address.way = Some(way).filter(|way| !way.utp || self.limits.utp);
+                }
+            }
+        }
         self.torrents.insert(self.last_torrent, torrent);
         self.last_torrent
     }
@@ -1142,7 +1170,7 @@ impl State {
             };
         if peer.is_none() {
             entry.failures += 1;
-            entry.way = None;
+            (entry.way, entry.worked) = (None, false);
         }
         if let Some(peer) = peer.filter(|peer| torrent.links.remove(peer).is_some()) {
             torrent.metadata.leave(peer, now);
@@ -1294,11 +1322,9 @@ impl Torrent {
         let idle = self.addresses.iter().filter(|(other, address)| {
             address.task.is_none() && (own < MAX_PORTS || Host::of(other) == host)
         });
-        let rank = |(peer, address): &(&SocketAddr, &Address)| {
-            (address.failures, ports.rank(peer, address.source))
-        };
+        let rank = |(peer, address): &(&SocketAddr, &Address)| address.rank(peer, ports);
         let worst = idle.max_by_key(rank).map(|worst| (rank(&worst), *worst.0));
-        let new = (0, ports.rank(peer, source));
+        let new = (0, true, ports.rank(peer, source));
         let worst = worst.filter(|(rank, _)| *rank >= new);
         worst.is_some_and(|(_, worst)| self.addresses.remove(&worst).is_some())
     }
@@ -1670,6 +1696,38 @@ pub mod tests {
         state.leave(id, address(1), attempt, None, Instant::now());
         let address = &state.torrents[&id].addresses[&address(1)];
         assert!(address.is_due(false, Instant::now()));
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn peers_that_gave_something_are_called_first_when_a_torrent_is_back() {
+        for (private, removed) in [(false, false), (false, true), (true, true)] {
+            let (shared, mut id) = torrent();
+            let good = address(200);
+            let way = Some(Way {
+                utp: false,
+                encrypted: true,
+            });
+            let others: Vec<_> = (0..200).map(address).collect();
+            shared.found(id, &[good], Source::Retracker, false);
+            shared.found(id, &others, Source::Pex, false);
+            let mut state = shared.state.borrow_mut();
+            let torrent = state.torrents.get_mut(&id).unwrap();
+            torrent.info = Some(Rc::new(Info { private, ..info() }));
+            let known = torrent.addresses.get_mut(&good).unwrap();
+            (known.worked, known.way) = (true, way);
+            shared.open(&mut state, id, Instant::now());
+            shared.close(&mut state, id);
+            if removed {
+                assert!(shared.remove(&mut state, id));
+                id = state.add(&shared, [0; 20], String::new(), None, Vec::new());
+                let left = &state.torrents[&id].addresses;
+                assert_eq!(left.len(), usize::from(!private));
+            }
+            shared.open(&mut state, id, Instant::now());
+            let known = state.torrents[&id].addresses.get(&good);
+            let called = known.filter(|known| known.task.is_some());
+            assert_eq!(called.map(|known| known.way), (!private).then_some(way));
+        }
     }
 
     #[tokio::test(flavor = "local")]
