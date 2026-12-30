@@ -883,22 +883,20 @@ fn seeks_do_not_wait_for_peers_too_slow_to_be_known() {
 /// The queue of a peer grows to what its speed and distance need, and not much further.
 #[test]
 fn queues_follow_the_speed_of_a_peer() {
-    for (rate, round_trip) in [(150, 50), (1250, 50), (6000, 100), (4000, 2)] {
+    for (rate, round_trip) in [(150, 50), (1250, 50), (6000, 100), (30_000, 100), (4000, 2)] {
         let manner = Manner {
             rate,
             round_trip: Duration::from_millis(round_trip),
             ..FAST
         };
-        let mut world = World::new(2000, 64, 1024, &[manner]);
+        let mut world = World::new(2000.max(rate * 6000 / B), 64, 1024, &[manner]);
+        world.peers.get_mut(&0).unwrap().limit(250);
         world.play(0);
         world.run(Duration::from_secs(3));
         let before = world.sent;
         world.run(Duration::from_secs(2));
         let speed = (world.sent - before) / 2000;
-        assert!(
-            speed * 10 >= rate.min(128 * B / round_trip) * 9,
-            "{speed} of {rate}"
-        );
+        assert!(speed * 10 >= rate * 9, "{speed} of {rate}");
         let queued = world.peers[&0].owes().count() as u64 * B / rate;
         assert!(queued <= 800 + round_trip, "{rate}: {queued} ms are queued");
     }

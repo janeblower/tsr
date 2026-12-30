@@ -11,9 +11,11 @@ use tsr_wire::torrent::BLOCK;
 
 use crate::cache::{Cache, Filled, PeerId, Shift, Ticket, TorrentId, Want};
 
-/// The fewest and the most blocks asked of a peer at a time.
+/// The fewest blocks asked of a peer at a time, and the most besides those that are on their way.
 const DEPTH: (u32, u32) = (2, 128);
 const FIRST_DEPTH: u32 = 8;
+/// A peer is asked for more once it lacks this many blocks, or half of what it should have.
+const REFILL: u32 = 32;
 /// The pace is the mean of about so many blocks: they come in bursts.
 const PACED: u32 = 16;
 /// The round trip and the time for a block of a peer that has not sent any.
@@ -37,7 +39,7 @@ const REPEAT: u32 = 20;
 /// The repeats put by at most: enough for the queues of a few peers that hang at once.
 const MAX_SPARE: u32 = 64 * REPEAT;
 /// How many cancelled requests are remembered, as their blocks may still come.
-const REMEMBERED: usize = 256;
+const REMEMBERED: usize = 512;
 
 /// The pieces a peer has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -203,7 +205,7 @@ pub struct Swarm<'a> {
 impl Peer {
     /// The peer says how many requests it queues.
     pub fn limit(&mut self, requests: u32) {
-        self.limit = requests.clamp(1, DEPTH.1);
+        self.limit = requests.max(1);
     }
 
     /// Bytes per second. To be called once in every second.
@@ -223,7 +225,8 @@ impl Peer {
     /// How many blocks it should be asked for, if there are too few now.
     fn lacks(&self) -> Option<u32> {
         let depth = self.depth.min(self.limit);
-        (!self.choked && self.waiting <= depth / 2).then_some(depth)
+        (!self.choked && self.waiting <= (depth / 2).max(depth.saturating_sub(REFILL)))
+            .then_some(depth)
     }
 
     /// How long one more block would take to come. A peer behind its own pace is expected to
@@ -354,16 +357,18 @@ impl Peer {
         }
         let request = request.filter(|request| !request.cancelled)?;
         self.owes = (self.waiting > 0).then_some(now);
+        let most = DEPTH.1.saturating_add(self.coming().end as u32);
         let queued = wait - round_trip;
         if queued > QUEUE {
             self.depth -= 1;
         } else if queued < QUEUE / 2
             && !self.starved
+            && self.depth < self.limit.min(most)
             && self.pace.unwrap_or_default() * self.depth <= round_trip + QUEUE
         {
             self.depth += 1;
         }
-        self.depth = self.depth.clamp(DEPTH.0, DEPTH.1);
+        self.depth = self.depth.max(DEPTH.0);
         Some(request)
     }
 
@@ -422,7 +427,7 @@ impl Swarm<'_> {
         }
     }
 
-    /// Asks a peer that has sent something for more, once half of what it should have is done.
+    /// Asks a peer that has sent something for more, once enough of what it should have is done.
     pub fn fill(&mut self, id: PeerId) {
         if let Some(depth) = self.peers.get(&id).and_then(Peer::lacks) {
             while self.peers[&id].waiting < depth && self.ask(id) {}
