@@ -20,7 +20,10 @@ use crate::state::{Shared, Torrent, random};
 use crate::transport::{Stream, Transport};
 
 /// Most addresses are dead, and one that is not answers sooner.
-const CONNECT: Duration = Duration::from_secs(2);
+const CONNECT: Duration = Duration::from_secs(1);
+/// The same where a peer is likely to be. If it is about to call us, the first datagram of ours
+/// may get lost at its router, and the next goes out only after a second.
+const RECONNECT: Duration = Duration::from_secs(2);
 const HANDSHAKE: Duration = Duration::from_secs(5);
 /// Requests wait behind the blocks that are in the socket already. The system doubles this.
 const SEND_BUFFER: u32 = 64 << 10;
@@ -50,12 +53,16 @@ pub async fn meet(
     known: Option<Way>,
 ) -> io::Result<Met> {
     let encryption = shared.state.borrow().limits.encryption;
+    let patience = match known {
+        Some(_) => RECONNECT,
+        None => CONNECT,
+    };
     // Some clients take the second of two handshakes and hang up on the first, while we do the
     // reverse: whichever gets through later waits until the other has failed.
     let turn = Mutex::new(());
     let call = |mut way: Way| {
         way.encrypted ^= encryption.forbids(way.encrypted);
-        persuade(shared, peer, ours, way, encryption, &turn)
+        persuade(shared, peer, ours, way, encryption, patience, &turn)
     };
     if let Some(way) = known {
         return call(way).await;
@@ -81,9 +88,10 @@ async fn persuade(
     ours: &Handshake,
     way: Way,
     encryption: Mode,
+    patience: Duration,
     turn: &Mutex<()>,
 ) -> io::Result<Met> {
-    let stream = connect(shared, peer, ours, way.utp).await?;
+    let stream = connect(shared, peer, ours, way.utp, patience).await?;
     let _turn = turn.lock().await;
     match greet(shared, stream, ours, way).await {
         Err(error)
@@ -91,7 +99,7 @@ async fn persuade(
                 && encryption == Mode::Auto
                 && error.kind() != ErrorKind::InvalidData =>
         {
-            let stream = connect(shared, peer, ours, way.utp).await?;
+            let stream = connect(shared, peer, ours, way.utp, patience).await?;
             let encrypted = false;
             greet(shared, stream, ours, Way { encrypted, ..way }).await
         }
@@ -104,8 +112,9 @@ async fn connect(
     peer: SocketAddr,
     ours: &Handshake,
     utp: bool,
+    patience: Duration,
 ) -> io::Result<Stream> {
-    timeout(CONNECT, async {
+    timeout(patience, async {
         let stream = match utp {
             false => {
                 let socket = match peer.is_ipv6() {
