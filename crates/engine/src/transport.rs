@@ -100,6 +100,12 @@ impl Transport {
     pub async fn read_more(&self, input: &mut Vec<u8>, most: usize) -> io::Result<()> {
         let kept = input.len();
         input.resize(most, 0);
+        // The peer may hold back its next message until this one is acknowledged, for which the
+        // system would wait 40 ms.
+        #[cfg(target_os = "linux")]
+        if let Stream::Tcp(stream) = &self.stream {
+            stream.set_quickack(true)?;
+        }
         loop {
             self.readable().await?;
             match self.try_read_vectored(&mut [IoSliceMut::new(&mut input[kept..])]) {
