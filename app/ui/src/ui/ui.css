@@ -430,6 +430,8 @@ textarea.input {
     background: var(--line);
   }
   .sheet > .content {
+    /* A film would be cut to fit, and lie over what is under it. */
+    grid-auto-rows: max-content;
     overflow: auto;
     overscroll-behavior: none;
   }
