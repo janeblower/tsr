@@ -2,6 +2,7 @@ import { baseName } from "../api.ts";
 import type { TorrentFile } from "../types.ts";
 import type { Folder } from "./media.ts";
 import { extension, kind } from "./media.ts";
+import { t } from "./text.ts";
 
 /** What the name of a video tells. */
 export type Named = {
@@ -179,3 +180,17 @@ export const shared = (names: Names): Array<string> => {
   const [one, ...others] = [...names.values()].map((named) => named.tags);
   return (one || []).filter((tag) => others.every((tags) => tags.includes(tag)));
 };
+
+/** What a file is called for people: its episode and title, if its name tells them. */
+export function titleOf(file: Pick<TorrentFile, "path">, named: Named | undefined, whole: boolean): string {
+  if (named?.episode === undefined) {
+    return named?.title || baseName(file.path);
+  }
+  const { season, episode, until, title } = named;
+  const which = t().episode(episode, until);
+  const place = whole && season !== undefined ? `${t().season(season)}, ${which.toLowerCase()}` : which;
+  return title ? `${place} · ${title}` : place;
+}
+
+/** The same by its path alone. */
+export const callOf = (path: string): string => titleOf({ path }, kind(path) === "video" ? nameParts(path) : undefined, true);

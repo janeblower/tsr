@@ -1,11 +1,14 @@
 import { baseName, readBytes } from "../api.ts";
 import { lang } from "../i18n.ts";
 import type { TorrentFile } from "../types.ts";
+import type { Track } from "./media-info.ts";
 import { extension, folderOf, kind } from "./media.ts";
 import { episodeIn, seasonOf, words } from "./names.ts";
 import { t } from "./text.ts";
 
 export type Subtitles = {
+  /** Set if they are inside the film. */
+  track?: Track;
   file: TorrentFile;
   /** No two of a film are alike. */
   label: string;
@@ -217,13 +220,11 @@ type Cue = { start: number; text: string };
 const ITALIC = "\uE000";
 const UPRIGHT = "\uE001";
 
-/** Nothing of the file gets into the result but escaped text. */
-function cue(from: string, to: string, raw: string, ass: boolean): Array<Cue> {
-  const start = seconds(from);
-  const end = seconds(to);
+/** As WebVTT has it: nothing of the file gets into the result but escaped text. Empty if there is nothing to read. */
+export function said(raw: string, ass: boolean): string {
   // `\p1` begins a drawing.
-  if (!(end > start) || (ass && /\\p[1-9]/.test(raw))) {
-    return [];
+  if (ass && /\\p[1-9]/.test(raw)) {
+    return "";
   }
   let text = raw.replace(/\{[^{}]*\}/g, (block) => {
     if (!ass && block[1] !== "\\") {
@@ -239,7 +240,7 @@ function cue(from: string, to: string, raw: string, ass: boolean): Array<Cue> {
         .replace(/<(\/?)i\b[^<>]*>/gi, (_, closing: string) => (closing ? UPRIGHT : ITALIC))
         .replace(/<\/?[a-z][^<>]*>|<[\d:.]+>/gi, "");
   if (!/[^\s\uE000\uE001]/.test(text)) {
-    return [];
+    return "";
   }
   let italic = false;
   const body = text
@@ -256,7 +257,14 @@ function cue(from: string, to: string, raw: string, ass: boolean): Array<Cue> {
     })
     // An empty line would end it.
     .replace(/\n\s*\n/g, "\n");
-  return [{ start, text: `${stamp(start)} --> ${stamp(end)}\n${body}${italic ? "</i>" : ""}` }];
+  return `${body}${italic ? "</i>" : ""}`;
+}
+
+function cue(from: string, to: string, raw: string, ass: boolean): Array<Cue> {
+  const start = seconds(from);
+  const end = seconds(to);
+  const text = end > start ? said(raw, ass) : "";
+  return text ? [{ start, text: `${stamp(start)} --> ${stamp(end)}\n${text}` }] : [];
 }
 
 /** SRT and WebVTT. */
@@ -286,8 +294,8 @@ function fromScript(text: string): Array<Cue> {
       format = values.map((name) => name.toLowerCase());
     }
     // The text is the only one with commas of its own, and the last.
-    const said = rest.split(",").slice(format.indexOf("text")).join(",");
-    return /^dialogue$/i.test(key) ? cue(value("start"), value("end"), said, true) : [];
+    const last = rest.split(",").slice(format.indexOf("text")).join(",");
+    return /^dialogue$/i.test(key) ? cue(value("start"), value("end"), last, true) : [];
   });
 }
 

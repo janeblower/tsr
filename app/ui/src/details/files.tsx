@@ -1,6 +1,5 @@
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
-import { baseName } from "../api.ts";
 import { clock, size } from "../format.ts";
 import type { TorrentFile } from "../types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
@@ -9,7 +8,7 @@ import { Icon } from "../ui/icons.tsx";
 import type { Folder } from "./media.ts";
 import { kind } from "./media.ts";
 import type { Group, Named, Names } from "./names.ts";
-import { distinct, seasons, shared } from "./names.ts";
+import { distinct, seasons, shared, titleOf } from "./names.ts";
 import { t } from "./text.ts";
 
 const STEP = 100;
@@ -46,17 +45,6 @@ function Parts<T>(props: {
       </Show>
     </>
   );
-}
-
-/** What a file is called for people: its episode and title, if its name tells them. */
-export function titleOf(file: TorrentFile, named: Named | undefined, whole: boolean): string {
-  if (named?.episode === undefined) {
-    return named?.title || baseName(file.path);
-  }
-  const { season, episode, until, title } = named;
-  const which = t().episode(episode, until);
-  const place = whole && season !== undefined ? `${t().season(season)}, ${which.toLowerCase()}` : which;
-  return title ? `${place} · ${title}` : place;
 }
 
 type FilesProps = {

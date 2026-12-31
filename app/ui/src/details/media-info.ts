@@ -7,6 +7,11 @@ export type Track = {
   /** As the file has it: `ru`, `rus`, `pt-BR`. */
   language?: string;
   name?: string;
+  /** In MKV: by what its blocks go, and where in the file its type stands. */
+  number?: number;
+  at?: number;
+  /** How its blocks are packed: the bytes that each begins with, or `zlib`. */
+  packed?: Uint8Array | "zlib";
 };
 export type VideoTrack = Track & { width: number; height: number; range?: "HDR" | "Dolby Vision" };
 export type AudioTrack = Track & { channels: number };
@@ -17,6 +22,10 @@ export type MediaInfo = {
   video?: VideoTrack;
   audio: Array<AudioTrack>;
   subtitles: Array<Track>;
+  /** Of MKV: where its content begins, where its index is, and what a tick of its clock is, in seconds. */
+  segment?: number;
+  cues?: number;
+  tick?: number;
 };
 
 /** Gives the bytes of a file from one place to before another. */
@@ -52,7 +61,7 @@ function loader(read: Read, size: number): Load {
 }
 
 /** Big-endian. Past the end there is nothing to add. */
-const uint = (bytes: Uint8Array = NOTHING, at = 0, length = bytes.length): number =>
+export const uint = (bytes: Uint8Array = NOTHING, at = 0, length = bytes.length): number =>
   bytes.subarray(at, at + length).reduce((value, byte) => value * 256 + byte, 0);
 
 const text = (bytes: Uint8Array = NOTHING): string =>
@@ -117,6 +126,7 @@ function add(info: MediaInfo, track: VideoTrack | AudioTrack | Track): void {
   }
 }
 
+const CUES = 0x1c_53_bb_6b;
 const EBML = 0x1a_45_df_a3;
 const SEGMENT = 0x18_53_80_67;
 const SEEK_HEAD = 0x11_4d_9b_74;
@@ -125,7 +135,7 @@ const TRACKS = 0x16_54_ae_6b;
 const CLUSTER = 0x1f_43_b6_75;
 
 /** The name of an element, how long its head is, and its content: without end if that is not known. */
-function element(bytes: Uint8Array): { id: number; skip: number; length: number } | undefined {
+export function element(bytes: Uint8Array): { id: number; skip: number; length: number } | undefined {
   const name = Math.clz32(bytes[0] || 0) - 23;
   const first = bytes[name] || 0;
   const wide = Math.clz32(first) - 23;
@@ -136,7 +146,7 @@ function element(bytes: Uint8Array): { id: number; skip: number; length: number 
   return { id: uint(bytes, 0, name), skip: name + wide, length: length === 2 ** (7 * wide) - 1 ? Infinity : length };
 }
 
-function* elements(bytes: Uint8Array = NOTHING): Generator<[id: number, content: Uint8Array]> {
+export function* elements(bytes: Uint8Array = NOTHING): Generator<[id: number, content: Uint8Array]> {
   for (let at = 0; at < bytes.length;) {
     const head = element(bytes.subarray(at, at + 12));
     if (!head) {
@@ -153,7 +163,14 @@ function float(bytes: Uint8Array = NOTHING): number {
   return bytes.length === 8 ? view.getFloat64(0) : bytes.length === 4 ? view.getFloat32(0) : 0;
 }
 
-function addMatroska(info: MediaInfo, entry: Uint8Array): void {
+function packing(encodings: Uint8Array | undefined): Track["packed"] {
+  const [first] = elements(encodings);
+  const packed = first && new Map(elements(new Map(elements(first[1])).get(0x50_34)));
+  return packed && (uint(packed.get(0x42_54)) === 3 ? packed.get(0x42_55) : "zlib");
+}
+
+/** `from` is where in the file the buffer of the entry begins. */
+function addMatroska(info: MediaInfo, entry: Uint8Array, from: number): void {
   const fields = new Map(elements(entry));
   let setup = fields.get(0x63_a2);
   let id = text(fields.get(0x86));
@@ -166,8 +183,10 @@ function addMatroska(info: MediaInfo, entry: Uint8Array): void {
     // The one that is meant when none is written.
     language: languageOf(text(fields.get(0x22_b5_9d) ?? fields.get(0x22_b5_9c)) || "eng"),
     name: text(fields.get(0x53_6e)) || undefined,
+    number: uint(fields.get(0xd7)),
   };
-  const kind = uint(fields.get(0x83));
+  const type = fields.get(0x83);
+  const kind = uint(type);
   if (kind === 1) {
     const picture = new Map(elements(fields.get(0xe0)));
     const color = new Map(elements(picture.get(0x55_b0)));
@@ -184,9 +203,10 @@ function addMatroska(info: MediaInfo, entry: Uint8Array): void {
     add(info, video);
   } else if (kind === 2) {
     const sound = new Map(elements(fields.get(0xe1)));
-    add(info, { ...track, channels: uint(sound.get(0x9f)) || 1 });
+    // The last byte of it: some write more than one.
+    add(info, { ...track, channels: uint(sound.get(0x9f)) || 1, at: type && from + type.byteOffset + type.length - 1 });
   } else if (kind === 17) {
-    add(info, track);
+    add(info, { ...track, packed: packing(fields.get(0x6d_80)) });
   }
 }
 
@@ -205,6 +225,7 @@ async function readMatroska(info: MediaInfo, load: Load, size: number): Promise<
     const start = at + head.skip;
     if (head.id === SEGMENT) {
       segment = start;
+      info.segment = start;
       return start;
     }
     if ([SEEK_HEAD, INFO, TRACKS].includes(head.id) && !found.has(head.id)) {
@@ -213,8 +234,11 @@ async function readMatroska(info: MediaInfo, load: Load, size: number): Promise<
         for (const [, content] of elements(bytes)) {
           const fields = new Map(elements(content));
           const id = uint(fields.get(0x53_ab));
-          if ([SEEK_HEAD, INFO, TRACKS].includes(id) && !sought.has(id)) {
-            sought.set(id, segment + uint(fields.get(0x53_ac)));
+          const place = segment + uint(fields.get(0x53_ac));
+          if (id === CUES) {
+            info.cues = place;
+          } else if ([SEEK_HEAD, INFO, TRACKS].includes(id) && !sought.has(id)) {
+            sought.set(id, place);
           }
         }
         return start + head.length;
@@ -222,11 +246,12 @@ async function readMatroska(info: MediaInfo, load: Load, size: number): Promise<
       found.add(head.id);
       if (head.id === INFO) {
         const fields = new Map(elements(bytes));
-        info.duration = (float(fields.get(0x44_89)) * (uint(fields.get(0x2a_d7_b1)) || 1e6)) / 1e9;
+        info.tick = (uint(fields.get(0x2a_d7_b1)) || 1e6) / 1e9;
+        info.duration = float(fields.get(0x44_89)) * info.tick;
       } else {
         for (const [id, content] of elements(bytes)) {
           if (id === 0xae) {
-            addMatroska(info, content);
+            addMatroska(info, content, start - bytes.byteOffset);
           }
         }
       }

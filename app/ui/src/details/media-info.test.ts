@@ -43,23 +43,31 @@ const TRACKS = el(
 );
 
 void test("MKV tells its codecs and tracks", async () => {
-  const { info, reads } = await read(join([HEAD, el("18538067", ABOUT, TRACKS, el("1f43b675", Buffer.alloc(300_000)))]));
+  const film = join([HEAD, el("18538067", ABOUT, TRACKS, el("1f43b675", Buffer.alloc(300_000)))]);
+  const { info, reads } = await read(film);
+  // A type of 2 is a sound; its place is what is hidden from a player.
+  const [first, second] = info?.audio ?? [];
+  assert.deepEqual([film[first?.at ?? 0], film[second?.at ?? 0]], [2, 2]);
+  assert.ok((first?.at ?? 0) < (second?.at ?? 0));
   assert.deepEqual(info, {
+    segment: film.indexOf(ABOUT),
+    tick: 0.001,
     duration: 7511,
     video: {
       codec: "HEVC",
       type: 'video/mp4; codecs="hvc1.1.6.L120.90"',
       language: "eng",
       name: undefined,
+      number: 0,
       width: 3840,
       height: 1600,
       range: "HDR",
     },
     audio: [
-      { codec: "AC-3", type: 'audio/mp4; codecs="ac-3"', language: "rus", name: "Дубляж", channels: 6 },
-      { codec: "DTS", type: 'audio/mp4; codecs="dtsc"', language: "eng", name: undefined, channels: 6 },
+      { codec: "AC-3", type: 'audio/mp4; codecs="ac-3"', language: "rus", name: "Дубляж", number: 0, channels: 6, at: first?.at },
+      { codec: "DTS", type: 'audio/mp4; codecs="dtsc"', language: "eng", name: undefined, number: 0, channels: 6, at: second?.at },
     ],
-    subtitles: [{ codec: "PGS", type: undefined, language: undefined, name: undefined }],
+    subtitles: [{ codec: "PGS", type: undefined, language: undefined, name: undefined, number: 0, packed: undefined }],
   });
   assert.deepEqual(reads, [65_536]);
 });

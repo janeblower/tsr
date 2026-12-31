@@ -17,6 +17,7 @@ import { createInside, Inside } from "./inside.tsx";
 import { kind, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
 import { t } from "./text.ts";
+import { callOf } from "./names.ts";
 import type { Lack } from "./video.tsx";
 import { Video } from "./video.tsx";
 
@@ -54,7 +55,6 @@ type FileDialogProps = {
 /** Everything to do with a file: play it here, or hand it to a player. */
 export function FileDialog(props: FileDialogProps): JSX.Element {
   const [file, setFile] = createSignal(untrack(() => props.file));
-  const url = (): string => streamUrl(props.torrent.hash, file());
   const name = (): string => baseName(file().path);
   const here = (): boolean => playsHere(file().path);
   const media = (): boolean => kind(file().path) !== "other";
@@ -62,13 +62,15 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
   const [playing, setPlaying] = createSignal(untrack(() => props.play && here()));
   /** Why it could not be played. */
   const [failure, setFailure] = createSignal<"wrongFormat" | "noFile" | "broken" | undefined>();
-  const inside = untrack(() => createInside(props.torrent.hash, file));
+  const inside = untrack(() => createInside(props.torrent.hash, file, () => props.files));
+  /** With the voice that was chosen as the only one: players of a device get it so too. */
+  const url = (): string => streamUrl(props.torrent.hash, file()) + inside.hidden();
   /** What the player did not see or hear. */
   const [guess, setGuess] = createSignal<Lack | undefined>();
   /** A TV set may deny a sound that it plays, so what is known of the codecs is trusted more. */
   const lack = (): Lack | undefined => (guess() === "sound" && inside.sure() ? undefined : guess());
   /** Whether only another player will do. */
-  const elsewhere = (): boolean => failure() === "wrongFormat" || (playing() && (lack() !== undefined || inside.lacks() !== ""));
+  const elsewhere = (): boolean => failure() === "wrongFormat" || inside.lacks() !== "" || (playing() && lack() !== undefined);
   /** Where the film broke off: the server may not know of it. */
   const [broken, setBroken] = createSignal<number | undefined>();
   /** What came of the last thing asked for here: a notice would be under the dialog. */
@@ -146,12 +148,13 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
   };
 
   return (
-    <Dialog title={name()} class={playing() ? "film" : undefined} onClose={() => props.onClose()}>
+    <Dialog title={callOf(file().path)} hint={name()} class={playing() ? "film" : undefined} onClose={() => props.onClose()}>
       <Show when={playing()}>
         <Video
           torrent={props.torrent}
           file={file()}
-          files={props.files}
+          src={url()}
+          inside={inside}
           next={next()}
           time={broken() ?? props.times.get(file().id) ?? 0}
           onTime={(seconds, parting) => {
@@ -213,7 +216,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
         </Show>
         <Menu label={t().other} items={more()} />
       </div>
-      <Inside inside={inside} />
+      <Inside inside={inside} here={here() && failure() !== "wrongFormat"} />
     </Dialog>
   );
 }

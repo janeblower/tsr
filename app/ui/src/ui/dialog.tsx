@@ -8,6 +8,8 @@ import { t } from "./text.ts";
 
 type DialogProps = {
   title: string;
+  /** More of it, for a pointer. */
+  hint?: string;
   class?: string;
   /** Read aloud with its title when it opens. */
   told?: boolean;
@@ -105,7 +107,9 @@ export function Dialog(props: DialogProps): JSX.Element {
     >
       <div class="sheet">
         <header>
-          <h2 id={id}>{props.title}</h2>
+          <h2 id={id} title={props.hint}>
+            {props.title}
+          </h2>
           <Show when={props.onClose}>
             <span class="grip" />
             <IconButton icon="close" label={t().close} onClick={leave} />

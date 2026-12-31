@@ -1,15 +1,18 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { readBytes } from "../api.ts";
 import { clock } from "../format.ts";
-import { lang } from "../i18n.ts";
 import type { TorrentFile } from "../types.ts";
 import { Icon } from "../ui/icons.tsx";
+import { isReadable } from "./embedded.ts";
 import { extension, plays } from "./media.ts";
 import type { AudioTrack, MediaInfo, Track } from "./media-info.ts";
 import { isKnown, missing, readMedia, resolution } from "./media-info.ts";
+import type { Subtitles } from "./subtitles.ts";
+import { findSubtitles } from "./subtitles.ts";
 import { t } from "./text.ts";
+import { hiding, languageName, likest } from "./tracks.ts";
 
 const READABLE = /^(mk[v3a]d?|web[ma])$/;
 const PATIENCE_MS = 30_000;
@@ -17,16 +20,32 @@ const PATIENCE_MS = 30_000;
 /** What was found out while the page is open. */
 const known = new Map<string, MediaInfo>();
 
+/** What a person likes to hear and to read; holds for the next film too. */
+const [liked, setLiked] = createSignal<{ voice?: AudioTrack; subtitles?: Subtitles }>({});
+
+const isUnheard = (track: Track): boolean => track.type !== undefined && !plays(track.type);
+
 export type InsideOf = {
   media: Accessor<MediaInfo | undefined>;
   /** Why there may be no picture or no sound in this browser. */
   lacks: Accessor<string>;
   /** Whether the codecs are known, with those that are lacking. */
   sure: Accessor<boolean>;
+  /** The sounds this browser can play. */
+  heard: Accessor<ReadonlyArray<AudioTrack>>;
+  /** The one that was chosen, or that plays by itself. */
+  voice: Accessor<AudioTrack | undefined>;
+  chooseVoice: (track: AudioTrack) => void;
+  /** To the address of the film, for the voice that was chosen. */
+  hidden: Accessor<string>;
+  /** From files beside the film, and from inside of it. */
+  subtitles: Accessor<ReadonlyArray<Subtitles>>;
+  shown: Accessor<Subtitles | undefined>;
+  show: (one: Subtitles | undefined) => void;
 };
 
 /** Looks into each file that `file` gives, while the component lives. */
-export function createInside(hash: string, file: Accessor<TorrentFile>): InsideOf {
+export function createInside(hash: string, file: Accessor<TorrentFile>, files: Accessor<ReadonlyArray<TorrentFile>>): InsideOf {
   const keyOf = (one: TorrentFile): string => `${hash}/${one.id}`;
   const isWorth = (one: TorrentFile): boolean => !known.has(keyOf(one)) && (one.length ?? 0) > 0 && READABLE.test(extension(one.path));
   /** The last one that was looked into, or given up. */
@@ -58,28 +77,59 @@ export function createInside(hash: string, file: Accessor<TorrentFile>): InsideO
       abort.abort();
     };
   });
+  const audio = (): ReadonlyArray<AudioTrack> => media()?.audio ?? [];
+  const chosen = (): AudioTrack | undefined => likest(audio(), liked().voice);
+  const heard = (): ReadonlyArray<AudioTrack> => audio().filter((track) => !isUnheard(track));
   const lacks = (): string => {
     const found = media();
-    const { picture, sound } = found ? missing(found, plays) : {};
+    const voice = chosen();
+    const { picture, sound } = found ? missing(voice ? { ...found, audio: [voice] } : found, plays) : {};
     return picture || sound ? t().lacks(picture, sound) : "";
   };
   const sure = (): boolean => {
     const found = media();
     return found !== undefined && (isKnown(found) || lacks() !== "");
   };
-  return { media, lacks, sure };
+  const subtitles = createMemo((): Array<Subtitles> => {
+    const found = media();
+    const one = file();
+    const inner = (found?.subtitles ?? []).filter((track) => found && isReadable(track, found));
+    return [
+      ...findSubtitles(files(), one),
+      ...inner.map((track) => ({ track, file: one, lang: track.language ?? "", label: labelOf(track) })),
+    ];
+  });
+  const shown = createMemo((): Subtitles | undefined => {
+    const wanted = liked().subtitles;
+    const list = subtitles();
+    return (
+      wanted &&
+      (list.find((one) => one === wanted) ??
+        list.find((one) => one.label === wanted.label) ??
+        list.find((one) => one.lang !== "" && one.lang === wanted.lang))
+    );
+  });
+  return {
+    media,
+    lacks,
+    sure,
+    heard,
+    voice: () => chosen() ?? heard()[0],
+    chooseVoice: (voice) => setLiked((before) => ({ ...before, voice })),
+    hidden: () => hiding(audio(), chosen()),
+    subtitles,
+    shown,
+    show: (one) => setLiked((before) => ({ ...before, subtitles: one })),
+  };
 }
 
-function languageName(code: string): string {
-  let name: string | undefined;
-  try {
-    // TV sets of 2021 may lack it, and a file may say anything.
-    name = new Intl.DisplayNames(lang(), { type: "language", fallback: "none" }).of(code);
-  } catch {
-    // Its code will do.
-  }
-  return (name ?? code).replace(/^\p{Ll}/u, (first) => first.toUpperCase());
-}
+/** `AC-3 5.1` */
+const format = (track: Track | AudioTrack): string =>
+  [track.codec, "channels" in track && t().channels(track.channels)].filter(Boolean).join(" ");
+
+/** `Русский · Дубляж · AC-3 5.1` */
+export const labelOf = (track: Track | AudioTrack): string =>
+  [track.language && languageName(track.language), track.name, format(track)].filter(Boolean).join(" · ");
 
 /** `4K HDR · HEVC · 2:05:11`, or of what there is. */
 function summary({ video, audio, duration }: MediaInfo): string {
@@ -88,18 +138,18 @@ function summary({ video, audio, duration }: MediaInfo): string {
   return [picture, video?.codec ?? audio[0]?.codec, time].filter(Boolean).join(" · ");
 }
 
-const isUnheard = (track: Track): boolean => track.type !== undefined && !plays(track.type);
-
-/** `AC-3 5.1` */
-const format = (track: Track | AudioTrack): string =>
-  [track.codec, "channels" in track && t().channels(track.channels)].filter(Boolean).join(" ");
-
-type TracksProps = { title: string; tracks: ReadonlyArray<Track | AudioTrack> };
+type TracksProps<T> = {
+  title: string;
+  tracks: ReadonlyArray<T>;
+  chosen?: Track;
+  /** None for those that cannot be chosen here. */
+  choose: (track: T) => (() => void) | undefined;
+};
 
 /** A film may have dozens, so they are folded, and stand by language. */
-function Tracks(props: TracksProps): JSX.Element {
-  const languages = (): Array<[string, Array<Track | AudioTrack>]> => {
-    const found = new Map<string, Array<Track | AudioTrack>>();
+function Tracks<T extends Track>(props: TracksProps<T>): JSX.Element {
+  const languages = (): Array<[string, Array<T>]> => {
+    const found = new Map<string, Array<T>>();
     for (const track of props.tracks) {
       const name = track.language ? languageName(track.language) : "";
       found.set(name, [...(found.get(name) ?? []), track]);
@@ -108,6 +158,16 @@ function Tracks(props: TracksProps): JSX.Element {
   };
   // If it is all of them, the warning says so.
   const some = (): boolean => !props.tracks.every(isUnheard);
+  const about = (track: T): JSX.Element => (
+    <>
+      {/* A name may turn the direction of what follows it. */}
+      <bdi>{track.name || t().unnamed}</bdi>
+      <span class="muted">{format(track)}</span>
+      <Show when={some() && isUnheard(track)}>
+        <span class="unheard">{t().unheard}</span>
+      </Show>
+    </>
+  );
   return (
     <details class="fold tracks">
       <summary>
@@ -116,10 +176,12 @@ function Tracks(props: TracksProps): JSX.Element {
           {props.title} <span class="muted">{props.tracks.length}</span>
         </h3>
         <span class="muted">
-          {languages()
-            .map(([name]) => name)
-            .filter(Boolean)
-            .join(", ")}
+          {props.chosen
+            ? [props.chosen.language && languageName(props.chosen.language), props.chosen.name].filter(Boolean).join(" · ")
+            : languages()
+                .map(([name]) => name)
+                .filter(Boolean)
+                .join(", ")}
         </span>
       </summary>
       <For each={languages()}>
@@ -132,11 +194,18 @@ function Tracks(props: TracksProps): JSX.Element {
               <For each={tracks}>
                 {(track) => (
                   <li>
-                    {/* A name may turn the direction of what follows it. */}
-                    <bdi>{track.name || t().unnamed}</bdi>
-                    <span class="muted">{format(track)}</span>
-                    <Show when={some() && isUnheard(track)}>
-                      <span class="unheard">{t().unheard}</span>
+                    <Show when={props.choose(track)} fallback={<div class="track">{about(track)}</div>}>
+                      {(choose) => (
+                        <button
+                          type="button"
+                          class="track"
+                          aria-pressed={props.chosen === track ? "true" : "false"}
+                          onClick={() => choose()()}
+                        >
+                          <Icon name="check" />
+                          {about(track)}
+                        </button>
+                      )}
                     </Show>
                   </li>
                 )}
@@ -149,18 +218,28 @@ function Tracks(props: TracksProps): JSX.Element {
   );
 }
 
-/** What is inside a file; nothing until it is known. */
-export function Inside(props: { inside: InsideOf }): JSX.Element {
+/** What is inside a file, to choose from; nothing until it is known. */
+export function Inside(props: { inside: InsideOf; /** Whether this browser plays the file. */ here: boolean }): JSX.Element {
+  const chooseText = (track: Track): (() => void) | undefined => {
+    const { shown, show, subtitles } = props.inside;
+    const one = props.here ? subtitles().find((other) => other.track === track) : undefined;
+    return one && (() => show(shown() === one ? undefined : one));
+  };
   return (
     <Show when={props.inside.media()}>
       {(media) => (
         <div class="inside">
           <p class="note">{summary(media())}</p>
           <Show when={media().audio.length > 0}>
-            <Tracks title={t().sound} tracks={media().audio} />
+            <Tracks
+              title={t().sound}
+              tracks={media().audio}
+              chosen={props.inside.voice()}
+              choose={(track) => (media().audio.length > 1 && track.at !== undefined ? () => props.inside.chooseVoice(track) : undefined)}
+            />
           </Show>
           <Show when={media().subtitles.length > 0}>
-            <Tracks title={t().subtitles} tracks={media().subtitles} />
+            <Tracks title={t().subtitles} tracks={media().subtitles} chosen={props.inside.shown()?.track} choose={chooseText} />
           </Show>
         </div>
       )}

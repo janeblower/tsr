@@ -43,7 +43,7 @@ export function FactsDialog(props: FactsDialogProps): JSX.Element {
         <Fact name={t().loaded}>{bytes(props.torrent.bytes_read)}</Fact>
         <Fact name={t().given}>{bytes(props.torrent.bytes_written)}</Fact>
         <Fact name={t().added}>{date(props.torrent.timestamp)}</Fact>
-        <Fact name={t().fileName}>{props.torrent.name !== nameOf(props.torrent) ? props.torrent.name : ""}</Fact>
+        <Fact name={t().fileName}>{props.torrent.name ?? nameOf(props.torrent)}</Fact>
         <Fact name={t().storedAt}>{props.torrent.torrent_size && props.torrent.storage_path}</Fact>
       </dl>
       <div class="actions">

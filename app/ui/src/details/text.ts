@@ -54,6 +54,8 @@ export const t = dictionary(
     channels: (count: number) => ({ 1: "моно", 2: "стерео" })[count] ?? surround(count),
     unheard: "браузер не знает",
     unnamed: "Без названия",
+    voice: "Звуковая дорожка",
+    noIndex: "Эти субтитры браузеру не достать. Откройте файл в плеере.",
     lacks: (picture: string | undefined, sound: string | undefined) =>
       `${picture ? (sound ? "Картинки и звука" : "Картинки") : "Звука"} может не быть: браузер не знает ${[picture, sound].filter(Boolean).join(" и ")}. Откройте файл в плеере.`,
     badSubtitles: "Не удалось открыть субтитры",
@@ -138,6 +140,8 @@ export const t = dictionary(
     channels: (count: number) => ({ 1: "mono", 2: "stereo" })[count] ?? surround(count),
     unheard: "unknown to the browser",
     unnamed: "No name",
+    voice: "Sound track",
+    noIndex: "The browser cannot get at these subtitles. Open the file in a player.",
     lacks: (picture: string | undefined, sound: string | undefined) =>
       `There may be no ${picture ? (sound ? "picture and no sound" : "picture") : "sound"}: the browser lacks ${[picture, sound].filter(Boolean).join(" and ")}. Open the file in a player.`,
     badSubtitles: "Could not open the subtitles",

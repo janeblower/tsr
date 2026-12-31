@@ -1,7 +1,7 @@
 import "./player.css";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, flush, onSettled, Show, untrack } from "solid-js";
-import { baseName, errorMessage, online, streamUrl } from "../api.ts";
+import { createEffect, createSignal, flush, onSettled, Show, untrack } from "solid-js";
+import { errorMessage, online, readBytes } from "../api.ts";
 import { clock, speed } from "../format.ts";
 import { lang } from "../i18n.ts";
 import { keep as store, recall } from "../storage.ts";
@@ -13,11 +13,16 @@ import { Slider } from "../ui/field.tsx";
 import { focusable, isBack, topDialog } from "../ui/focus.ts";
 import { Menu } from "../ui/menu.tsx";
 import { kind, resumeAt } from "./media.ts";
+import { openEmbedded } from "./embedded.ts";
+import type { InsideOf } from "./inside.tsx";
+import { labelOf } from "./inside.tsx";
+import type { Read } from "./media-info.ts";
+import { callOf } from "./names.ts";
 import type { Command } from "./playback.ts";
 import { commandOf, loadedTo, nearEnd, otherSpeed, SPEEDS } from "./playback.ts";
 import { canFull, enterFull, isFull, leaveFull } from "./full.ts";
 import type { Subtitles } from "./subtitles.ts";
-import { findSubtitles, loadSubtitles } from "./subtitles.ts";
+import { loadSubtitles } from "./subtitles.ts";
 import { t } from "./text.ts";
 
 /** How often the place is kept while a film goes on, in seconds. */
@@ -33,7 +38,7 @@ const THUMB = 16;
 const VOLUME = "tsr-volume";
 
 /** Holds for the next film too. */
-const chosen: { speed: number; subtitles?: Pick<Subtitles, "label" | "lang"> } = { speed: 1 };
+const chosen = { speed: 1 };
 
 /** Each browser has one of these to tell whether there is a sound. */
 type Film = HTMLVideoElement & { mozHasAudio?: boolean; webkitAudioDecodedByteCount?: number; audioTracks?: { length: number } };
@@ -50,8 +55,8 @@ export type Lack = "picture" | "sound";
 type VideoProps = {
   torrent: Torrent;
   file: TorrentFile;
-  /** All of the torrent: subtitles are among them. */
-  files: ReadonlyArray<TorrentFile>;
+  src: string;
+  inside: InsideOf;
   next?: TorrentFile;
   /** Where it was left. */
   time: number;
@@ -86,7 +91,6 @@ export function Video(props: VideoProps): JSX.Element {
   /** The time under the pointer. */
   const [pointed, setPointed] = createSignal<number | undefined>();
   const [resumed, setResumed] = createSignal(0);
-  const [subtitles, setSubtitles] = createSignal<Subtitles | undefined>();
   const [fault, setFault] = createSignal("");
 
   const place = (): number => aim() ?? time();
@@ -100,8 +104,10 @@ export function Video(props: VideoProps): JSX.Element {
   /** The browser waits for a press before it plays, and may load nothing until then. */
   let blocked = false;
   let checked = false;
+  /** Where to go on once the film has come with another sound. */
+  let back: number | undefined;
   const keep = (parting = false): void => {
-    if (video === undefined || kept === undefined) {
+    if (video === undefined || kept === undefined || back !== undefined) {
       return;
     }
     const now = resumeAt(video.currentTime, video.duration);
@@ -236,6 +242,7 @@ export function Video(props: VideoProps): JSX.Element {
     keep();
     // Until the next film has its place, nothing of it is kept.
     kept = undefined;
+    back = undefined;
     checked = false;
     clearTimeout(settling);
     setAim(undefined);
@@ -247,7 +254,25 @@ export function Video(props: VideoProps): JSX.Element {
     void play();
   };
 
-  const found = createMemo(() => findSubtitles(props.files, props.file));
+  createEffect(
+    () => ({ file: props.file.id, src: props.src }),
+    (now, before) => {
+      if (before && before.file === now.file && before.src !== now.src) {
+        const from = untrack(place);
+        const stood = untrack(paused);
+        back = from;
+        checked = false;
+        if (!stood) {
+          void play();
+        }
+      }
+    },
+  );
+
+  const readFilm: Read = (from, to) =>
+    untrack(() => readBytes(props.torrent.hash, props.file, from, to, AbortSignal.timeout?.(30_000) ?? new AbortController().signal));
+  /** Reads on in subtitles that are inside the film. */
+  let follow: (() => Promise<void>) | undefined;
   let track: HTMLTrackElement | undefined;
   /** Counts what was asked for: a slow answer must not replace a later one. */
   let turn = 0;
@@ -261,13 +286,15 @@ export function Video(props: VideoProps): JSX.Element {
       URL.revokeObjectURL(track.src);
       track = undefined;
     }
-    setSubtitles(one);
+    follow = undefined;
     setFault("");
     if (!one) {
       return;
     }
     try {
-      const text = await loadSubtitles(props.torrent.hash, one.file);
+      const media = untrack(props.inside.media);
+      const lines = one.track && media ? await openEmbedded(readFilm, media, one.track) : undefined;
+      const text = lines ? "WEBVTT\n" : await loadSubtitles(props.torrent.hash, one.file);
       if (mine !== turn || !video) {
         return;
       }
@@ -277,30 +304,35 @@ export function Video(props: VideoProps): JSX.Element {
       track.srclang = one.lang;
       track.src = URL.createObjectURL(new Blob([text], { type: "text/vtt" }));
       video.append(track);
-      track.track.mode = "showing";
+      const list = track.track;
+      list.mode = "showing";
+      if (lines) {
+        follow = async () => {
+          for (const { start, end, text: words } of await lines(video.currentTime)) {
+            if (mine === turn) {
+              list.addCue(new VTTCue(start, end, words));
+            }
+          }
+        };
+        await follow();
+      }
     } catch (error) {
       if (mine === turn) {
-        setSubtitles(undefined);
-        setFault(errorMessage(error));
+        props.inside.show(undefined);
+        flush();
+        setFault(one.track ? t().noIndex : errorMessage(error));
         wake();
       }
     }
   };
-  const choose = (one: Subtitles | undefined): void => {
-    chosen.subtitles = one;
-    void show(one);
-  };
-  const wanted = (list: ReadonlyArray<Subtitles>): Subtitles | undefined =>
-    chosen.subtitles &&
-    (list.find((one) => one.label === chosen.subtitles?.label) ??
-      list.find((one) => one.lang !== "" && one.lang === chosen.subtitles?.lang));
+  const { subtitles: found, shown: subtitles, show: choose } = untrack(() => props.inside);
   let last: Subtitles | undefined;
   const toggleSubtitles = (): void => {
     const now = subtitles();
     last = now ?? last;
     choose(now ? undefined : (found().find((one) => one.label === last?.label) ?? found()[0]));
   };
-  createEffect(found, (list) => void show(wanted(list)));
+  createEffect(subtitles, (one) => void show(one));
 
   const run = (command: Command): void => {
     wake();
@@ -499,7 +531,7 @@ export function Video(props: VideoProps): JSX.Element {
   });
   createEffect(
     () => ({
-      title: baseName(props.file.path),
+      title: callOf(props.file.path),
       artist: nameOf(props.torrent),
       poster: props.torrent.poster,
       next: props.next !== undefined,
@@ -564,7 +596,7 @@ export function Video(props: VideoProps): JSX.Element {
     >
       <video
         ref={video}
-        src={streamUrl(props.torrent.hash, props.file)}
+        src={props.src}
         tabindex={0}
         aria-label={t().film}
         playsinline
@@ -576,6 +608,10 @@ export function Video(props: VideoProps): JSX.Element {
         }}
         onLoadStart={sync}
         onLoadedMetadata={() => {
+          if (video && back !== undefined) {
+            video.currentTime = back;
+            back = undefined;
+          }
           if (video && kept === undefined) {
             start = props.time;
             const from = resumeAt(start, video.duration);
@@ -605,7 +641,8 @@ export function Video(props: VideoProps): JSX.Element {
         onPlaying={sync}
         onTimeUpdate={() => {
           sync();
-          if (!video || kept === undefined) {
+          void follow?.().catch(() => undefined);
+          if (!video || kept === undefined || back !== undefined) {
             return;
           }
           if (Math.abs(video.currentTime - kept) >= KEEP) {
@@ -656,7 +693,7 @@ export function Video(props: VideoProps): JSX.Element {
       />
       <div class="about">
         <Show when={full()}>
-          <p class="title">{baseName(props.file.path)}</p>
+          <p class="title">{callOf(props.file.path)}</p>
         </Show>
         <p>{fault() || status()}</p>
       </div>
@@ -688,7 +725,7 @@ export function Video(props: VideoProps): JSX.Element {
         <Show when={ending() ? props.next : undefined}>
           {(file) => (
             <Button kind="primary" icon="next" onClick={next}>
-              <span class="cut">{t().next(baseName(file().path))}</span>
+              <span class="cut">{t().next(callOf(file().path))}</span>
             </Button>
           )}
         </Show>
@@ -751,7 +788,7 @@ export function Video(props: VideoProps): JSX.Element {
             <IconButton icon="rewind" label={t().back} onClick={() => seekBy(-STEP)} />
             <IconButton icon="forward" label={t().forward} onClick={() => seekBy(STEP)} />
           </div>
-          <Show when={props.next}>{(file) => <IconButton icon="next" label={t().next(baseName(file().path))} onClick={next} />}</Show>
+          <Show when={props.next}>{(file) => <IconButton icon="next" label={t().next(callOf(file().path))} onClick={next} />}</Show>
           <span class="time">
             <Show when={length() > 0}>
               {clock(place())} / {clock(length())}
@@ -769,13 +806,24 @@ export function Video(props: VideoProps): JSX.Element {
               />
             </div>
           </Show>
+          <Show when={props.inside.heard().length > 1}>
+            <Menu
+              label={t().voice}
+              icon="music"
+              items={props.inside.heard().map((one) => ({
+                label: labelOf(one),
+                checked: props.inside.voice() === one,
+                onSelect: () => props.inside.chooseVoice(one),
+              }))}
+            />
+          </Show>
           <Show when={found().length > 0}>
             <Menu
               label={t().subtitles}
               icon="subtitles"
               items={[
                 { label: t().noSubtitles, checked: !subtitles(), onSelect: () => choose(undefined) },
-                ...found().map((one) => ({ label: one.label, checked: subtitles()?.label === one.label, onSelect: () => choose(one) })),
+                ...found().map((one) => ({ label: one.label, checked: subtitles() === one, onSelect: () => choose(one) })),
               ]}
             />
           </Show>

@@ -11,6 +11,7 @@ import { isDownload, isStored, nameOf, preloaded, stored, troubleOf } from "../t
 import { EditDialog } from "../torrents/edit.tsx";
 import { doing, lastList, setChanges } from "../torrents/listed.ts";
 import { TorrentMenu } from "../torrents/menu.tsx";
+import { shortTitle } from "../torrents/title.ts";
 import type { Cache, Torrent, TorrentFile } from "../types.ts";
 import { LinkButton } from "../ui/button.tsx";
 import type { MenuItem } from "../ui/menu.tsx";
@@ -20,10 +21,10 @@ import { save } from "../ui/save.ts";
 import { ErrorNote, Loaded, Progress, Spinner } from "../ui/status.tsx";
 import { NearMap } from "./cache.tsx";
 import { FactsDialog } from "./facts.tsx";
-import { Files, titleOf } from "./files.tsx";
+import { Files } from "./files.tsx";
 import type { Player } from "./media.ts";
 import { chosenPlayer, episodes, folders, playsHere, upNext } from "./media.ts";
-import { readNames, shared } from "./names.ts";
+import { readNames, shared, titleOf } from "./names.ts";
 import { Now } from "./now.tsx";
 import { FileDialog } from "./player.tsx";
 import { Players } from "./players.tsx";
@@ -171,7 +172,7 @@ export function Details(props: { hash: string }): JSX.Element {
             <header class="head">
               <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
               <div class="about">
-                <h1>{nameOf(torrent())}</h1>
+                <h1 title={nameOf(torrent())}>{shortTitle(nameOf(torrent()))}</h1>
                 <p class="muted">
                   {[doing(torrent()), ...shared(names()), ...(torrent().torrent_size ? [size(torrent().torrent_size || 0)] : [])].join(
                     " · ",
