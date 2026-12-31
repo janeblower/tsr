@@ -14,6 +14,9 @@ const systemDark = matchMedia("(prefers-color-scheme: dark)");
 function apply(next: Theme): void {
   const dark = next === "dark" || (next === "system" && systemDark.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
+  // An installed page has the bar of the system above it, which takes this colour.
+  const background = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+  document.querySelector("meta[name=theme-color]")?.setAttribute("content", background);
 }
 
 apply(theme());
