@@ -40,8 +40,9 @@ const SOON: Duration = Duration::from_millis(100);
 const REPEAT: u32 = 20;
 /// The repeats put by at most: enough for the queues of a few peers that hang at once.
 const MAX_SPARE: u32 = 64 * REPEAT;
-/// How many cancelled requests are remembered, as their blocks may still come.
-const REMEMBERED: usize = 512;
+/// How many cancelled requests are remembered, as their blocks may still come: a few full queues,
+/// for seeks that follow each other at once.
+const REMEMBERED: usize = 1024;
 
 /// The pieces a peer has.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -313,12 +314,24 @@ impl Peer {
 
     /// The peer starts to send a block it was asked for, into a piece of this generation. From
     /// here on it is waited for even if it was cancelled: no other peer is likely to be sooner.
-    fn begin(&mut self, block: &Block, generation: u64, now: Instant) {
-        let Some(mut request) = self.take(block, |_| true) else {
-            return;
+    /// Says whether the block was asked for twice and is no longer waited for a second time.
+    fn begin(&mut self, block: &Block, generation: u64, now: Instant) -> bool {
+        let same = |request: &Request| request.want.block == *block;
+        // What comes sooner than the round trip answers a request that was cancelled before.
+        let old = |request: &Request| {
+            let taken = now.saturating_duration_since(request.at);
+            self.round_trip.is_some_and(|least| taken >= least)
         };
-        // It may have been asked for again after a cancel: one answer is enough for both.
-        while self.take(block, |_| true).is_some() {}
+        let last = self.requests.iter().rposition(|r| same(r) && old(r));
+        let at = last.or_else(|| self.requests.iter().position(same));
+        let Some(mut request) = at.and_then(|at| self.requests.remove(at)) else {
+            return false;
+        };
+        self.waiting -= u32::from(!request.cancelled);
+        let mut others = self.requests.iter_mut();
+        let again = others.find(|other| !other.cancelled && same(other));
+        let twice = again.map(|again| again.cancelled = true).is_some();
+        self.waiting -= u32::from(twice);
         request.want.generation = generation;
         request.cancelled = false;
         request.begun = Some(now);
@@ -326,6 +339,7 @@ impl Peer {
         self.waiting += 1;
         self.silent.get_or_insert(now);
         self.owes.get_or_insert(now);
+        twice
     }
 
     /// All of a block has come; `generation` is what it was begun with, if it was of use. Returns
@@ -633,7 +647,9 @@ impl Swarm<'_> {
         let live = live.map(|request| (request.want.generation, request.repeat));
         let ticket = self.cache.begin(self.torrent, block, id, live);
         if let Some(ticket) = &ticket {
-            peer.begin(block, ticket.generation(), self.now);
+            if peer.begin(block, ticket.generation(), self.now) {
+                self.schedule.orders.push(Order::Cancel(id, *block));
+            }
         } else if let Some(request) = peer.take(block, |request| request.cancelled) {
             // Rather the answer to a request cancelled than to one made since.
             peer.stale = Some(request.at);

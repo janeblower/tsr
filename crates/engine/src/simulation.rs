@@ -2,7 +2,7 @@
 //! passes as fast as it is computed. Sizes are a sixteenth or less of the real ones, so that
 //! "64" and "16" MiB are 64 and 16 blocks: what matters is how many pieces fit.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::IoSlice;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -91,10 +91,14 @@ fn seed(info: &Info) -> Peer {
 
 struct Remote {
     manner: Manner,
+    /// What is on its way to it.
+    orders: VecDeque<(Order, Instant)>,
     queue: VecDeque<(Block, Instant)>,
     /// The block being sent, and when its second half comes.
     sending: Option<(Block, Option<Ticket>, Instant)>,
     sent: u32,
+    /// Blocks it sent that it was not known to be asked for.
+    unasked: u32,
     /// When it is done with what it has sent.
     free: Instant,
 }
@@ -123,8 +127,9 @@ struct World {
     players: Vec<Player>,
     schedule: Schedule,
     ticks: u32,
-    /// Bytes that peers sent.
+    /// Bytes that peers sent, and of which blocks.
     sent: u64,
+    seen: BTreeSet<(u32, u32)>,
 }
 
 const TORRENT: TorrentId = 1;
@@ -147,12 +152,15 @@ impl World {
             schedule: Schedule::default(),
             ticks: 0,
             sent: 0,
+            seen: BTreeSet::new(),
         };
         world.remotes.extend(manners.iter().map(|&manner| Remote {
             manner,
+            orders: VecDeque::new(),
             queue: VecDeque::new(),
             sending: None,
             sent: 0,
+            unasked: 0,
             free: world.now,
         }));
         world.cache.insert(TORRENT, Rc::clone(&world.info));
@@ -177,20 +185,10 @@ impl World {
     /// Hands the orders to the peers.
     fn post(&mut self) {
         for order in std::mem::take(&mut self.schedule.orders) {
-            match order {
-                Order::Request(peer, block) => {
-                    let remote = &mut self.remotes[peer as usize];
-                    remote
-                        .queue
-                        .push_back((block, self.now + remote.manner.round_trip));
-                }
-                Order::Cancel(peer, block) => {
-                    let remote = &mut self.remotes[peer as usize];
-                    if !remote.manner.deaf {
-                        remote.queue.retain(|(queued, _)| *queued != block);
-                    }
-                }
-            }
+            let (Order::Request(peer, _) | Order::Cancel(peer, _)) = order;
+            let remote = &mut self.remotes[peer as usize];
+            let due = self.now + remote.manner.round_trip;
+            remote.orders.push_back((order, due));
         }
     }
 
@@ -266,18 +264,28 @@ impl World {
         let now = self.now;
         loop {
             let remote = &mut self.remotes[id];
+            while let Some((order, due)) = remote.orders.pop_front_if(|(_, due)| *due <= now) {
+                match order {
+                    Order::Request(_, block) => remote.queue.push_back((block, due)),
+                    Order::Cancel(_, block) if !remote.manner.deaf => {
+                        remote.queue.retain(|(queued, _)| *queued != block);
+                    }
+                    Order::Cancel(..) => {}
+                }
+            }
             if remote.sent >= remote.manner.dies_after && remote.sending.is_some() {
                 return;
             }
             match remote.sending {
                 None => {
-                    let due = remote.queue.pop_front_if(|(_, due)| *due <= now);
-                    let Some((block, due)) = due else {
+                    let Some((block, due)) = remote.queue.pop_front() else {
                         return;
                     };
                     let mut ticket = None;
                     if self.peers.get(&peer).is_some_and(|peer| peer.asked(&block)) {
                         ticket = self.swarm().begin(peer, &block);
+                    } else {
+                        self.remotes[id].unasked += 1;
                     }
                     let rate = self.remotes[id].manner.rate;
                     let time = Duration::from_micros(u64::from(block.length) * 1000 / rate);
@@ -295,6 +303,7 @@ impl World {
                     self.remotes[id].sending = None;
                     self.remotes[id].sent += 1;
                     self.sent += u64::from(block.length);
+                    self.seen.insert((block.index, block.begin));
                     let filled = self.swarm().finish(peer, &block, ticket.as_ref());
                     self.judged(filled);
                     self.swarm().fill(peer);
@@ -622,9 +631,11 @@ fn wrong_pieces(threaded: bool) {
     world.stop(player);
     world.remotes.push(Remote {
         manner: FAST,
+        orders: VecDeque::new(),
         queue: VecDeque::new(),
         sending: None,
         sent: 0,
+        unasked: 0,
         free: world.now,
     });
     world.peers.insert(1, seed(&world.info));
@@ -923,4 +934,28 @@ fn queues_follow_the_speed_of_a_peer() {
         let queued = world.peers[&0].owes().count() as u64 * B / rate;
         assert!(queued <= 800 + round_trip, "{rate}: {queued} ms are queued");
     }
+}
+
+/// Of peers that are far and fast much is on its way at every seek. What comes in spite of a
+/// cancel is still what they were asked for, and they do not send it again.
+#[test]
+fn seeks_do_not_make_fast_peers_repeat_themselves() {
+    let manner = Manner {
+        rate: 12_000,
+        round_trip: 100 * MS,
+        ..FAST
+    };
+    let mut world = World::new(16384, 256, 4096, &[manner; 2]);
+    world.peers.values_mut().for_each(|peer| peer.limit(250));
+    let mut player = world.play(0);
+    world.run(Duration::from_secs(3));
+    for _ in 0..20 {
+        let at = world.players[player].at + 600 * B;
+        world.stop(player);
+        player = world.play(at);
+        world.watch(player, 64, PATIENCE);
+    }
+    let unasked: Vec<u32> = world.remotes.iter().map(|remote| remote.unasked).collect();
+    assert_eq!(unasked, [0, 0]);
+    assert_eq!(world.sent.div_ceil(B), world.seen.len() as u64);
 }
