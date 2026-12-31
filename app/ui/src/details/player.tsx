@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createSignal, flush, onCleanup, Show, untrack } from "solid-js";
 import { baseName, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../api.ts";
 import { stateOf, troubleOf } from "../torrent.ts";
 import type { Torrent, TorrentFile } from "../types.ts";
@@ -77,6 +77,9 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
   const [answer, setAnswer] = createSignal<{ text: string; bad: boolean } | undefined>();
   const preloading = (): boolean => props.torrent.stat === 2;
   let actions: HTMLDivElement | undefined;
+
+  // Another button takes the place of the one that had the focus.
+  createEffect(elsewhere, () => focusIfLost(actions), { defer: true });
 
   let shown = true;
   onCleanup(() => {
