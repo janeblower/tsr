@@ -16,6 +16,8 @@ services:
       # Taken from .env too, if set there. What they mean: docs/settings.md. TSR_LISTEN, TSR_LISTEN_TLS,
       # TSR_CERT, TSR_KEY and TSR_DOWNLOADS are not here: they need changes in "ports" and "volumes".
       TSR_HOSTS:
+      TSR_MDNS:
+      TSR_MDNS_NAME:
       TSR_CACHE:
       TSR_READ_AHEAD:
       TSR_BY_TIME:

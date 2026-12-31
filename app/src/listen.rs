@@ -76,6 +76,11 @@ pub fn listen(address: SocketAddr, ours: &[&TcpListener]) -> io::Result<TcpListe
     })
 }
 
+/// Whether what is taken at `open` comes for this address too.
+pub fn reaches(open: SocketAddr, ip: IpAddr) -> bool {
+    open.ip().to_canonical() == ip || open.ip().is_unspecified() && (open.is_ipv6() || ip.is_ipv4())
+}
+
 #[cfg(unix)]
 fn share(socket: &SockRef<'_>, yes: bool) -> io::Result<()> {
     socket.set_reuse_port(yes)

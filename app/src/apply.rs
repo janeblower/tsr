@@ -12,7 +12,8 @@ use tsr_engine::{Keys, log};
 
 use crate::access::Accounts;
 use crate::api::App;
-use crate::listen::{accept, acceptor, listen};
+use crate::listen::{accept, acceptor, listen, reaches};
+use crate::mdns::{Announcer, Offer};
 use crate::settings::{Invalid, Settings};
 
 /// An address that connections are taken at, until dropped.
@@ -44,16 +45,13 @@ impl Doors {
         let Some(Ok(open)) = door.as_ref().map(|door| door.listener.local_addr()) else {
             return false;
         };
-        let ip = local.ip().to_canonical();
-        open.port() == local.port()
-            && (open.ip().to_canonical() == ip
-                || open.ip().is_unspecified() && (open.is_ipv6() || ip.is_ipv4()))
+        open.port() == local.port() && reaches(open, local.ip().to_canonical())
     }
 
-    #[cfg(test)]
+    /// Where connections are really taken.
     pub fn address(&self, secret: bool) -> Option<SocketAddr> {
         let door = if secret { &self.secret } else { &self.plain };
-        Some(door.as_ref()?.listener.local_addr().unwrap())
+        door.as_ref()?.listener.local_addr().ok()
     }
 
     /// Takes an address, unless `old` has it.
@@ -178,6 +176,14 @@ pub fn apply(app: &Rc<App>, settings: &Settings, ready: Ready) {
         if let Some(tls) = &settings.tls {
             tsr_engine::info!("tsr {version} serves https://{}", tls.listen);
         }
+    }
+    let [http, https] = [false, true].map(|secret| doors.address(secret));
+    let offer = Offer::new(&settings.mdns_name, http, https).filter(|_| settings.mdns);
+    let announcer = &mut *app.announcer.borrow_mut();
+    match (offer, &announcer) {
+        (Some(offer), Some(announcer)) => announcer.set(offer),
+        (Some(offer), None) => *announcer = Some(Announcer::start(offer)),
+        (None, _) => *announcer = None,
     }
 }
 

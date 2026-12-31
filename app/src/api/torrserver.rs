@@ -26,7 +26,7 @@ pub fn settings(settings: &Settings) -> Value {
         member("UploadRateLimit", kib(limits.upload)),
         member("PeersListenPort", 0),
         member("TorrentsSavePath", ""),
-        member("FriendlyName", ""),
+        member("FriendlyName", settings.mdns_name.as_str()),
     ];
     for (name, value) in [
         ("ResponsiveMode", true),
@@ -37,7 +37,7 @@ pub fn settings(settings: &Settings) -> Value {
         ("ForceEncrypt", limits.encryption == Mode::Always),
         ("EnableDebug", false),
         ("EnableDLNA", false),
-        ("EnableBonjour", false),
+        ("EnableBonjour", settings.mdns),
         ("EnableRutorSearch", false),
         ("EnableTorznabSearch", false),
         ("EnableIPv6", limits.ipv6 != Mode::Never),
@@ -56,7 +56,7 @@ pub fn settings(settings: &Settings) -> Value {
 }
 
 /// The settings TorrServer has too, but for its lists of trackers.
-pub const SETTINGS: [&str; 12] = [
+pub const SETTINGS: [&str; 14] = [
     "cache",
     "read_ahead",
     "preload",
@@ -69,6 +69,8 @@ pub const SETTINGS: [&str; 12] = [
     "utp",
     "encryption",
     "ipv6",
+    "mdns",
+    "mdns_name",
 ];
 
 /// What to change for the settings of TorrServer to become `sets`, `now` being what they are.
@@ -144,6 +146,16 @@ pub fn changes(
     if changed("EnableIPv6") {
         let value = if switch("EnableIPv6")? { "auto" } else { "off" };
         change("ipv6", value.into());
+    }
+    if changed("EnableBonjour") {
+        change("mdns", Value::Bool(switch("EnableBonjour")?));
+    }
+    if changed("FriendlyName") {
+        let name = match given("FriendlyName") {
+            Some(Value::String(name)) if name.trim().is_empty() => Value::Null,
+            name => name.cloned().unwrap_or(Value::Null),
+        };
+        change("mdns_name", name);
     }
     Ok(changes)
 }

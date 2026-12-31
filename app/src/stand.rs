@@ -232,7 +232,7 @@ impl Server {
         fs::write(&config, r#"{"listen":"127.0.0.1:0"}"#).unwrap();
         let path = directory.0.display();
         let flags = format!(
-            "--allow-loopback --cache {} --dir {path} --downloads {path}/downloads",
+            "--allow-loopback --mdns false --cache {} --dir {path} --downloads {path}/downloads",
             CACHE >> 20
         );
         let account = account.map(|account| ["--auth", account]);

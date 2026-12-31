@@ -51,8 +51,8 @@ use tsr_wire::torrent::{Info, Torrent, info_hash};
 pub use address::Rules;
 pub use cache::PieceView;
 use cache::{ReaderId, SLICES, TorrentId};
-pub use state::Trouble;
 use state::{Shared, State};
+pub use state::{Trouble, random};
 use storage::Reading;
 pub use storage::{Account, Bucket, Delete, Keys, Place, Storage};
 

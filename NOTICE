@@ -36,6 +36,8 @@ TorrServer
     what the web interface can do                   app/ui
   The answers in app/tests/torrserver*.json were recorded from it. The BitTorrent engine under
   TorrServer, a fork of anacrolix/torrent, is not a part of TSR.
+  What the home network is told, in app/src/mdns.rs, follows server/bonjour of the fork
+  https://github.com/lampac-nextgen/TorrServer, commit eb83d4c1.
 
 ours
   Copyright (C) 2026 Jyn

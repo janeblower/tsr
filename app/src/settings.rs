@@ -14,6 +14,7 @@ use tsr_wire::tracker::parse_list;
 
 use crate::access::Accounts;
 use crate::file;
+use crate::mdns;
 
 /// Less would not hold a piece of most films.
 pub const MIN_CACHE: u64 = 16;
@@ -75,7 +76,7 @@ const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 32] = [
+pub const KEYS: [Key; 34] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -83,6 +84,8 @@ pub const KEYS: [Key; 32] = [
     key("auth", Kind::Account),
     key("no_auth", Kind::Switch),
     key("hosts", Kind::Names),
+    key("mdns", Kind::Switch),
+    key("mdns_name", Kind::Text),
     key("cache", Kind::Number(MIN_CACHE, MAX_CACHE)),
     key("read_ahead", Kind::Number(AHEAD.0, AHEAD.1)),
     key("by_time", Kind::Switch),
@@ -168,7 +171,8 @@ impl Key {
             "no_auth" | "by_time" | "encryption_thread" => Value::Bool(false),
             "encryption" | "ipv6" => "auto".into(),
             "log" => "info".into(),
-            "dht" | "pex" | "utp" => Value::Bool(true),
+            "dht" | "pex" | "utp" | "mdns" => Value::Bool(true),
+            "mdns_name" => mdns::usual_name().as_str().into(),
             "downloads" => {
                 let program = std::env::current_exe().unwrap_or_default();
                 downloads_of(&program).to_string_lossy().as_ref().into()
@@ -351,6 +355,10 @@ pub struct Settings {
     pub auth: Option<String>,
     /// Names to answer to without a password, besides those only a local network gives out.
     pub hosts: Vec<String>,
+    /// Whether the home network is told of the server.
+    pub mdns: bool,
+    /// What the server is called there.
+    pub mdns_name: String,
     pub limits: Limits,
     /// In bytes.
     pub preload: u64,
@@ -456,6 +464,8 @@ impl Settings {
             tls,
             auth,
             hosts: list("hosts").unwrap_or_default(),
+            mdns: is("mdns"),
+            mdns_name: owned("mdns_name"),
             limits: Limits {
                 cache: cache as usize,
                 ahead: count("read_ahead") as u8,

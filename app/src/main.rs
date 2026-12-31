@@ -13,6 +13,7 @@ mod files;
 mod http;
 mod library;
 mod listen;
+mod mdns;
 mod memory;
 mod options;
 mod page;

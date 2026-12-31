@@ -22,6 +22,7 @@ use crate::config::{Config, Failure};
 use crate::http::{Connection, Head};
 use crate::library::Library;
 use crate::listen::Connections;
+use crate::mdns::Announcer;
 use crate::memory;
 use crate::page::Page;
 use crate::settings::{Invalid, Settings};
@@ -31,7 +32,7 @@ const MAX_JSON: u64 = 1 << 20;
 /// How long the answer to a wrong password takes.
 pub const WRONG: Duration = Duration::from_secs(1);
 /// Clients look for `MatriX` and the number of the version whose API they may use.
-const VERSION: &str = concat!("MatriX.153 TSR/", env!("CARGO_PKG_VERSION"));
+pub const VERSION: &str = concat!("MatriX.153 TSR/", env!("CARGO_PKG_VERSION"));
 
 const OWN: &str = "the folder for downloads is the one with the list of torrents";
 const ALL: &str = "/playlistall/all.m3u";
@@ -46,6 +47,8 @@ pub struct App {
     uploads: Semaphore,
     pub connections: RefCell<Connections>,
     pub doors: RefCell<Doors>,
+    /// None: the home network is told nothing.
+    pub announcer: RefCell<Option<Announcer>>,
     /// The server is about to end.
     pub stopping: Cell<bool>,
 }
@@ -86,6 +89,7 @@ impl App {
             uploads: Semaphore::new(2),
             connections: RefCell::default(),
             doors: RefCell::default(),
+            announcer: RefCell::default(),
             stopping: Cell::new(false),
         });
         apply::apply(&app, &settings, ready);
@@ -738,6 +742,19 @@ mod tests {
             command(&server, "/settings", body).await;
             let limits = server.app.config.settings().limits;
             assert_eq!(limits.ipv6, tsr_engine::Mode::Never);
+            let body = r#"{"action":"set","sets":{"EnableBonjour":true,"FriendlyName":"Дом"}}"#;
+            command(&server, "/settings", body).await;
+            let settings = server.app.config.settings();
+            assert!(settings.mdns && settings.mdns_name == "Дом");
+            // Only this machine can reach it.
+            assert!(server.app.announcer.borrow().is_none());
+            let now = torrserver::settings(&settings);
+            assert_eq!(field(&now, "FriendlyName"), "Дом");
+            assert_eq!(now.get("EnableBonjour"), Some(&Value::Bool(true)));
+            let body = r#"{"action":"set","sets":{"EnableBonjour":false,"FriendlyName":""}}"#;
+            command(&server, "/settings", body).await;
+            assert!(!server.app.config.settings().mdns);
+            assert_eq!(server.app.config.origin("mdns_name"), "default");
             let body = r#"{"action":"set","sets":{"PreloadCache":100}}"#;
             command(&server, "/settings", body).await;
             let settings = server.app.config.settings();

@@ -22,6 +22,10 @@ Usage: tsr [OPTIONS]
   --no-auth                  serve other machines without a password: anyone who can reach the
                              server may change torrents and settings
   --hosts NAME,NAME          names to answer to without a password, besides local ones
+  --mdns true|false          tell the home network of the server over mDNS (Bonjour), unless only
+                             this machine can reach it; true by default
+  --mdns-name TEXT           what the server is called there; TSR and the name of this machine by
+                             default
   --cache MIB                memory for video, for all torrents together; from 16, 64 by default
   --read-ahead PERCENT       the share of --cache for what comes next, from 5 to 100; the rest
                              keeps what was watched; 75 by default
@@ -69,8 +73,8 @@ Usage: tsr [OPTIONS]
 
 Every setting has a variable too: TSR_UPLOAD_LIMIT for --upload-limit, TSR_NO_AUTH=true for
 --no-auth. A flag overrides the variable, the variable overrides the file. The value \"default\"
-ignores the file: TSR_UPLOAD_LIMIT=default is no limit. For --downloads and the S3 texts it is an
-ordinary name.
+ignores the file: TSR_UPLOAD_LIMIT=default is no limit. For --mdns-name, --downloads and the S3 texts
+it is an ordinary name.
 ";
 
 #[derive(Debug, PartialEq)]
