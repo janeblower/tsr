@@ -1,13 +1,13 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
-import { clock, size, speed } from "../format.ts";
+import { clock, size } from "../format.ts";
 import { playHref, torrentHref } from "../nav.ts";
 import { t as common, told } from "../text.ts";
 import { isDownload, isStored, nameOf, stored } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Poster } from "../ui/poster.tsx";
-import { Count, Progress } from "../ui/status.tsx";
+import { Count, Progress, Speeds } from "../ui/status.tsx";
 import { doing, isDeleting } from "./listed.ts";
 import { TorrentMenu } from "./menu.tsx";
 import { categoryName, t } from "./text.ts";
@@ -32,6 +32,7 @@ export function Card(props: CardProps): JSX.Element {
   const busy = (): boolean => open() || !props.torrent.torrent_size || isDownload(props.torrent) || isDeleting(props.torrent.hash);
   // Of several files nobody knows here which comes next.
   const place = (): number => (props.times.length === 1 ? props.times[0] || 0 : 0);
+  const play = (): string => (props.times.length > 0 ? t().goOn : t().play);
 
   return (
     <li class={["card", { open: open(), picked: props.picked }]}>
@@ -77,20 +78,7 @@ export function Card(props: CardProps): JSX.Element {
       <Show when={busy()}>
         <div class="now">
           <span class="state">{doing(props.torrent)}</span>
-          <Show when={props.torrent.download_speed}>
-            {(rate) => (
-              <Count icon="download" label={common().down}>
-                {speed(rate())}
-              </Count>
-            )}
-          </Show>
-          <Show when={props.torrent.upload_speed}>
-            {(rate) => (
-              <Count icon="upload" label={common().up}>
-                {speed(rate())}
-              </Count>
-            )}
-          </Show>
+          <Speeds torrent={props.torrent} />
         </div>
       </Show>
       <Show
@@ -101,12 +89,7 @@ export function Card(props: CardProps): JSX.Element {
           </span>
         }
       >
-        <a
-          class="button play"
-          href={playHref(props.torrent.hash)}
-          title={props.times.length > 0 ? t().goOn : t().play}
-          aria-label={`${props.times.length > 0 ? t().goOn : t().play}: ${name()}`}
-        >
+        <a class="button play" href={playHref(props.torrent.hash)} title={play()} aria-label={`${play()}: ${name()}`}>
           <Icon name="play" />
           <Show when={place()}>{(seconds) => <span>{clock(seconds())}</span>}</Show>
         </a>

@@ -1,7 +1,10 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
 import { Show } from "solid-js";
+import { speed } from "../format.ts";
 import type { Poll } from "../state.ts";
+import { t as common } from "../text.ts";
+import type { Torrent } from "../types.ts";
 import { Button } from "./button.tsx";
 import type { IconName } from "./icons.tsx";
 import { Icon } from "./icons.tsx";
@@ -12,7 +15,7 @@ import { t } from "./text.ts";
 export function Empty(props: { icon?: IconName; title: string; children?: JSX.Element }): JSX.Element {
   return (
     <div class="empty">
-      <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
+      <Icon name={props.icon} />
       <h2>{props.title}</h2>
       {props.children}
     </div>
@@ -77,5 +80,27 @@ export function Count(props: { icon: IconName; label: string; children: string |
       <span class="unseen">{props.label}</span>
       {props.children}
     </span>
+  );
+}
+
+/** How fast a torrent comes and goes; nothing where it does not. */
+export function Speeds(props: { torrent: Torrent }): JSX.Element {
+  return (
+    <>
+      <Show when={props.torrent.download_speed}>
+        {(down) => (
+          <Count icon="download" label={common().down}>
+            {speed(down())}
+          </Count>
+        )}
+      </Show>
+      <Show when={props.torrent.upload_speed}>
+        {(up) => (
+          <Count icon="upload" label={common().up}>
+            {speed(up())}
+          </Count>
+        )}
+      </Show>
+    </>
   );
 }

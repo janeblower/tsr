@@ -90,7 +90,7 @@ html:has(.picking) {
   background: var(--accent);
 }
 /* What lies over the link must let it be pressed, but for the buttons. */
-.card > :not(.cover, .play, .menu) {
+.card > :not(.cover):not(.play):not(.menu) {
   pointer-events: none;
 }
 .card h2 {

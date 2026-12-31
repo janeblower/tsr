@@ -1,30 +1,16 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
-import { size, speed } from "../format.ts";
-import { t as common } from "../text.ts";
+import { size } from "../format.ts";
 import { isStored } from "../torrent.ts";
 import type { Cache, Torrent } from "../types.ts";
-import { Count } from "../ui/status.tsx";
+import { Count, Speeds } from "../ui/status.tsx";
 import { t } from "./text.ts";
 
 /** What goes on, in a line: nothing of what does not. */
 export function Now(props: { torrent: Torrent; cache?: Cache }): JSX.Element {
   return (
     <div class="now">
-      <Show when={props.torrent.download_speed}>
-        {(down) => (
-          <Count icon="download" label={common().down}>
-            {speed(down())}
-          </Count>
-        )}
-      </Show>
-      <Show when={props.torrent.upload_speed}>
-        {(up) => (
-          <Count icon="upload" label={common().up}>
-            {speed(up())}
-          </Count>
-        )}
-      </Show>
+      <Speeds torrent={props.torrent} />
       {/* What is all here needs nobody. */}
       <Show when={props.torrent.active_peers || !isStored(props.torrent) ? props.torrent.total_peers : 0}>
         {(known) => (

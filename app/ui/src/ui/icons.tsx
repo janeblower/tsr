@@ -1,4 +1,5 @@
 import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 // Drawn on a 24 by 24 grid with a line of 2.
 const PATHS = {
@@ -54,10 +55,15 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export function Icon(props: { name: IconName }): JSX.Element {
+/** Nothing without a name. */
+export function Icon(props: { name?: IconName }): JSX.Element {
   return (
-    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
-      <path d={PATHS[props.name]} />
-    </svg>
+    <Show when={props.name}>
+      {(name) => (
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d={PATHS[name()]} />
+        </svg>
+      )}
+    </Show>
   );
 }

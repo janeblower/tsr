@@ -115,7 +115,7 @@ export function Menu(props: MenuProps): JSX.Element {
             onSelect();
           }}
         >
-          <Show when={item().icon ?? (item().checked === undefined ? undefined : "check")}>{(name) => <Icon name={name()} />}</Show>
+          <Icon name={item().icon ?? (item().checked === undefined ? undefined : "check")} />
           {item().label}
         </button>
       )}
@@ -136,7 +136,7 @@ export function Menu(props: MenuProps): JSX.Element {
         disabled={props.disabled}
         onClick={() => setOpen(open() ? undefined : onPhone() ? "sheet" : "beside")}
       >
-        <Show when={props.icon ?? (props.text === undefined ? "more" : undefined)}>{(name) => <Icon name={name()} />}</Show>
+        <Icon name={props.icon ?? (props.text === undefined ? "more" : undefined)} />
         <Show when={props.text !== undefined}>
           <span>{props.text}</span>
           <Icon name="down" />

@@ -1,5 +1,4 @@
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
 import type { IconName } from "./icons.tsx";
 import { Icon } from "./icons.tsx";
 
@@ -33,7 +32,7 @@ export function Button(props: ButtonProps): JSX.Element {
         }
       }}
     >
-      <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
+      <Icon name={props.icon} />
       {props.children}
     </button>
   );
@@ -85,7 +84,7 @@ export function LinkButton(props: LinkButtonProps): JSX.Element {
       autofocus={props.autofocus}
       onClick={() => props.onClick?.()}
     >
-      <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
+      <Icon name={props.icon} />
       {props.children}
     </a>
   );
