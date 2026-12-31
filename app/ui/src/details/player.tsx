@@ -11,6 +11,7 @@ import { Dialog } from "../ui/dialog.tsx";
 import { focusable, focusIfLost } from "../ui/focus.ts";
 import { notify, notifyError } from "../ui/notice.tsx";
 import { ErrorNote } from "../ui/status.tsx";
+import { createInside, Inside } from "./inside.tsx";
 import { extension, kind, players, playsHere, resumeAt } from "./media.ts";
 import { t } from "./text.ts";
 
@@ -150,6 +151,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
   /** Why the preload failed; empty when it is done. */
   const [answer, setAnswer] = createSignal<string | undefined>();
   const preloading = (): boolean => props.torrent.stat === 2;
+  const inside = untrack(() => createInside(props.torrent.hash, props.file));
   let actions: HTMLDivElement | undefined;
 
   let shown = true;
@@ -202,11 +204,12 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
           }}
           onBelow={() => actions && focusable(actions)[0]?.focus()}
         />
-        <Show when={kind(props.file.path) === "video" && !props.torrent.trouble}>
+        <Show when={kind(props.file.path) === "video" && !props.torrent.trouble && !inside.sure()}>
           <p class="note">{t().codecs}</p>
         </Show>
       </Show>
-      <ErrorNote text={troubleOf(props.torrent) || (!failed() ? "" : broken() === undefined ? t().failed : t().broken)} />
+      <Inside inside={inside} warn={here()} />
+      <ErrorNote text={troubleOf(props.torrent) || (!failed() || inside.lacks() ? "" : broken() === undefined ? t().failed : t().broken)} />
       <ErrorNote text={answer() ?? ""} />
       <Show when={media() && !here()}>
         <p>{t().unplayable(extension(props.file.path).toUpperCase())}</p>
@@ -216,6 +219,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
           <Button
             kind="primary"
             icon="play"
+            autofocus
             onClick={() => {
               setFailed(false);
               setPlaying(true);

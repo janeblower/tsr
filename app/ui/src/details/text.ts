@@ -1,5 +1,8 @@
 import { dictionary, plural } from "../i18n.ts";
 
+/** The last one is for bass. */
+const surround = (count: number): string => (count > 5 ? `${count - 1}.1` : `${count}.0`);
+
 export const t = dictionary(
   {
     toList: "К списку раздач",
@@ -42,6 +45,14 @@ export const t = dictionary(
     failed:
       "Браузер не смог показать файл.\nНе знает формат или кодек — откройте файл в плеере: ссылкой или плейлистом.\nСервер не получил данных — проверьте, есть ли у раздачи пиры.",
     broken: "Сервер перестал отдавать фильм. Нажмите «Смотреть здесь», чтобы продолжить с того же места.",
+    inside: "Узнаём, что внутри",
+    sound: "Звук",
+    subtitles: "Субтитры",
+    channels: (count: number) => ({ 1: "моно", 2: "стерео" })[count] ?? surround(count),
+    track: (number: number) => `Дорожка ${number}`,
+    unheard: "браузер не знает",
+    lacks: (picture: string | undefined, sound: string | undefined) =>
+      `${picture ? (sound ? "Картинки и звука" : "Картинки") : "Звука"} может не быть: браузер не знает ${[picture, sound].filter(Boolean).join(" и ")}. Откройте файл в плеере.`,
     codecs: "Нет звука или картинки? Браузер не знает кодек: откройте файл в плеере.",
     cache: "Буфер",
     filled: (filled: string, capacity: string) => `${filled} из ${capacity}`,
@@ -94,6 +105,14 @@ export const t = dictionary(
     failed:
       "The browser could not show the file.\nIf it does not know the format or codec, open the file in a player, by link or playlist.\nIf the server got no data, check that the torrent has peers.",
     broken: "The server has stopped sending the film. Press “Watch here” to go on from the same place.",
+    inside: "Looking inside",
+    sound: "Sound",
+    subtitles: "Subtitles",
+    channels: (count: number) => ({ 1: "mono", 2: "stereo" })[count] ?? surround(count),
+    track: (number: number) => `Track ${number}`,
+    unheard: "unknown to the browser",
+    lacks: (picture: string | undefined, sound: string | undefined) =>
+      `There may be no ${picture ? (sound ? "picture and no sound" : "picture") : "sound"}: the browser lacks ${[picture, sound].filter(Boolean).join(" and ")}. Open the file in a player.`,
     codecs: "No sound or picture? The browser lacks the codec: open the file in a player.",
     cache: "Buffer",
     filled: (filled: string, capacity: string) => `${filled} of ${capacity}`,

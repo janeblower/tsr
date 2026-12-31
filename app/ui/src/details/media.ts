@@ -42,11 +42,16 @@ export function kind(path: string): Kind {
 
 let probe: HTMLVideoElement | undefined;
 
+/** Whether this browser may play it. */
+export function plays(type: string): boolean {
+  probe ??= document.createElement("video");
+  return probe.canPlayType(type) !== "";
+}
+
 /** Whether it is worth trying in this browser. The codecs inside may still be unknown to it. */
 export function playsHere(path: string): boolean {
   const type = TYPES[extension(path)];
-  probe ??= document.createElement("video");
-  return type !== undefined && probe.canPlayType(type) !== "";
+  return type !== undefined && plays(type);
 }
 
 export type Folder = {

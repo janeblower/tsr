@@ -193,6 +193,39 @@
   background: #000;
 }
 
+/* As high while it is not known yet, so that the buttons under it stay where they are. */
+.inside > p,
+.inside summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: max(2.75rem, 44px);
+}
+.inside {
+  margin: -0.5rem 0;
+}
+/* Without a line it takes no place. */
+.inside:empty {
+  display: none;
+}
+.inside summary {
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+.inside summary::-webkit-details-marker {
+  display: none;
+}
+.inside details:not([open]) .icon {
+  transform: rotate(-90deg);
+}
+.inside h3 {
+  margin-top: 0.4rem;
+}
+.inside li {
+  padding: 0.2rem 0;
+}
+
 @media (max-width: 640px) {
   .details .poster {
     grid-row: auto;

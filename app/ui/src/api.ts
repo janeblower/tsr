@@ -243,6 +243,24 @@ export const baseName = (path: string): string => path.slice(path.lastIndexOf("/
 export const streamUrl = (hash: string, file: { id: number; path: string }): string =>
   absolute(`/stream/${encodeURIComponent(baseName(file.path))}?link=${hash}&index=${file.id}&play`);
 
+/** Bytes of a file, from one place to before another. To the server this is not watching. */
+export async function readBytes(
+  hash: string,
+  file: { id: number; path: string },
+  from: number,
+  to: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  // The cache of a browser would have it wait for a film that plays from the same address.
+  const headers = { Range: `bytes=${from}-${to - 1}`, "X-TSR": "1" };
+  const response = await fetch(streamUrl(hash, file), { headers, cache: "no-store", signal });
+  if (response.status !== 206) {
+    void response.body?.cancel();
+    throw new Error(t().serverError(response.status));
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 /** The address of a playlist of all files, or of those from one or from the last watched on; it needs no password. */
 export const playlistUrl = (hash: string, name: string, from?: number | "last"): string =>
   absolute(
