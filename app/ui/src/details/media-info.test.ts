@@ -64,8 +64,26 @@ void test("MKV tells its codecs and tracks", async () => {
       range: "HDR",
     },
     audio: [
-      { codec: "AC-3", type: 'audio/mp4; codecs="ac-3"', language: "rus", name: "Дубляж", number: 0, channels: 6, at: first?.at },
-      { codec: "DTS", type: 'audio/mp4; codecs="dtsc"', language: "eng", name: undefined, number: 0, channels: 6, at: second?.at },
+      {
+        codec: "AC-3",
+        type: 'audio/mp4; codecs="ac-3"',
+        language: "rus",
+        name: "Дубляж",
+        number: 0,
+        channels: 6,
+        at: first?.at,
+        packed: undefined,
+      },
+      {
+        codec: "DTS",
+        type: 'audio/mp4; codecs="dtsc"',
+        language: "eng",
+        name: undefined,
+        number: 0,
+        channels: 6,
+        at: second?.at,
+        packed: undefined,
+      },
     ],
     subtitles: [{ codec: "PGS", type: undefined, language: undefined, name: undefined, number: 0, packed: undefined }],
   });
@@ -114,6 +132,11 @@ void test("a hostile file ends the reading soon", async () => {
 
 const heard = (codec: string, type?: string): MediaInfo["audio"][number] => ({ codec, type, channels: 2 });
 
+const lacks =
+  (...played: Array<string>) =>
+  ({ type }: { type?: string }): boolean =>
+    type !== undefined && !played.includes(type);
+
 void test("a browser that lacks a codec is told of", () => {
   const info: MediaInfo = {
     duration: 1,
@@ -122,24 +145,12 @@ void test("a browser that lacks a codec is told of", () => {
     subtitles: [],
   };
   const none = { picture: undefined, sound: undefined };
-  assert.deepEqual(
-    missing(info, (type) => type === "hevc"),
-    { ...none, sound: "AC-3" },
-  );
-  assert.deepEqual(
-    missing(info, (type) => type === "ac3"),
-    { ...none, picture: "HEVC" },
-  );
+  assert.deepEqual(missing(info, lacks("hevc")), { ...none, sound: "AC-3" });
+  assert.deepEqual(missing(info, lacks("ac3")), { ...none, picture: "HEVC" });
   // Another track can be heard, or nobody knows.
-  assert.deepEqual(
-    missing({ ...info, audio: [...info.audio, heard("AAC", "aac")] }, (type) => type !== "ac3"),
-    none,
-  );
+  assert.deepEqual(missing({ ...info, audio: [...info.audio, heard("AAC", "aac")] }, lacks("hevc", "aac")), none);
   const odd = { ...info, audio: [heard("QCELP")] };
-  assert.deepEqual(
-    missing(odd, (type) => type === "hevc"),
-    none,
-  );
+  assert.deepEqual(missing(odd, lacks("hevc")), none);
   assert.deepEqual([isKnown(info), isKnown(odd)], [true, false]);
 });
 

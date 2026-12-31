@@ -3,7 +3,19 @@ import { defineConfig } from "vite";
 import { viteSingleFile } from "vite-plugin-singlefile";
 
 const server = process.env.TSR_URL ?? "http://127.0.0.1:8090";
-const paths = ["/api", "/torrent", "/cache", "/viewed", "/playlist", "/stream", "/play", "/settings", "/manifest.webmanifest", "/icon.png"];
+const paths = [
+  "/api",
+  "/torrent",
+  "/cache",
+  "/viewed",
+  "/playlist",
+  "/stream",
+  "/play",
+  "/settings",
+  "/manifest.webmanifest",
+  "/icon.png",
+  "/ac3.wasm",
+];
 
 // One self-contained index.html, embedded into the tsr binary.
 export default defineConfig({

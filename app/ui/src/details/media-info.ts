@@ -204,7 +204,12 @@ function addMatroska(info: MediaInfo, entry: Uint8Array, from: number): void {
   } else if (kind === 2) {
     const sound = new Map(elements(fields.get(0xe1)));
     // The last byte of it: some write more than one.
-    add(info, { ...track, channels: uint(sound.get(0x9f)) || 1, at: type && from + type.byteOffset + type.length - 1 });
+    add(info, {
+      ...track,
+      channels: uint(sound.get(0x9f)) || 1,
+      at: type && from + type.byteOffset + type.length - 1,
+      packed: packing(fields.get(0x6d_80)),
+    });
   } else if (kind === 17) {
     add(info, { ...track, packed: packing(fields.get(0x6d_80)) });
   }
@@ -282,8 +287,7 @@ export async function readMedia(read: Read, size: number): Promise<MediaInfo | u
 }
 
 /** Codecs that are not here: of the picture, and of the sound if no track of it can be heard. */
-export function missing(info: MediaInfo, plays: (type: string) => boolean): { picture?: string; sound?: string } {
-  const lacks = (track: Track): boolean => track.type !== undefined && !plays(track.type);
+export function missing(info: MediaInfo, lacks: (track: Track) => boolean): { picture?: string; sound?: string } {
   const { video, audio } = info;
   return {
     picture: video && lacks(video) ? video.codec : undefined,

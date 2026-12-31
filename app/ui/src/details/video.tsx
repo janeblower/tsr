@@ -1,7 +1,7 @@
 import "./player.css";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, flush, onSettled, Show, untrack } from "solid-js";
-import { errorMessage, online, readBytes } from "../api.ts";
+import { errorMessage, online, readBytes, readSound } from "../api.ts";
 import { clock, speed } from "../format.ts";
 import { lang } from "../i18n.ts";
 import { keep as store, recall } from "../storage.ts";
@@ -21,6 +21,8 @@ import { callOf } from "./names.ts";
 import type { Command } from "./playback.ts";
 import { commandOf, loadedTo, nearEnd, otherSpeed, SPEEDS } from "./playback.ts";
 import { canFull, enterFull, isFull, leaveFull } from "./full.ts";
+import type { Film, Source } from "./sound.ts";
+import { playSound } from "./sound.ts";
 import type { Subtitles } from "./subtitles.ts";
 import { loadSubtitles } from "./subtitles.ts";
 import { t } from "./text.ts";
@@ -39,9 +41,6 @@ const VOLUME = "tsr-volume";
 
 /** Holds for the next film too. */
 const chosen = { speed: 1 };
-
-/** Each browser has one of these to tell whether there is a sound. */
-type Film = HTMLVideoElement & { mozHasAudio?: boolean; webkitAudioDecodedByteCount?: number; audioTracks?: { length: number } };
 
 const isSilent = ({ mozHasAudio, webkitAudioDecodedByteCount, audioTracks }: Film): boolean =>
   mozHasAudio === false || webkitAudioDecodedByteCount === 0 || audioTracks?.length === 0;
@@ -271,6 +270,19 @@ export function Video(props: VideoProps): JSX.Element {
 
   const readFilm: Read = (from, to) =>
     untrack(() => readBytes(props.torrent.hash, props.file, from, to, AbortSignal.timeout?.(30_000) ?? new AbortController().signal));
+  createEffect(
+    () => props.inside.decoded(),
+    (track) => {
+      const about = untrack(props.inside.media);
+      if (!video || !track || !about) {
+        return undefined;
+      }
+      const { hash } = untrack(() => props.torrent);
+      const { id } = untrack(() => props.file);
+      const frames: Source["frames"] = (from, until, signal) => readSound(hash, id, track.number ?? 0, from, until, signal);
+      return playSound(video, about, track, { read: readFilm, frames }, () => props.inside.giveUp());
+    },
+  );
   /** Reads on in subtitles that are inside the film. */
   let follow: (() => Promise<void>) | undefined;
   let track: HTMLTrackElement | undefined;

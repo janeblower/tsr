@@ -267,6 +267,25 @@ export async function readBytes(
   return new Uint8Array(await response.arrayBuffer());
 }
 
+/** Frames of one track of a film, from an element of the file on and up to a time, in ticks. */
+export async function readSound(
+  hash: string,
+  file: number,
+  track: number,
+  from: { at: number; cluster: number },
+  until: number,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
+  const headers: Record<string, string> = authorization === null ? {} : { Authorization: authorization };
+  const query = `hash=${hash}&index=${file}&track=${track}&at=${from.at}&cluster=${from.cluster}&until=${until}`;
+  const response = await fetch(`/api/sound?${query}`, { headers, signal });
+  if (!response.ok) {
+    void response.body?.cancel();
+    throw new Error(t().serverError(response.status));
+  }
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 /** The address of a playlist of all files, or of those from one or from the last watched on; it needs no password. */
 export const playlistUrl = (hash: string, name: string, from?: number | "last"): string =>
   absolute(

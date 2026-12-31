@@ -9,6 +9,7 @@ import { isReadable } from "./embedded.ts";
 import { extension, plays } from "./media.ts";
 import type { AudioTrack, MediaInfo, Track } from "./media-info.ts";
 import { isKnown, missing, readMedia, resolution } from "./media-info.ts";
+import { canDecode } from "./sound.ts";
 import type { Subtitles } from "./subtitles.ts";
 import { findSubtitles } from "./subtitles.ts";
 import { t } from "./text.ts";
@@ -23,7 +24,11 @@ const known = new Map<string, MediaInfo>();
 /** What a person likes to hear and to read; holds for the next film too. */
 const [liked, setLiked] = createSignal<{ voice?: AudioTrack; subtitles?: Subtitles }>({});
 
-const isUnheard = (track: Track): boolean => track.type !== undefined && !plays(track.type);
+/** Whether the browser itself does not know it. */
+const isForeign = (track: Track): boolean => track.type !== undefined && !plays(track.type);
+const isSound = (track: Track): track is AudioTrack => "channels" in track;
+/** The films whose sound our decoder could not play either. */
+const [deaf, setDeaf] = createSignal<ReadonlyArray<MediaInfo>>([]);
 
 export type InsideOf = {
   media: Accessor<MediaInfo | undefined>;
@@ -31,13 +36,20 @@ export type InsideOf = {
   lacks: Accessor<string>;
   /** Whether the codecs are known, with those that are lacking. */
   sure: Accessor<boolean>;
-  /** The sounds this browser can play. */
+  /** The sounds that can be played here. */
   heard: Accessor<ReadonlyArray<AudioTrack>>;
   /** The one that was chosen, or that plays by itself. */
   voice: Accessor<AudioTrack | undefined>;
+  /** The same if the browser does not know its codec, and it is to be decoded here. */
+  decoded: Accessor<AudioTrack | undefined>;
+  /** It cannot be. */
+  giveUp: () => void;
+  isUnheard: (track: Track) => boolean;
   chooseVoice: (track: AudioTrack) => void;
-  /** To the address of the film, for the voice that was chosen. */
+  /** To the address of the film, for the voice that was chosen: in any player, */
   hidden: Accessor<string>;
+  /** and in ours, which plays some voices beside the film. */
+  hiddenHere: Accessor<string>;
   /** From files beside the film, and from inside of it. */
   subtitles: Accessor<ReadonlyArray<Subtitles>>;
   shown: Accessor<Subtitles | undefined>;
@@ -78,12 +90,22 @@ export function createInside(hash: string, file: Accessor<TorrentFile>, files: A
     };
   });
   const audio = (): ReadonlyArray<AudioTrack> => media()?.audio ?? [];
+  const isOurs = (track: AudioTrack): boolean => {
+    const found = media();
+    return found !== undefined && !deaf().includes(found) && isForeign(track) && canDecode(track, found);
+  };
+  const isUnheard = (track: Track): boolean => isForeign(track) && !(isSound(track) && isOurs(track));
   const chosen = (): AudioTrack | undefined => likest(audio(), liked().voice);
   const heard = (): ReadonlyArray<AudioTrack> => audio().filter((track) => !isUnheard(track));
+  const voice = (): AudioTrack | undefined => chosen() ?? heard()[0];
+  const decoded = createMemo((): AudioTrack | undefined => {
+    const one = voice();
+    return one && isOurs(one) ? one : undefined;
+  });
   const lacks = (): string => {
     const found = media();
-    const voice = chosen();
-    const { picture, sound } = found ? missing(voice ? { ...found, audio: [voice] } : found, plays) : {};
+    const one = chosen();
+    const { picture, sound } = found ? missing(one ? { ...found, audio: [one] } : found, isUnheard) : {};
     return picture || sound ? t().lacks(picture, sound) : "";
   };
   const sure = (): boolean => {
@@ -114,9 +136,19 @@ export function createInside(hash: string, file: Accessor<TorrentFile>, files: A
     lacks,
     sure,
     heard,
-    voice: () => chosen() ?? heard()[0],
+    voice,
+    decoded,
+    giveUp: () => {
+      const found = media();
+      if (found) {
+        setDeaf((before) => [...before, found]);
+      }
+    },
+    isUnheard,
     chooseVoice: (voice) => setLiked((before) => ({ ...before, voice })),
     hidden: () => hiding(audio(), chosen()),
+    // What the browser cannot play is silent as it is: until a voice is chosen, the film goes on without a new address.
+    hiddenHere: () => hiding(chosen() ? audio() : audio().filter((track) => track === voice() || !isOurs(track)), decoded() ?? chosen()),
     subtitles,
     shown,
     show: (one) => setLiked((before) => ({ ...before, subtitles: one })),
@@ -142,6 +174,7 @@ type TracksProps<T> = {
   title: string;
   tracks: ReadonlyArray<T>;
   chosen?: Track;
+  isUnheard: (track: T) => boolean;
   /** None for those that cannot be chosen here. */
   choose: (track: T) => (() => void) | undefined;
 };
@@ -157,13 +190,13 @@ function Tracks<T extends Track>(props: TracksProps<T>): JSX.Element {
     return [...found];
   };
   // If it is all of them, the warning says so.
-  const some = (): boolean => !props.tracks.every(isUnheard);
+  const some = (): boolean => !props.tracks.every(props.isUnheard);
   const about = (track: T): JSX.Element => (
     <>
       {/* A name may turn the direction of what follows it. */}
       <bdi>{track.name || t().unnamed}</bdi>
       <span class="muted">{format(track)}</span>
-      <Show when={some() && isUnheard(track)}>
+      <Show when={some() && props.isUnheard(track)}>
         <span class="unheard">{t().unheard}</span>
       </Show>
     </>
@@ -235,11 +268,18 @@ export function Inside(props: { inside: InsideOf; /** Whether this browser plays
               title={t().sound}
               tracks={media().audio}
               chosen={props.inside.voice()}
+              isUnheard={props.inside.isUnheard}
               choose={(track) => (media().audio.length > 1 && track.at !== undefined ? () => props.inside.chooseVoice(track) : undefined)}
             />
           </Show>
           <Show when={media().subtitles.length > 0}>
-            <Tracks title={t().subtitles} tracks={media().subtitles} chosen={props.inside.shown()?.track} choose={chooseText} />
+            <Tracks
+              title={t().subtitles}
+              tracks={media().subtitles}
+              chosen={props.inside.shown()?.track}
+              isUnheard={() => false}
+              choose={chooseText}
+            />
           </Show>
         </div>
       )}

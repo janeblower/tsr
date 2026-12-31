@@ -156,7 +156,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
         <Video
           torrent={props.torrent}
           file={file()}
-          src={url()}
+          src={streamUrl(props.torrent.hash, file()) + inside.hiddenHere()}
           inside={inside}
           next={next()}
           time={broken() ?? props.times.get(file().id) ?? 0}
