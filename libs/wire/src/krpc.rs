@@ -35,19 +35,24 @@ pub fn get_peers(out: &mut Vec<u8>, transaction: Transaction, id: &Id, info_hash
     out.extend_from_slice(b"1:y1:qe");
 }
 
-/// Appends the query that tells a node of a peer of the torrent: us, at the port the query comes
-/// from. Nodes that do not look at that take `port`. `token` is from the node's reply.
+/// Appends the query that tells a node of a peer of the torrent: us, at `port`. If that is `seen`
+/// it is the one the query comes from, and only nodes that do not look at that take `port`.
+/// `token` is from the node's reply.
 pub fn announce_peer(
     out: &mut Vec<u8>,
     transaction: Transaction,
     id: &Id,
     info_hash: &Id,
     port: u16,
+    seen: bool,
     token: &[u8],
 ) {
     out.extend_from_slice(b"d1:ad2:id");
     bencode::put_bytes(out, id);
-    out.extend_from_slice(b"12:implied_porti1e9:info_hash");
+    if seen {
+        out.extend_from_slice(b"12:implied_porti1e");
+    }
+    out.extend_from_slice(b"9:info_hash");
     bencode::put_bytes(out, info_hash);
     out.extend_from_slice(b"4:port");
     bencode::put_int(out, port.into());
@@ -214,7 +219,13 @@ mod tests {
             [Value::Bytes(b"n4"), Value::Bytes(b"n6")]
         );
         out.clear();
-        announce_peer(&mut out, *b"aabb", &ID, &HASH, 6881, b"aoeusnth");
+        announce_peer(&mut out, *b"aabb", &ID, &HASH, 6881, false, b"aoeusnth");
+        assert_eq!(
+            out,
+            b"d1:ad2:id20:abcdefghij01234567899:info_hash20:mnopqrstuvwxyz1234564:porti6881e5:token8:aoeusnthe1:q13:announce_peer2:roi1e1:t4:aabb1:y1:qe"
+        );
+        out.clear();
+        announce_peer(&mut out, *b"aabb", &ID, &HASH, 6881, true, b"aoeusnth");
         assert_eq!(
             out,
             b"d1:ad2:id20:abcdefghij012345678912:implied_porti1e9:info_hash20:mnopqrstuvwxyz1234564:porti6881e5:token8:aoeusnthe1:q13:announce_peer2:roi1e1:t4:aabb1:y1:qe"

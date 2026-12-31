@@ -48,6 +48,9 @@ pub struct Core {
     pub v6: bool,
     /// Where peers can connect to us over each family.
     pub ports: [Option<u16>; 2],
+    /// That is where our datagrams come from, whatever port nodes see. Else they are to take the one
+    /// we name.
+    pub seen: bool,
     public: fn(IpAddr) -> bool,
     secret: RandomState,
     count: u64,
@@ -114,6 +117,7 @@ impl Core {
             id,
             v6: false,
             ports: [None; 2],
+            seen: true,
             public,
             secret,
             count: 0,
@@ -289,8 +293,8 @@ impl Core {
                     self.count += 1;
                     let transaction = (self.secret.hash_one(self.count) as u32).to_ne_bytes();
                     packet.clear();
-                    let (id, target) = (&self.id, &lookup.target);
-                    krpc::announce_peer(&mut packet, transaction, id, target, port, token);
+                    let (id, target, seen) = (&self.id, &lookup.target, self.seen);
+                    krpc::announce_peer(&mut packet, transaction, id, target, port, seen, token);
                     // Nobody waits for the answer, and one node less does no harm.
                     send(to, &packet);
                 }
@@ -680,20 +684,24 @@ mod tests {
 
     #[test]
     fn a_search_that_found_enough_ends_and_tells() {
-        let (mut core, mut peers, node, transaction, now) = asked();
-        core.ports[0] = Some(1);
-        let mut rng = Rng(5);
-        core.lookups[0].peers = (1..PEERS).map(|_| rng.v4()).collect();
-        let seen = core.receive(node, &reply(&[1; 20], &[], &[rng.v4()], &transaction));
-        assert_eq!(seen, Some(SEEN));
-        assert!(peers.try_recv().is_ok());
-        let mut told = Vec::new();
-        core.poll(now, |to, _| {
-            told.push(to);
-            true
-        });
-        assert!(core.is_idle());
-        assert_eq!(told, [node]);
+        // A port set by hand counts whatever others see.
+        for seen in [true, false] {
+            let (mut core, mut peers, node, transaction, now) = asked();
+            (core.ports[0], core.seen) = (Some(6881), seen);
+            let mut rng = Rng(5);
+            core.lookups[0].peers = (1..PEERS).map(|_| rng.v4()).collect();
+            let answer = reply(&[1; 20], &[], &[rng.v4()], &transaction);
+            assert_eq!(core.receive(node, &answer), Some(SEEN));
+            assert!(peers.try_recv().is_ok());
+            let mut told = Vec::new();
+            core.poll(now, |to, packet| {
+                let has = |text: &[u8]| packet.windows(text.len()).any(|part| part == text);
+                told.push((to, has(b"4:porti6881e"), has(b"12:implied_porti1e")));
+                true
+            });
+            assert!(core.is_idle());
+            assert_eq!(told, [(node, true, seen)]);
+        }
     }
 
     /// A search with one query sent to a node of a peer.

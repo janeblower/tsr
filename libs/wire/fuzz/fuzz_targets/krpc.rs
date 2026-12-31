@@ -37,7 +37,7 @@ fuzz_target!(|data: &[u8]| {
         let args = query.get("a").unwrap().dict().unwrap();
         assert_eq!(args.get("info_hash"), Some(Value::Bytes(hash)));
         out.clear();
-        announce_peer(&mut out, *transaction, id, hash, 1, rest);
+        announce_peer(&mut out, *transaction, id, hash, 1, rest.len() % 2 == 0, rest);
         let args = parse(&out).unwrap().dict().unwrap().get("a").unwrap();
         assert_eq!(args.dict().unwrap().get("token"), Some(Value::Bytes(rest)));
     }
