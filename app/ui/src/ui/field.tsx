@@ -1,5 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createUniqueId, flush, For, Show } from "solid-js";
+import type { IconName } from "./icons.tsx";
 import { Lines } from "./lines.tsx";
 import { Menu } from "./menu.tsx";
 
@@ -241,6 +242,7 @@ export function Choices<T extends string | boolean>(props: ChoicesProps<T>): JSX
 }
 
 type SelectProps<T extends string> = Pick<FieldProps, "label" | "bare" | "hint" | "disabled"> & {
+  icon?: IconName;
   value: T;
   options: ReadonlyArray<{ value: T; label: string }>;
   onValue: (value: T) => void;
@@ -256,6 +258,7 @@ export function Select<T extends string>(props: SelectProps<T>): JSX.Element {
         id={id}
         label={`${props.label}: ${chosen()}`}
         title={props.label}
+        icon={props.icon}
         text={chosen()}
         disabled={props.disabled}
         items={props.options.map((option) => ({

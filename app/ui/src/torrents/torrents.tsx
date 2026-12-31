@@ -1,14 +1,15 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, flush, For, Show } from "solid-js";
-import { errorMessage, removeTorrent } from "../api.ts";
+import { editTorrent, errorMessage, removeTorrent } from "../api.ts";
+import { size } from "../format.ts";
 import { createPoll } from "../state.ts";
 import { keep, recall } from "../storage.ts";
-import { isHalfInS3 } from "../torrent.ts";
+import { isHalfInS3, nameOf } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
 import { confirm } from "../ui/dialog.tsx";
 import { Select, TextField } from "../ui/field.tsx";
-import { cameByKeys, focusIfLost } from "../ui/focus.ts";
+import { cameByKeys, focusIfLost, isBack } from "../ui/focus.ts";
 import { Menu } from "../ui/menu.tsx";
 import { notify, notifyError } from "../ui/notice.tsx";
 import { Empty, Loaded, Progress } from "../ui/status.tsx";
@@ -17,9 +18,10 @@ import { Card, CardBones } from "./card.tsx";
 import { EditDialog } from "./edit.tsx";
 import type { Sort } from "./list.ts";
 import { pick, SORTS } from "./list.ts";
-import { changes, dismiss, isDeleting, lastList, loadList, whileDeleting } from "./listed.ts";
+import { changes, dismiss, isDeleting, lastList, lastStarted, loadList, loadStarted, whileDeleting } from "./listed.ts";
 import { RemoveFiles } from "./remove-files.tsx";
-import { categoryName, t } from "./text.ts";
+import { categoryName, categoryOptions, t } from "./text.ts";
+import { labels } from "./title.ts";
 import "./torrents.css";
 
 const SORT_KEY = "tsr-sort";
@@ -45,13 +47,21 @@ export function Torrents(): JSX.Element {
   const poll = createPoll(loadList, { initial: lastList() });
   const { data, refresh } = poll;
   const [editing, setEditing] = createSignal<Torrent | undefined>();
-  const [removed, setRemoved] = createSignal<number | undefined>();
+  /** Those to act on at once; `undefined` while there is no picking. */
+  const [picked, setPicked] = createSignal<ReadonlySet<string> | undefined>();
+  const [progress, setProgress] = createSignal<{ label: string; value: number } | undefined>();
+  const started = createPoll(loadStarted, { every: 15_000, initial: lastStarted() });
 
   const all = (): Array<Torrent> => data() ?? [];
   const categories = createMemo(() => [...new Set(all().map((torrent) => torrent.category))].sort());
   // The last torrent of the category may be gone.
   const chosen = (): string | undefined => categories().find((known) => known === category());
-  const found = createMemo(() => pick(all(), { search: search(), category: chosen(), sort: sort() }));
+  const found = createMemo(() => pick(all(), { search: search(), category: chosen(), sort: sort(), started: started.data() ?? new Map() }));
+  const shown = createMemo(() => labels(all()));
+  // What the search hides is not acted on.
+  const marked = createMemo(() => found().filter((torrent) => picked()?.has(torrent.hash)));
+
+  const busy = (): boolean => progress() !== undefined || all().some((torrent) => isDeleting(torrent.hash));
 
   createEffect(changes, () => void refresh(), { defer: true });
 
@@ -76,69 +86,154 @@ export function Torrents(): JSX.Element {
     focusIfLost(cards?.[Math.min(at, cards.length - 1)] ?? page);
   };
 
-  const removeAll = async (): Promise<void> => {
-    const hashes = all().map((torrent) => torrent.hash);
-    const halves = new Set(
-      all()
-        .filter(isHalfInS3)
-        .map((torrent) => torrent.hash),
+  /** Picks a torrent or puts it back; without one it only begins. */
+  const pickOne = (hash?: string): void => {
+    const at = found().findIndex((torrent) => torrent.hash === hash);
+    setPicked((before) => {
+      const next = new Set(before);
+      if (hash !== undefined && !next.delete(hash)) {
+        next.add(hash);
+      }
+      return next;
+    });
+    flush();
+    if (cameByKeys()) {
+      focusIfLost(page?.querySelectorAll(".card")[Math.max(0, at)]);
+    }
+  };
+  const pickAll = (): void => void setPicked(new Set(marked().length < found().length ? found().map((torrent) => torrent.hash) : []));
+  const stopPicking = (): void => {
+    setPicked(undefined);
+    flush();
+    if (cameByKeys()) {
+      focusIfLost(page?.querySelector(".cards"));
+    }
+  };
+
+  /** One after another, up to the first that fails; tells whether none did. */
+  const forEach = async (label: string, torrents: ReadonlyArray<Torrent>, act: (torrent: Torrent) => Promise<void>): Promise<boolean> => {
+    let done = false;
+    try {
+      for (const [at, torrent] of torrents.entries()) {
+        setProgress({ label, value: at / torrents.length });
+        await act(torrent);
+      }
+      done = true;
+      stopPicking();
+    } catch (error) {
+      notifyError(errorMessage(error));
+    }
+    setProgress(undefined);
+    await refresh();
+    flush();
+    if (cameByKeys()) {
+      focusIfLost(page);
+    }
+    return done;
+  };
+  const changeCategory = (next: string): Promise<boolean> =>
+    forEach(t().changing, marked(), ({ hash, title, poster }) => editTorrent(hash, { title, poster, category: next }));
+
+  const remove = async (torrents: ReadonlyArray<Torrent>, title: string, text?: string): Promise<void> => {
+    const halves = new Set(torrents.flatMap((torrent) => (isHalfInS3(torrent) ? [torrent.hash] : [])));
+    const kept = torrents.reduce((sum, torrent) => sum + (halves.has(torrent.hash) ? 0 : (torrent.stored_size ?? 0)), 0);
+    const [files, setFiles] = createSignal(false);
+    const [parts, setParts] = createSignal(true);
+    const more = (): JSX.Element => (
+      <>
+        <Show when={kept > 0}>
+          <RemoveFiles label={t().removeFiles} hint={size(kept)} half={false} checked={files()} onChange={setFiles} />
+        </Show>
+        <Show when={halves.size > 0}>
+          <RemoveFiles label={t().removeHalves(halves.size)} hint={t().removeHalvesHint} half checked={parts()} onChange={setParts} />
+        </Show>
+      </>
     );
-    const [files, setFiles] = createSignal(true);
-    const more =
-      halves.size > 0
-        ? () => <RemoveFiles label={t().removeHalves(halves.size)} hint={t().removeHalvesHint} half checked={files()} onChange={setFiles} />
-        : undefined;
-    const question = {
-      title: t().removeAllTitle(hashes.length),
-      text: t().removeAllText(halves.size > 0),
-      action: t().removeAll,
-      danger: true,
-      more,
-    };
-    if (!(await confirm(question))) {
+    if (!(await confirm({ title, text, action: t().remove, danger: true, more }))) {
       return;
     }
+    const hashes = torrents.map((torrent) => torrent.hash);
     await whileDeleting(hashes, async () => {
-      try {
-        for (const [at, hash] of hashes.entries()) {
-          setRemoved(at / hashes.length);
-          dismiss(hash);
-          await removeTorrent(hash, files() && halves.has(hash));
-        }
-        notify(t().removedAll);
-      } catch (error) {
-        notifyError(errorMessage(error));
+      const done = await forEach(t().removing, torrents, async ({ hash }) => {
+        dismiss(hash);
+        await removeTorrent(hash, halves.has(hash) ? parts() : files());
+      });
+      if (done) {
+        notify(t().removedCount(hashes.length));
       }
-      setRemoved(undefined);
-      await refresh();
-      flush();
-      focusIfLost(page);
     });
   };
 
   return (
-    <div class="page torrents" ref={page}>
-      <header class="head">
-        <h1>
-          {t().title}
-          <Show when={all().length > 0}>
-            <span class="muted">{all().length}</span>
-          </Show>
-        </h1>
-        <Show when={all().length > 0}>
-          <Button kind="primary" icon="add" onClick={openAdd}>
-            {t().add}
+    <div
+      class="page torrents"
+      ref={page}
+      onKeyDown={(event) => {
+        if (picked() && !event.defaultPrevented && (event.key === "Escape" || isBack(event))) {
+          event.preventDefault();
+          stopPicking();
+        }
+      }}
+    >
+      <Show
+        when={picked()}
+        fallback={
+          <header class="head">
+            <h1>
+              {t().title}
+              <Show when={all().length > 0}>
+                <span class="muted">{all().length}</span>
+              </Show>
+            </h1>
+            <Show when={all().length > 0}>
+              <Button kind="primary" icon="add" onClick={openAdd}>
+                {t().add}
+              </Button>
+              <Menu
+                label={t().listActions}
+                items={[
+                  {
+                    label: rows() ? t().grid : t().rows,
+                    icon: rows() ? "film" : "list",
+                    onSelect: () => chooseView(rows() ? "grid" : "rows"),
+                  },
+                  { label: t().pickMany, icon: "check", disabled: busy() || found().length === 0, onSelect: () => pickOne() },
+                  {
+                    label: t().removeAll,
+                    icon: "trash",
+                    danger: true,
+                    disabled: busy(),
+                    onSelect: () => void remove(all(), t().removeAllTitle(all().length), t().removeAllText),
+                  },
+                ]}
+              />
+            </Show>
+          </header>
+        }
+      >
+        <header class="head picking">
+          <IconButton icon="close" label={t().stopPicking} onClick={stopPicking} />
+          <h1>
+            <span role="status">{t().pickedCount(marked().length)}</span>
+          </h1>
+          <Button kind="quiet" onClick={pickAll}>
+            {t().pickAll}
           </Button>
           <Menu
-            label={t().listActions}
-            disabled={all().some((torrent) => isDeleting(torrent.hash))}
-            items={[{ label: t().removeAll, icon: "trash", danger: true, onSelect: () => void removeAll() }]}
+            icon="tag"
+            label={t().category}
+            disabled={busy() || marked().length === 0}
+            items={categoryOptions(...categories()).map(({ value, label }) => ({ label, onSelect: () => void changeCategory(value) }))}
           />
-        </Show>
-      </header>
-      <Show when={removed() !== undefined}>
-        <Progress value={removed() ?? 0} label={t().removing} />
+          <IconButton
+            icon="trash"
+            label={t().remove}
+            disabled={busy() || marked().length === 0}
+            onClick={() => void remove(marked(), t().removePickedTitle(marked().length))}
+          />
+        </header>
       </Show>
+      <Show when={progress()}>{(now) => <Progress value={now().value} label={now().label} />}</Show>
       <Loaded poll={poll} bones={<CardBones rows={rows()} />}>
         {() => (
           <Show
@@ -154,23 +249,25 @@ export function Torrents(): JSX.Element {
           >
             <div class="tools">
               <TextField label={t().search} bare type="search" placeholder={t().search} value={search()} onValue={setSearch} />
-              <div class="views">
-                <IconButton icon="film" label={t().grid} pressed={!rows()} onClick={() => chooseView("grid")} />
-                <IconButton icon="list" label={t().rows} pressed={rows()} onClick={() => chooseView("rows")} />
-              </div>
-              <Select
-                label={t().category}
-                bare
-                // Marked, since a category may have any name or none.
-                value={chosen() === undefined ? "any" : `=${chosen()}`}
-                options={[
-                  { value: "any", label: t().anyCategory },
-                  ...categories().map((known) => ({ value: `=${known}`, label: categoryName(known) })),
-                ]}
-                onValue={(value) => setCategory(value === "any" ? undefined : value.slice(1))}
-              />
+              <Show when={categories().length > 1}>
+                <div class={{ chosen: chosen() !== undefined }}>
+                  <Select
+                    label={t().category}
+                    icon="tag"
+                    bare
+                    // Marked, since a category may have any name or none.
+                    value={chosen() === undefined ? "any" : `=${chosen()}`}
+                    options={[
+                      { value: "any", label: t().anyCategory },
+                      ...categories().map((known) => ({ value: `=${known}`, label: categoryName(known) })),
+                    ]}
+                    onValue={(value) => setCategory(value === "any" ? undefined : value.slice(1))}
+                  />
+                </div>
+              </Show>
               <Select
                 label={t().sort}
+                icon="sort"
                 bare
                 value={sort()}
                 options={SORTS.map((value) => ({ value, label: t()[value] }))}
@@ -187,7 +284,17 @@ export function Torrents(): JSX.Element {
             >
               <ul class={rows() ? "cards rows" : "cards grid"}>
                 <For each={found()} keyed={(torrent) => torrent.hash}>
-                  {(torrent) => <Card torrent={torrent()} onEdit={() => setEditing(torrent())} onGone={() => gone(torrent().hash)} />}
+                  {(torrent) => (
+                    <Card
+                      torrent={torrent()}
+                      label={shown().get(torrent().hash) ?? { title: nameOf(torrent()), mark: "" }}
+                      times={started.data()?.get(torrent().hash) ?? []}
+                      picked={picked()?.has(torrent().hash)}
+                      onPick={() => pickOne(torrent().hash)}
+                      onEdit={() => setEditing(torrent())}
+                      onGone={() => gone(torrent().hash)}
+                    />
+                  )}
                 </For>
               </ul>
             </Show>

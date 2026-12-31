@@ -17,6 +17,8 @@ type TorrentMenuProps = {
   torrent: Torrent;
   /** What else there is to do, before the rest. */
   more?: ReadonlyArray<MenuItem>;
+  /** Begins to pick several; only a list has them. */
+  onPick?: () => void;
   onEdit: () => void;
   /** It is closed now, or not there any more. */
   onGone: () => void | Promise<void>;
@@ -72,6 +74,7 @@ export function TorrentMenu(props: TorrentMenuProps): JSX.Element {
       title={name()}
       items={[
         ...(props.more ?? []),
+        ...(props.onPick ? [{ label: t().pick, icon: "check" as const, disabled: deleting(), onSelect: props.onPick }] : []),
         { label: t().edit, icon: "edit", disabled: deleting(), onSelect: () => props.onEdit() },
         { label: common().copyMagnet, icon: "link", onSelect: () => void copyAndTell(magnetUrl(props.torrent.hash, name())) },
         {

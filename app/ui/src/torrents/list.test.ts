@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Torrent } from "../types.ts";
 import type { Filter } from "./list.ts";
-import { isLink, lost, pick, readLinks } from "./list.ts";
+import { byTorrent, isLink, lost, pick, readLinks } from "./list.ts";
 
 const torrent = (hash: string, title: string, category: string, timestamp: number, size?: number): Torrent => ({
   hash,
@@ -21,11 +21,17 @@ void test("the list is searched, filtered and sorted", () => {
     torrent("c", "A film", "movie", 9, 20),
     torrent("d", "Other", "", 1, 40),
   ];
+  const started = byTorrent([
+    { hash: "a", file_index: 1, timecode: 90 },
+    { hash: "a", file_index: 2, timecode: 0 },
+    { hash: "d", file_index: 1, timecode: 90 },
+  ]);
   const hashes = (filter: Partial<Filter>): string =>
-    pick(all, { search: "", category: undefined, sort: "added", ...filter })
+    pick(all, { search: "", category: undefined, sort: "added", started, ...filter })
       .map((found) => found.hash)
       .join("");
   assert.equal(hashes({}), "cabd");
+  assert.equal(hashes({ sort: "started" }), "dacb");
   assert.equal(hashes({ sort: "name" }), "cdab");
   assert.equal(hashes({ sort: "size" }), "dbca");
   assert.equal(hashes({ category: "tv" }), "ab");

@@ -1,3 +1,8 @@
+/* Not a grid: there the bar of those picked would not stay in sight. */
+.torrents.page {
+  display: flex;
+  flex-direction: column;
+}
 .torrents .head {
   display: flex;
   min-height: var(--target);
@@ -11,16 +16,27 @@
   margin-left: 0.5rem;
   font-weight: 400;
 }
+.torrents .picking {
+  position: sticky;
+  z-index: 5;
+  top: 3.25rem;
+  gap: 0.25rem;
+  margin: -0.4rem -2px;
+  padding: 0.4rem 2px;
+  background: var(--bg);
+}
+.picking h1 {
+  font-size: 1.15rem;
+}
+html:has(.picking) {
+  scroll-padding-top: 8rem;
+}
 .torrents .tools {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.6rem;
 }
 .torrents .tools > .field:first-child {
-  flex: 1 1 14rem;
-}
-.torrents .views {
-  display: flex;
+  flex: 1;
 }
 
 .cards {
@@ -34,10 +50,51 @@
 .card .cover {
   position: absolute;
   inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
   border-radius: inherit;
+  background: none;
+  cursor: pointer;
+  /* A long press picks the card. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
-/* What lies over the link must let it be pressed, but for the menu. */
-.card > :not(.cover, .menu) {
+.card.picked {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.card .play,
+.card .menu,
+.card .tick {
+  position: relative;
+}
+.torrents .play {
+  min-width: 2.5rem;
+  padding: 0 0.6rem;
+  gap: 0.3rem;
+}
+.card .play .icon {
+  color: var(--accent);
+  fill: currentColor;
+}
+.tick {
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--edge);
+  border-radius: 50%;
+  color: transparent;
+  background: var(--surface);
+}
+.picked .tick {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+/* What lies over the link must let it be pressed, but for the buttons. */
+.card > :not(.cover, .play, .menu) {
   pointer-events: none;
 }
 .card h2 {
@@ -45,7 +102,7 @@
   text-wrap: wrap;
 }
 .card .note.bad,
-.grid h2 {
+.card h2 {
   display: -webkit-box;
   overflow: hidden;
   -webkit-box-orient: vertical;
@@ -60,6 +117,9 @@
 }
 .card .now {
   color: var(--muted);
+}
+.card .mark {
+  color: var(--ink);
 }
 .card.open .state {
   color: var(--accent);
@@ -81,12 +141,18 @@
   gap: 1rem;
 }
 .grid .card {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template: auto 1fr auto / minmax(0, 1fr);
   gap: 0.5rem;
   padding-bottom: 0.7rem;
   border: 1px solid var(--line);
   background: var(--surface);
+}
+.grid .poster,
+.grid .play,
+.grid .menu,
+.grid .tick {
+  grid-area: 1 / 1;
 }
 .grid .poster {
   aspect-ratio: 2 / 3;
@@ -101,27 +167,31 @@
 .grid .now {
   padding: 0 0.7rem;
 }
-.grid .about {
-  flex: 1;
-}
 .card .about {
   display: grid;
   align-content: start;
   gap: 0.35rem;
 }
+/* Room for the speed, which comes and goes. */
 .grid .open .now {
   align-content: start;
-  min-height: 5.55rem;
+  min-height: 2.75rem;
 }
 .grid .state {
   flex-basis: 100%;
 }
-.grid .menu {
-  position: absolute;
-  top: 0.4rem;
-  right: 0.4rem;
+.grid .play,
+.grid .tick {
+  place-self: end start;
+  margin: 0.4rem;
 }
+.grid .menu {
+  place-self: end;
+  margin: 0.4rem;
+}
+.grid .play,
 .grid .menu > .button {
+  border: 1px solid var(--line);
   background: var(--surface);
 }
 
@@ -130,9 +200,9 @@
 }
 .cards.rows .card {
   display: grid;
-  grid-template-columns: 2.25rem minmax(0, 1fr) 31rem auto;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 0 0.9rem;
+  gap: 0 0.5rem;
   padding: 0.35rem 0.4rem;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -140,14 +210,23 @@
 .cards.rows .poster {
   height: 3.25rem;
 }
+.cards.rows .about {
+  margin: 0 0.4rem;
+  gap: 0.1rem;
+}
 .cards.rows h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-line-clamp: 2;
 }
 .cards.rows .now {
-  display: grid;
-  grid-template-columns: 1fr 5.5rem 6.5rem 6.5rem;
+  grid-column: 3;
+}
+.cards.rows .play {
+  grid-column: 4;
+  justify-self: end;
+}
+.cards.rows .menu,
+.cards.rows .tick {
+  grid-column: 5;
 }
 .cards.rows .cover:focus-visible {
   outline-offset: -3px;
@@ -255,26 +334,46 @@
 
 @media (max-width: 60rem) {
   .cards.rows .card {
-    grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+    grid-template-columns: 2.25rem minmax(0, 1fr) auto auto;
     row-gap: 0.2rem;
   }
   .cards.rows .poster {
     grid-row: 1 / span 2;
   }
   .cards.rows .now {
-    display: flex;
     grid-column: 2;
     grid-row: 2;
+    margin: 0 0.4rem;
   }
-  .cards.rows .menu {
+  .cards.rows .play {
     grid-column: 3;
     grid-row: 1 / span 2;
   }
+  .cards.rows .menu,
+  .cards.rows .tick {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+}
+@media (max-width: 640px) {
+  .torrents .picking {
+    top: calc(var(--target) + env(safe-area-inset-top));
+  }
 }
 @media (max-width: 480px) {
-  /* There the tools take two lines. */
-  .torrents .bone.input {
-    height: calc(2 * var(--target) + 0.6rem);
+  .torrents .tools {
+    gap: 0.4rem;
+  }
+  /* The order needs no words, and a category only when it is chosen. */
+  .tools .choice {
+    padding: 0 0.6rem;
+  }
+  .tools > :not(.chosen) .choice span,
+  .tools .choice .icon:last-child {
+    display: none;
+  }
+  .tools .chosen {
+    max-width: 9rem;
   }
   .cards.grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

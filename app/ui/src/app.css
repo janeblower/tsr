@@ -95,7 +95,9 @@ main {
   .top.away {
     transform: translateY(-100%);
   }
-  .top:has(:focus-visible) {
+  .top:has(:focus-visible),
+  /* The bar of those picked is right under it. */
+  :root:has(.picking) .top {
     transform: none;
   }
   .offline span {

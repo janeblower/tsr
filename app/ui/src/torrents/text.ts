@@ -8,6 +8,10 @@ export const t = dictionary(
     listActions: "Действия со списком",
     actions: (name: string) => `Действия: ${name}`,
 
+    play: "Смотреть",
+    goOn: "Смотреть дальше",
+    watched: "Просмотрено файлов",
+
     emptyTitle: "Раздач пока нет",
     emptyText: "Вставьте магнит, ссылку или хеш — или перетащите файл .torrent на эту страницу.",
     emptyAction: "Добавить первую раздачу",
@@ -24,12 +28,18 @@ export const t = dictionary(
     other: "Другое",
     sort: "Порядок",
     added: "Сначала новые",
+    started: "Сначала начатые",
     name: "По названию",
     size: "Сначала большие",
-    grid: "Плитка",
-    rows: "Плотный список",
+    grid: "Показать плиткой",
+    rows: "Показать списком",
 
-    peers: "Пиры: подключено из известных",
+    pick: "Выбрать",
+    pickMany: "Выбрать несколько",
+    pickAll: "Все",
+    stopPicking: "Закончить выбор",
+    pickedCount: (count: number) => `Выбрано: ${count}`,
+    changing: "Меняем категорию",
 
     links: "Магниты, ссылки или хеши",
     linksHint: "По одной в строке.",
@@ -76,12 +86,12 @@ export const t = dictionary(
     removeHalvesHint: "Вместе с их готовыми файлами.",
     leftInS3: "Недокачанное останется в S3: в списке файлов его не видно, докачать его нельзя, а хранилище может брать за него плату.",
     removeAll: "Удалить все",
+    removePickedTitle: (count: number) => `Удалить раздачи: ${count}?`,
     removeAllTitle: (count: number) => `Удалить все раздачи: ${count}?`,
-    removeAllText: (half: boolean) =>
-      `Удалятся и раздачи, скрытые поиском или категорией. Отменить нельзя.\n${half ? "Остальные скачанные" : "Скачанные"} файлы останутся.`,
+    removeAllText: "Удалятся и раздачи, скрытые поиском или категорией. Отменить нельзя.",
     deleting: "Удаляется",
     removing: "Удаляем раздачи",
-    removedAll: "Все раздачи удалены",
+    removedCount: (count: number) => `Удалено раздач: ${count}`,
   },
   {
     title: "Torrents",
@@ -89,6 +99,10 @@ export const t = dictionary(
     addTitle: "Add torrents",
     listActions: "List actions",
     actions: (name: string) => `Actions: ${name}`,
+
+    play: "Watch",
+    goOn: "Continue",
+    watched: "Files watched",
 
     emptyTitle: "No torrents yet",
     emptyText: "Paste a magnet, a link or a hash, or drop a .torrent file on this page.",
@@ -106,12 +120,18 @@ export const t = dictionary(
     other: "Other",
     sort: "Order",
     added: "Newest first",
+    started: "Started first",
     name: "By title",
     size: "Largest first",
-    grid: "Tiles",
-    rows: "Compact list",
+    grid: "Show as tiles",
+    rows: "Show as a list",
 
-    peers: "Peers: connected of known",
+    pick: "Select",
+    pickMany: "Select several",
+    pickAll: "All",
+    stopPicking: "Stop selecting",
+    pickedCount: (count: number) => `Selected: ${count}`,
+    changing: "Changing the category",
 
     links: "Magnets, links or hashes",
     linksHint: "One per line.",
@@ -157,12 +177,12 @@ export const t = dictionary(
     removeHalvesHint: "Together with their finished files.",
     leftInS3: "The unfinished part stays in S3: file lists do not show it, it cannot be resumed, and the storage may charge for it.",
     removeAll: "Delete all",
+    removePickedTitle: (count: number) => `Delete torrents: ${count}?`,
     removeAllTitle: (count: number) => `Delete all torrents: ${count}?`,
-    removeAllText: (half: boolean) =>
-      `Torrents hidden by the search or category go too. This cannot be undone.\n${half ? "Other downloaded" : "Downloaded"} files stay.`,
+    removeAllText: "Torrents hidden by the search or category go too. This cannot be undone.",
     deleting: "Deleting",
     removing: "Deleting torrents",
-    removedAll: "All torrents deleted",
+    removedCount: (count: number) => `Torrents deleted: ${count}`,
   },
 );
 
@@ -174,6 +194,6 @@ export function categoryName(category: string): string {
   return known ? t()[known] : category || t().noCategory;
 }
 
-/** Those to choose from, with the present one even if nobody knows it. */
-export const categoryOptions = (present: string): Array<{ value: string; label: string }> =>
-  [...new Set(["", ...CATEGORIES, present])].map((value) => ({ value, label: categoryName(value) }));
+/** Those to choose from, with the present ones even if nobody knows them. */
+export const categoryOptions = (...present: ReadonlyArray<string>): Array<{ value: string; label: string }> =>
+  [...new Set(["", ...CATEGORIES, ...present])].map((value) => ({ value, label: categoryName(value) }));
