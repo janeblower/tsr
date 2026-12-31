@@ -40,21 +40,20 @@ const EPISODE: ReadonlyArray<RegExp> = [
   /\bs(\d{1,2}) ?-? ?e(\d{1,4})(?:(?:-| ?-?e)(\d{1,4}))?\b/i,
   /\b(\d{1,2})x(\d{2,3})(?:-(\d{2,3}))?\b/i,
 ];
-const EPISODE_ALONE: ReadonlyArray<RegExp> = [
+/** Said in so many words, without a season. */
+const EPISODE_SAID: ReadonlyArray<RegExp> = [
   /\b(?:e|ep ?|episode ?)(\d{1,3})\b/i,
   /(?:серия|эпизод) ?(\d{1,4})/i,
   /(\d{1,4})(?:-?я)? ?(?:серия|эпизод)/i,
-  /^(\d{1,3})$/,
-  / - (\d{2,3})(?:v\d)?(?= |$|\[|\()/,
-  /\[(\d{2,3})\]/,
 ];
+const EPISODE_ALONE: ReadonlyArray<RegExp> = [...EPISODE_SAID, /^(\d{1,3})$/, / - (\d{2,3})(?:v\d)?(?= |$|\[|\()/, /\[(\d{2,3})\]/];
 const SEASON: ReadonlyArray<RegExp> = [
   /(?:season|сезон) ?(\d{1,2})/i,
   /(\d{1,2})(?:-?й|st|nd|rd|th)? ?(?:season|сезон)/i,
   /\bs(\d{1,2})\b/i,
 ];
 
-const words = (text: string): string => text.replace(/[._]+/g, " ").trim();
+export const words = (text: string): string => text.replace(/[._]+/g, " ").trim();
 const first = (text: string, patterns: ReadonlyArray<RegExp>): RegExpExecArray | undefined => {
   for (const pattern of patterns) {
     const found = pattern.exec(text);
@@ -66,10 +65,20 @@ const first = (text: string, patterns: ReadonlyArray<RegExp>): RegExpExecArray |
 };
 // A folder of several tells nothing of a file in it.
 const SEVERAL = /(?:season|сезон|\bs) ?\d{1,2} ?- ?s?\d{1,2}(?!\d)|\d{1,2} ?- ?\d{1,2} ?(?:season|сезон)/i;
-const seasonOf = (text: string): number | undefined => {
+export const seasonOf = (text: string): number | undefined => {
   const found = SEVERAL.test(text) ? undefined : first(text, SEASON)?.[1];
   return found === undefined ? undefined : Number(found);
 };
+/** The episode that a text names for sure, with its season if that is there too. */
+export function episodeIn(text: string): { season?: number; number: number } | undefined {
+  const full = first(text, EPISODE);
+  const number = full ? full[2] : first(text, EPISODE_SAID)?.[1];
+  return number === undefined ? undefined : { season: full && Number(full[1]), number: Number(number) };
+}
+/** Where a name begins to tell how it was made; its end if it does not. */
+export const technicalAt = (text: string): number =>
+  Math.min(text.length, ...TAGS.map(([pattern]) => pattern.exec(text)?.index ?? text.length));
+
 /** Without the brackets and dashes that are left at the ends. */
 const trimmed = (text: string): string => text.replace(/^[\s\-–—,)\]]+|[\s\-–—,([]+$/g, "");
 
@@ -77,20 +86,13 @@ const trimmed = (text: string): string => text.replace(/^[\s\-–—,)\]]+|[\s\-
 export function nameParts(path: string): Named {
   const base = baseName(path);
   const text = words(base.slice(0, base.length - extension(path).length - 1)).replace(/^\[(?!\d+\])[^\]]*\] ?/, "");
-  const tags: Array<string> = [];
-  let end = text.length;
-  for (const [pattern, tag] of TAGS) {
-    const found = pattern.exec(text);
-    if (found) {
-      tags.push(tag);
-      end = Math.min(end, found.index);
-    }
-  }
+  const tags = TAGS.flatMap(([pattern, tag]) => (pattern.test(text) ? [tag] : []));
+  const end = technicalAt(text);
   const folder = seasonOf(
     words(path.slice(0, -base.length))
       .split("/")
       .reverse()
-      .find((part) => seasonOf(part) !== undefined) ?? "",
+      .find((part) => seasonOf(part) !== undefined) || "",
   );
   const full = first(text, EPISODE);
   // In a folder of a season a number at the start can only be that of an episode.
@@ -171,14 +173,5 @@ export function distinct(groups: ReadonlyArray<Group>, names: Names): Map<number
 /** The tags of all videos, not to be repeated beside every one. */
 export const shared = (names: Names): Array<string> => {
   const [one, ...others] = [...names.values()].map((named) => named.tags);
-  return (one ?? []).filter((tag) => others.every((tags) => tags.includes(tag)));
+  return (one || []).filter((tag) => others.every((tags) => tags.includes(tag)));
 };
-
-/** The files that have every word in their path or in the title shown for them. */
-export function search(files: ReadonlyArray<TorrentFile>, text: string, title: (file: TorrentFile) => string): Array<TorrentFile> {
-  const wanted = words(text.toLowerCase()).split(/\s+/);
-  return files.filter((file) => {
-    const told = words(`${file.path} ${title(file)}`.toLowerCase());
-    return wanted.every((word) => told.includes(word));
-  });
-}

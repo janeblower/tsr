@@ -1,17 +1,16 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import { readBytes } from "../api.ts";
 import { clock } from "../format.ts";
 import { lang } from "../i18n.ts";
 import type { TorrentFile } from "../types.ts";
-import { Icon } from "../ui/icons.tsx";
 import { extension, plays } from "./media.ts";
 import type { AudioTrack, MediaInfo, Track } from "./media-info.ts";
 import { isKnown, missing, readMedia, resolution } from "./media-info.ts";
 import { t } from "./text.ts";
 
-const READABLE = /^(mkv|mk3d|mka|webm|weba|mp4|m4v|m4a|m4b|mov|3gp)$/;
+const READABLE = /^(mk[v3a]d?|web[ma])$/;
 const PATIENCE_MS = 30_000;
 
 /** What was found out while the page is open. */
@@ -19,7 +18,6 @@ const known = new Map<string, MediaInfo>();
 
 export type InsideOf = {
   media: Accessor<MediaInfo | undefined>;
-  asking: Accessor<boolean>;
   /** Why there may be no picture or no sound in this browser. */
   lacks: Accessor<string>;
   /** Whether the codecs are known, with those that are lacking. */
@@ -36,10 +34,9 @@ export function createInside(hash: string, file: Accessor<TorrentFile>): InsideO
     done();
     return known.get(keyOf(file()));
   };
-  const asking = (): boolean => done() !== keyOf(file()) && isWorth(file());
   const look = async (one: TorrentFile, signal: AbortSignal): Promise<void> => {
     try {
-      const found = await readMedia((from, to) => readBytes(hash, one, from, to, signal), one.length ?? 0);
+      const found = await readMedia((from, to) => readBytes(hash, one, from, to, signal), one.length || 0);
       if (found) {
         known.set(keyOf(one), found);
       }
@@ -69,7 +66,7 @@ export function createInside(hash: string, file: Accessor<TorrentFile>): InsideO
     const found = media();
     return found !== undefined && (isKnown(found) || lacks() !== "");
   };
-  return { media, asking, lacks, sure };
+  return { media, lacks, sure };
 }
 
 function languageName(code: string): string {
@@ -90,66 +87,48 @@ function summary({ video, audio, duration }: MediaInfo): string {
   return [picture, video?.codec ?? audio[0]?.codec, time].filter(Boolean).join(" · ");
 }
 
-function about(track: Track | AudioTrack, at: number): string {
-  const names = [track.language && languageName(track.language), track.name].filter(Boolean);
-  const sound = "channels" in track ? `${track.codec} ${t().channels(track.channels)}` : track.codec;
-  return [...(names.length > 0 ? names : [t().track(at + 1)]), sound].join(" · ");
-}
+/** Each by its language, name and codec: `Русский Дубляж AC-3 5.1`. */
+const told = (tracks: ReadonlyArray<Track | AudioTrack>): string =>
+  tracks
+    .map((track) =>
+      [
+        track.language && languageName(track.language),
+        track.name,
+        track.codec,
+        "channels" in track && t().channels(track.channels),
+        // If it is all of them, the warning says so.
+        isUnheard(track) && !tracks.every(isUnheard) && `(${t().unheard})`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    )
+    .join(", ");
 
 const isUnheard = (track: Track): boolean => track.type !== undefined && !plays(track.type);
 
-function Tracks(props: { title: string; tracks: ReadonlyArray<Track | AudioTrack> }): JSX.Element {
+/** What is inside a file; nothing until it is known. */
+export function Inside(props: { inside: InsideOf }): JSX.Element {
   return (
-    <Show when={props.tracks.length > 0}>
-      <h3>{props.title}</h3>
-      <ul>
-        <For each={props.tracks}>
-          {(track, at) => (
-            <li>
-              {about(track, at())}
-              {/* If it is all of them, the warning says so. */}
-              <Show when={isUnheard(track) && !props.tracks.every(isUnheard)}>
-                <span class="muted"> · {t().unheard}</span>
-              </Show>
-            </li>
-          )}
-        </For>
-      </ul>
+    <Show when={props.inside.media()}>
+      {(media) => (
+        <div class="note">
+          <p>{summary(media())}</p>
+          <Show when={told(media().audio)}>
+            {(text) => (
+              <p>
+                {t().sound}: {text()}
+              </p>
+            )}
+          </Show>
+          <Show when={told(media().subtitles)}>
+            {(text) => (
+              <p>
+                {t().subtitles}: {text()}
+              </p>
+            )}
+          </Show>
+        </div>
+      )}
     </Show>
-  );
-}
-
-/** What is inside a file in one line, with its tracks on demand, and a word of warning if this browser cannot play it. */
-export function Inside(props: { inside: InsideOf; warn: boolean }): JSX.Element {
-  return (
-    <>
-      <div class="inside">
-        <Show when={props.inside.asking()}>
-          <p class="muted">{t().inside}</p>
-        </Show>
-        <Show when={props.inside.media()}>
-          {(media) => (
-            <Show when={media().audio.length + media().subtitles.length > 0} fallback={<p>{summary(media())}</p>}>
-              <details>
-                <summary>
-                  {summary(media())}
-                  <Icon name="down" />
-                </summary>
-                <Tracks title={t().sound} tracks={media().audio} />
-                <Tracks title={t().subtitles} tracks={media().subtitles} />
-              </details>
-            </Show>
-          )}
-        </Show>
-      </div>
-      <Show when={props.warn && props.inside.lacks()}>
-        {(text) => (
-          <div class="caution" role="alert">
-            <Icon name="alert" />
-            <span>{text()}</span>
-          </div>
-        )}
-      </Show>
-    </>
   );
 }

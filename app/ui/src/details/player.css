@@ -228,56 +228,42 @@
   bottom: 1rem;
 }
 
-/* A remote has the volume, and so has a phone. */
-:root[data-tv] .player .volume {
+/* Under the thumbs, in the middle of the picture. */
+.player.touch .controls {
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  background: linear-gradient(#0006 40%, #000c);
+  pointer-events: none;
+}
+.player.touch:not(.asleep) .controls > * {
+  pointer-events: auto;
+}
+.player.touch .main {
+  position: absolute;
+  top: calc(50% - 2.4rem);
+  left: 50%;
+  gap: 1.5rem;
+  transform: translate(-50%, -50%);
+}
+.player.touch .main > :nth-child(2) {
+  order: -1;
+}
+.player.touch .main .icon {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+.player.touch .state {
+  top: calc(50% - 4.15rem);
+  font-size: 0.85rem;
+}
+/* The middle is taken, and there is no room for words. */
+.player.touch .offer {
+  top: 0.4rem;
+  right: 0.5rem;
+  bottom: auto;
+}
+.player.touch .offer > span {
   display: none;
-}
-@media (hover: none) {
-  .player .volume {
-    display: none;
-  }
-  /* Under the thumbs, in the middle of the picture. */
-  :root:not([data-tv]) .player .controls {
-    top: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    background: linear-gradient(#0006 40%, #000c);
-    pointer-events: none;
-  }
-  :root:not([data-tv]) .player:not(.asleep) .controls > * {
-    pointer-events: auto;
-  }
-  :root:not([data-tv]) .player .main {
-    position: absolute;
-    top: calc(50% - 2.4rem);
-    left: 50%;
-    gap: 1.5rem;
-    transform: translate(-50%, -50%);
-  }
-  :root:not([data-tv]) .player .main > :nth-child(2) {
-    order: -1;
-  }
-  :root:not([data-tv]) .player .main .icon {
-    width: 1.9rem;
-    height: 1.9rem;
-  }
-  :root:not([data-tv]) .player .state {
-    top: calc(50% - 4.15rem);
-    font-size: 0.85rem;
-  }
-  /* The middle is taken, and there is no room for words. */
-  :root:not([data-tv]) .player .offer {
-    top: 0.4rem;
-    right: 0.5rem;
-    bottom: auto;
-  }
-  :root:not([data-tv]) .player .offer > span {
-    display: none;
-  }
-}
-
-/* At the edge it would be narrower than its words. */
-.player .popup {
-  width: max-content;
 }

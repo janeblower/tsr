@@ -15,7 +15,7 @@ export function parse(address: string): Route {
   return { page: "torrents" };
 }
 
-export const [route, setRoute] = createSignal<Route>(parse(globalThis.location?.hash ?? ""));
+export const [route, setRoute] = createSignal<Route>(parse(globalThis.location?.hash || ""));
 
 /** Fires no `hashchange`: that one means the user went back, and closes the settings. */
 export function go(href: string): void {

@@ -54,9 +54,9 @@ export function Details(props: { hash: string }): JSX.Element {
 
   // They never change once known, so they are asked for only until then.
   const files = createMemo<Array<TorrentFile> | undefined>((before) => before ?? poll.data()?.file_stats);
-  const tree = createMemo(() => folders(files() ?? []));
+  const tree = createMemo(() => folders(files() || []));
   const watchable = createMemo(() => episodes(tree()));
-  const names = createMemo(() => readNames(files() ?? []));
+  const names = createMemo(() => readNames(files() || []));
   const viewed = createMemo(() => new Map(marks.data()?.map((mark) => [mark.file_index, mark.timecode])));
   const next = createMemo(() => upNext(watchable(), viewed()) ?? watchable()[0]);
   // The marks tell which folder to open first.
@@ -173,7 +173,7 @@ export function Details(props: { hash: string }): JSX.Element {
               <div class="about">
                 <h1>{nameOf(torrent())}</h1>
                 <p class="muted">
-                  {[doing(torrent()), ...shared(names()), ...(torrent().torrent_size ? [size(torrent().torrent_size ?? 0)] : [])].join(
+                  {[doing(torrent()), ...shared(names()), ...(torrent().torrent_size ? [size(torrent().torrent_size || 0)] : [])].join(
                     " · ",
                   )}
                 </p>
@@ -183,7 +183,7 @@ export function Details(props: { hash: string }): JSX.Element {
                 <Show when={torrent().torrent_size && isDownload(torrent())}>
                   <Progress value={stored(torrent())} label={doing(torrent())} />
                 </Show>
-                <ErrorNote text={told(torrent().storage_error ?? "")} />
+                <ErrorNote text={told(torrent().storage_error || "")} />
                 <ErrorNote text={troubleOf(torrent())} />
               </div>
               <div class="actions">
@@ -192,7 +192,7 @@ export function Details(props: { hash: string }): JSX.Element {
                     <Players
                       url={streamUrl(props.hash, file())}
                       path={file().path}
-                      time={viewed().get(file().id) ?? 0}
+                      time={viewed().get(file().id) || 0}
                       here={playsHere(file().path)}
                       onHere={() => setOpened({ file: file(), play: true })}
                     >
@@ -236,7 +236,7 @@ export function Details(props: { hash: string }): JSX.Element {
                 <FileDialog
                   torrent={torrent()}
                   file={shown.file}
-                  files={files() ?? []}
+                  files={files() || []}
                   episodes={watchable()}
                   play={shown.play}
                   times={viewed()}

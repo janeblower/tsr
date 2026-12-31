@@ -7,13 +7,14 @@ import { LinkButton } from "../ui/button.tsx";
 import { copyAndTell } from "../ui/copy.ts";
 import { Dialog } from "../ui/dialog.tsx";
 import { focusable, focusIfLost } from "../ui/focus.ts";
+import { Icon } from "../ui/icons.tsx";
 import type { MenuItem } from "../ui/menu.tsx";
 import { Menu } from "../ui/menu.tsx";
 import { notify, notifyError } from "../ui/notice.tsx";
 import { save } from "../ui/save.ts";
 import { ErrorNote } from "../ui/status.tsx";
 import { createInside, Inside } from "./inside.tsx";
-import { extension, kind, playsHere } from "./media.ts";
+import { kind, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
 import { t } from "./text.ts";
 import type { Lack } from "./video.tsx";
@@ -80,7 +81,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
     shown = false;
   });
   const preload = async (): Promise<void> => {
-    const done = t().preloaded(name());
+    const done = `${t().preloadedHere}: ${name()}`;
     setAnswer(undefined);
     try {
       const loading = preloadFile(props.torrent.hash, file().id);
@@ -116,7 +117,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
 
   /** What went wrong, in words, unless the codecs told it already. */
   const text = (): string => {
-    const why = playing() ? lack() && (lack() === "picture" ? "noPicture" : "noSound") : failure();
+    const why = playing() ? lack() && (lack() === "picture" ? "wrongFormat" : "noSound") : media() && !here() ? "wrongFormat" : failure();
     return !why || (inside.lacks() && why !== "noFile" && why !== "broken") ? "" : t()[why];
   };
   const next = (): TorrentFile | undefined => {
@@ -174,12 +175,16 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
       <Show when={!playing()}>
         <ErrorNote text={troubleOf(props.torrent)} />
       </Show>
-      <Inside inside={inside} warn={here()} />
-      <ErrorNote text={text()} />
-      <Show when={media() && !here()}>
-        <p>{t().unplayable(extension(file().path).toUpperCase())}</p>
+      <Show when={here() && inside.lacks()}>
+        {(lacking) => (
+          <div class="caution" role="alert">
+            <Icon name="alert" />
+            <span>{lacking()}</span>
+          </div>
+        )}
       </Show>
-      <ErrorNote text={answer()?.bad ? (answer()?.text ?? "") : ""} />
+      <ErrorNote text={text()} />
+      <ErrorNote text={answer()?.bad ? answer()?.text || "" : ""} />
       <p class="note" role="status">
         {preloading() && !playing() ? stateOf(props.torrent) : answer()?.bad ? "" : answer()?.text}
       </p>
@@ -208,6 +213,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
         </Show>
         <Menu label={t().other} items={more()} />
       </div>
+      <Inside inside={inside} />
     </Dialog>
   );
 }

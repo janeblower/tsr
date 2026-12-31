@@ -73,7 +73,7 @@ export function TorrentMenu(props: TorrentMenuProps): JSX.Element {
       label={deleting() ? `${t().deleting}: ${name()}` : t().actions(name())}
       title={name()}
       items={[
-        ...(props.more ?? []),
+        ...(props.more || []),
         ...(props.onPick ? [{ label: t().pick, icon: "check" as const, disabled: deleting(), onSelect: props.onPick }] : []),
         { label: t().edit, icon: "edit", disabled: deleting(), onSelect: () => props.onEdit() },
         { label: common().copyMagnet, icon: "link", onSelect: () => void copyAndTell(magnetUrl(props.torrent.hash, name())) },

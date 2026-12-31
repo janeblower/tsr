@@ -89,7 +89,7 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
           aria-label={props.label}
           inputmode="numeric"
           maxlength={12}
-          value={props.value ?? ""}
+          value={props.value || ""}
           placeholder={props.placeholder}
           autocomplete="off"
           aria-invalid={props.describedby ? "true" : undefined}
@@ -98,7 +98,7 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
             const digits = event.currentTarget.value.replace(/\D/g, "");
             props.onValue(digits === "" ? null : Number(digits));
             flush();
-            event.currentTarget.value = String(props.value ?? "");
+            event.currentTarget.value = String(props.value || "");
           }}
         />
       </span>

@@ -23,7 +23,7 @@ type PlayersProps = {
   onHere: () => void;
   /** A player gets it. */
   onAway?: () => void;
-  /** What the button says, if not where it opens. */
+  /** What the button says, if not where it opens; on a page, for in a dialog it takes the focus. */
   children?: JSX.Element;
 };
 
@@ -40,7 +40,7 @@ export function Players(props: PlayersProps): JSX.Element {
         <Show
           when={main()}
           fallback={
-            <Button kind="primary" icon="play" autofocus onClick={() => props.onHere()}>
+            <Button kind="primary" icon="play" autofocus={!props.children} onClick={() => props.onHere()}>
               {props.children ?? t().watchHere}
             </Button>
           }
@@ -49,7 +49,7 @@ export function Players(props: PlayersProps): JSX.Element {
             <LinkButton
               kind={props.playing && !props.elsewhere ? "plain" : "primary"}
               icon="external"
-              autofocus
+              autofocus={!props.children}
               href={player().href}
               onClick={() => {
                 handOver();

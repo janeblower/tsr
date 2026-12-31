@@ -4,7 +4,7 @@ import { createEffect, createSignal, For, onSettled } from "solid-js";
 import { lang } from "../i18n.ts";
 import type { Cache } from "../types.ts";
 import { Icon } from "../ui/icons.tsx";
-import { firstShown } from "./chart.ts";
+import { firstShown } from "./pieces.ts";
 import { grid } from "./media.ts";
 import { t } from "./text.ts";
 
@@ -23,7 +23,7 @@ function draw(canvas: HTMLCanvasElement, cache: Cache, view: View, stored: boole
   canvas.width = whole(canvas.clientWidth);
   canvas.height = whole(rows * cell);
   const style = getComputedStyle(canvas);
-  const cells = Math.min(columns * rows, Math.ceil(((cache.PiecesCount ?? 0) - from) / share));
+  const cells = Math.min(columns * rows, Math.ceil(((cache.PiecesCount || 0) - from) / share));
   const paint = (color: string, first: number, last = first, filled = 1): void => {
     context.fillStyle = style.getPropertyValue(color);
     const end = Math.min(Math.floor((last - from) / share), cells - 1);
@@ -35,7 +35,7 @@ function draw(canvas: HTMLCanvasElement, cache: Cache, view: View, stored: boole
     }
   };
   paint(stored ? "--whole" : "--line", from, from + cells * share - 1);
-  const readers = cache.Readers ?? [];
+  const readers = cache.Readers || [];
   if (!stored) {
     for (const reader of readers) {
       paint("--window", reader.Start, reader.End - 1);
@@ -95,7 +95,7 @@ export function NearMap(props: MapProps & { onOpen: () => void }): JSX.Element {
   let canvas: HTMLCanvasElement | undefined;
   let first: number | undefined;
   const [range, setRange] = createSignal("");
-  const count = (): number => props.cache.PiecesCount ?? 0;
+  const count = (): number => props.cache.PiecesCount || 0;
   redrawn(
     () => canvas,
     () => props.cache,
@@ -126,10 +126,10 @@ export function WholeMap(props: MapProps): JSX.Element {
   redrawn(
     () => canvas,
     () => props.cache,
-    (width) => ({ ...grid(width, props.cache.PiecesCount ?? 0, Math.max(160, window.innerHeight * 0.4)), from: 0, gap: 1 }),
+    (width) => ({ ...grid(width, props.cache.PiecesCount || 0, Math.max(160, window.innerHeight * 0.4)), from: 0, gap: 1 }),
     () => props.stored,
   );
-  const readers = (): string => (props.cache.Readers ?? []).map((reader) => reader.Reader + 1).join(", ");
+  const readers = (): string => (props.cache.Readers || []).map((reader) => reader.Reader + 1).join(", ");
   return (
     <>
       <canvas ref={canvas} role="img" aria-label={`${t().cache}${readers() && `, ${t().readersAt(readers())}`}`} />

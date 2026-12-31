@@ -2,6 +2,7 @@ import { baseName, readBytes } from "../api.ts";
 import { lang } from "../i18n.ts";
 import type { TorrentFile } from "../types.ts";
 import { extension, folderOf, kind } from "./media.ts";
+import { episodeIn, seasonOf, words } from "./names.ts";
 import { t } from "./text.ts";
 
 export type Subtitles = {
@@ -22,17 +23,13 @@ const TYPES = new Set(["srt", "vtt", "ass", "ssa"]);
 const LANGUAGES: Record<string, [name: string, words: string]> = {
   ru: ["Русский", "rus russian рус русские"],
   en: ["English", "eng англ английский английские"],
-  uk: ["Українська", "ua ukr ukrainian укр украинский украинские українські"],
-  de: ["Deutsch", "ger deu german немецкий немецкие"],
-  fr: ["Français", "fre fra french французский французские"],
-  es: ["Español", "spa spanish испанский испанские"],
-  it: ["Italiano", "ita italian итальянский итальянские"],
-  pt: ["Português", "por portuguese португальский португальские"],
-  pl: ["Polski", "pol polish польский польские"],
-  tr: ["Türkçe", "tur turkish турецкий турецкие"],
-  ja: ["日本語", "jp jpn jap japanese японский японские"],
-  zh: ["中文", "chi zho chs cht chinese китайский китайские"],
-  ko: ["한국어", "kor korean корейский корейские"],
+  uk: ["Українська", "ua ukr ukrainian укр украинский украинские"],
+  de: ["Deutsch", "ger deu german немецкий"],
+  fr: ["Français", "fre fra french французский"],
+  es: ["Español", "spa spanish испанский"],
+  it: ["Italiano", "ita italian итальянский"],
+  pl: ["Polski", "pol polish польский"],
+  ja: ["日本語", "jp jpn jap japanese японский"],
 };
 const CODES = new Map(
   Object.entries(LANGUAGES).flatMap(([code, [name, words]]) => [code, name.toLowerCase(), ...words.split(" ")].map((word) => [word, code])),
@@ -58,34 +55,14 @@ function shared(a: string, b: string): string {
 /** Its name and the folders on the way to it, the nearest first. */
 const namesOf = (path: string): Array<string> => [bare(baseName(path)), ...folderOf(path).split("/").filter(Boolean).reverse()];
 
-type Episode = { season?: number; number: number; /** Said in so many words, not just some number. */ sure: boolean };
-
-function sureEpisode(name: string): Episode | undefined {
-  const [, season, number] =
-    /(?:^|[^a-z\d])s(\d{1,2})[ ._-]*e(?:p[ ._]?)?(\d{1,4})/i.exec(name) ?? /(?:^|[^a-z\d])(\d{1,2})x(\d{1,3})(?![a-z\d])/i.exec(name) ?? [];
-  const alone = /(?:^|[^a-zа-яё\d])(?:e|(?:ep|episode|серия|эпизод)[ ._-]*)(\d{1,4})(?!\d)/i.exec(name)?.[1];
-  const found = number ?? alone;
-  return found === undefined ? undefined : { season: season === undefined ? undefined : Number(season), number: Number(found), sure: true };
-}
-
 /** The last number that stands alone and is not of a codec or of channels: 2 in "Show 100 - 02 [H.264 5.1]". */
-function likelyEpisode(name: string): Episode | undefined {
+function likelyEpisode(name: string): number | undefined {
   const plain = name.replace(/[xh]\.?26[45]|(?:^|\D)\d\.\d(?!\d)/gi, " ");
   const found = [...plain.matchAll(/(?:^|[\s._[(-])(\d{1,3})(?:v\d)?(?=[\s._\])-]|$)/g)].pop()?.[1];
-  return found === undefined ? undefined : { number: Number(found), sure: false };
+  return found === undefined ? undefined : Number(found);
 }
 
-function seasonOf(names: ReadonlyArray<string>): number | undefined {
-  for (const name of names) {
-    const found = /(?:^|[^a-zа-яё])(?:s|(?:season|сезон)[ ._-]*)(\d{1,2})(?!\d)|(?:^|\D)(\d{1,2})(?:-?й)?[ ._-]*(?:season|сезон)/i.exec(
-      name,
-    );
-    if (found) {
-      return Number(found[1] ?? found[2]);
-    }
-  }
-  return undefined;
-}
+const known = <T>(values: Array<T | undefined>): T | undefined => values.find((value) => value !== undefined);
 
 function startsWith(name: string, start: string): boolean {
   const next = name.charAt(start.length);
@@ -101,20 +78,24 @@ function match(film: TorrentFile, subtitles: TorrentFile): number {
   const own = namesOf(film.path.slice(near));
   const names = namesOf(subtitles.path.slice(near));
   const [name = ""] = own;
-  const wanted = sureEpisode(name) ?? likelyEpisode(name);
-  const given = names.map(sureEpisode).find(Boolean) ?? likelyEpisode(names[0] ?? "");
-  const seasons = [wanted?.season ?? seasonOf(own), given?.season ?? seasonOf(names)];
+  const told = names.map((part) => episodeIn(words(part)));
+  const [wanted, given] = [episodeIn(words(name)), known(told)];
+  const seasons = [
+    wanted?.season ?? known(own.map((part) => seasonOf(words(part)))),
+    given?.season ?? known(names.map((part) => seasonOf(words(part)))),
+  ];
   if (seasons[0] !== seasons[1] && !seasons.includes(undefined)) {
     return OTHER;
   }
-  if (wanted && given?.sure && wanted.number !== given.number) {
+  const [number, other] = [wanted?.number ?? likelyEpisode(name), given?.number ?? likelyEpisode(names[0] ?? "")];
+  if (given && number !== undefined && number !== other) {
     return OTHER;
   }
   // "Film 2.srt" also starts as "Film.mkv" does, so the longer name wins, then the nearer folder.
   if (names.some((part) => startsWith(part, name))) {
     return name.length * 10_000 + near + 1;
   }
-  return wanted && wanted.number === given?.number ? near + (wanted.sure ? 1 : 0.5) : UNKNOWN;
+  return number !== undefined && number === other ? near + (wanted ? 1 : 0.5) : UNKNOWN;
 }
 
 function belongs(film: TorrentFile, subtitles: TorrentFile, others: ReadonlyArray<TorrentFile>): boolean {
@@ -146,7 +127,7 @@ function belongs(film: TorrentFile, subtitles: TorrentFile, others: ReadonlyArra
 function takeLanguage(words: Array<string>): string {
   let last = true;
   for (let at = words.length - 1; at >= 0; at -= 1) {
-    const word = (words[at] ?? "").toLowerCase();
+    const word = (words[at] || "").toLowerCase();
     const code = CODES.get(word);
     // "de", "es" and "it" are also words of titles.
     if (code !== undefined && (word.length > 2 || last || code === "ru" || code === "en")) {
@@ -160,8 +141,8 @@ function takeLanguage(words: Array<string>): string {
 
 function describe(film: TorrentFile, file: TorrentFile): Subtitles {
   const folder = shared(film.path, file.path);
-  const known = new Set(wordsOf(bare(baseName(film.path)).toLowerCase()));
-  const idle = (word: string): boolean => known.has(word) || NEUTRAL.has(word) || sureEpisode(word) !== undefined;
+  const own = new Set(wordsOf(bare(baseName(film.path)).toLowerCase()));
+  const idle = (word: string): boolean => own.has(word) || NEUTRAL.has(word) || episodeIn(word) !== undefined;
   // What the film is called says nothing of the subtitles.
   const parts = namesOf(file.path.slice(folder.length)).map((name) => wordsOf(name).filter((word) => !idle(word.toLowerCase())));
   let code = "";
@@ -195,12 +176,8 @@ export function findSubtitles(files: ReadonlyArray<TorrentFile>, film: TorrentFi
       labels.compare(a.label, b.label) ||
       labels.compare(a.file.path, b.file.path),
   );
-  const alike = (label: string): boolean => found.filter((one) => one.label === label).length > 1;
-  const typed = found.map((one) =>
-    alike(one.label) ? { ...one, label: `${one.label} · ${extension(one.file.path).toUpperCase()}` } : one,
-  );
-  return typed.map((one, at) => {
-    const before = typed.slice(0, at).filter(({ label }) => label === one.label).length;
+  return found.map((one, at) => {
+    const before = found.slice(0, at).filter(({ label }) => label === one.label).length;
     return before > 0 ? { ...one, label: `${one.label} ${before + 1}` } : one;
   });
 }
@@ -222,7 +199,7 @@ function decode(bytes: Uint8Array): string {
 
 /** Of "01:02:03,456", "02:03.456" or "1:02:03.45", in seconds. */
 function seconds(time: string): number {
-  const [, hours = 0, minutes, rest, part = 0] = /^(?:(\d+):)?(\d+):(\d+)(?:[.,:](\d+))?/.exec(time.replace(/\s/g, "")) ?? [];
+  const [, hours = 0, minutes, rest, part = 0] = /^(?:(\d+):)?(\d+):(\d+)(?:[.,:](\d+))?/.exec(time.replace(/\s/g, "")) || [];
   return Number(hours) * 3600 + Number(minutes) * 60 + Number(rest) + Number(`0.${part}`);
 }
 
@@ -234,32 +211,23 @@ function stamp(time: number): string {
   return `${hours}:${minutes}:${whole}.${String(all % 1000).padStart(3, "0")}`;
 }
 
-type Look = { italic: boolean; top: boolean };
 type Cue = { start: number; text: string };
 
 // Private letters stand for tags until the text is escaped.
 const ITALIC = "\uE000";
 const UPRIGHT = "\uE001";
 
-/** `modern` numbers go as on a keypad, those of SSA have 4 added at the top. */
-const isTop = (alignment: number, modern: boolean): boolean => (modern ? alignment >= 7 : alignment >= 5 && alignment <= 7);
-
 /** Nothing of the file gets into the result but escaped text. */
-function cue(from: string, to: string, raw: string, ass: boolean, look: Look): Array<Cue> {
+function cue(from: string, to: string, raw: string, ass: boolean): Array<Cue> {
   const start = seconds(from);
   const end = seconds(to);
   // `\p1` begins a drawing.
   if (!(end > start) || (ass && /\\p[1-9]/.test(raw))) {
     return [];
   }
-  let { top } = look;
   let text = raw.replace(/\{[^{}]*\}/g, (block) => {
     if (!ass && block[1] !== "\\") {
       return block;
-    }
-    const place = /\\a(n?)(\d+)/.exec(block);
-    if (place) {
-      top = isTop(Number(place[2]), place[1] === "n");
     }
     const slant = /\\i([01])/.exec(block)?.[1];
     return slant === undefined ? "" : slant === "1" ? ITALIC : UPRIGHT;
@@ -273,7 +241,7 @@ function cue(from: string, to: string, raw: string, ass: boolean, look: Look): A
   if (!/[^\s\uE000\uE001]/.test(text)) {
     return [];
   }
-  let { italic } = look;
+  let italic = false;
   const body = text
     .trim()
     .replace(/&(?!(?:\w+|#\d+|#x[\da-f]+);)/gi, "&amp;")
@@ -288,22 +256,19 @@ function cue(from: string, to: string, raw: string, ass: boolean, look: Look): A
     })
     // An empty line would end it.
     .replace(/\n\s*\n/g, "\n");
-  const lines = `${look.italic ? "<i>" : ""}${body}${italic ? "</i>" : ""}`;
-  return [{ start, text: `${stamp(start)} --> ${stamp(end)}${top ? " line:0" : ""}\n${lines}` }];
+  return [{ start, text: `${stamp(start)} --> ${stamp(end)}\n${body}${italic ? "</i>" : ""}` }];
 }
 
 /** SRT and WebVTT. */
 function fromTimed(text: string): Array<Cue> {
   const web = text.startsWith("WEBVTT");
-  const times = [...text.matchAll(/^[ \t]*(-?\d[\d:., ]*)-{1,2} ?>[ \t]*(-?\d[\d:., ]*)(.*)$/gm)];
+  const times = [...text.matchAll(/^[ \t]*(-?\d[\d:., ]*)-{1,2} ?>[ \t]*(-?\d[\d:., ]*).*$/gm)];
   return times.flatMap((time, at) => {
     const next = times[at + 1];
     const all = text.slice(time.index + time[0].length + 1, next?.index);
     // Notes may follow in WebVTT. In SRT only the number of the next one does, and empty lines may be a part of the text.
     const own = web ? all.split(/(?:^|\n)[ \t]*\n/)[0] : next ? all.replace(/(?:^|\n)\d+[ \t]*\n$/, "") : all;
-    const [, line, percent] = /\bline:(\d+)(?:\.\d+)?(%?)/.exec(web ? (time[3] ?? "") : "") ?? [];
-    const top = line !== undefined && Number(line) < (percent ? 50 : 5);
-    return cue(time[1] ?? "", time[2] ?? "", own ?? "", false, { italic: false, top });
+    return cue(time[1] ?? "", time[2] ?? "", own ?? "", false);
   });
 }
 
@@ -311,37 +276,18 @@ const EVENTS = "layer,start,end,style,name,marginl,marginr,marginv,effect,text".
 
 /** ASS and SSA. */
 function fromScript(text: string): Array<Cue> {
-  const styles = new Map<string, Look>();
-  let modern = true;
   let format = EVENTS;
   return text.split("\n").flatMap((line) => {
-    if (/^\s*\[/.test(line)) {
-      modern = !/\[v4 /i.test(line);
-      format = EVENTS;
-      return [];
-    }
-    const [, key = "", rest = ""] = /^\s*(\w+):(.*)$/.exec(line) ?? [];
+    const [, key = "", rest = ""] = /^\s*(\w+):(.*)$/.exec(line) || [];
     const values = rest.split(",").map((value) => value.trim());
-    const value = (name: string): string => values[format.indexOf(name)] ?? "";
-    switch (key.toLowerCase()) {
-      case "format":
-        format = values.map((name) => name.toLowerCase());
-        return [];
-      case "style":
-        styles.set(value("name").replace("*", ""), {
-          italic: Number(value("italic")) !== 0,
-          top: isTop(Number(value("alignment")), modern),
-        });
-        return [];
-      case "dialogue": {
-        // The only one with commas of its own, and the last.
-        const words = rest.split(",").slice(format.indexOf("text")).join(",");
-        const look = styles.get(value("style").replace("*", "")) ?? { italic: false, top: false };
-        return cue(value("start"), value("end"), words, true, look);
-      }
-      default:
-        return [];
+    const value = (name: string): string => values[format.indexOf(name)] || "";
+    // Styles have a format too, but no text in it.
+    if (/^format$/i.test(key) && /text/i.test(rest)) {
+      format = values.map((name) => name.toLowerCase());
     }
+    // The text is the only one with commas of its own, and the last.
+    const said = rest.split(",").slice(format.indexOf("text")).join(",");
+    return /^dialogue$/i.test(key) ? cue(value("start"), value("end"), said, true) : [];
   });
 }
 
@@ -368,10 +314,3 @@ export async function loadSubtitles(hash: string, file: TorrentFile): Promise<st
     clearTimeout(timer);
   }
 }
-
-/** Shows WebVTT later by so many seconds, or earlier. Give it the text as it was loaded: times before the start are lost. */
-export const shiftSubtitles = (text: string, by: number): string =>
-  text.replace(
-    /^([\d:.]+) --> ([\d:.]+)/gm,
-    (_, start: string, end: string) => `${stamp(seconds(start) + by)} --> ${stamp(seconds(end) + by)}`,
-  );

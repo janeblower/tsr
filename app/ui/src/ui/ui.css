@@ -530,31 +530,6 @@ textarea.input {
   }
 }
 
-.bones {
-  display: grid;
-  gap: 1.25rem;
-  animation: appear 0.2s 0.2s backwards;
-}
-.bone {
-  display: block;
-  height: 1rem;
-  border-radius: var(--radius);
-  background: var(--line);
-  animation: breathe 0.9s ease-in-out infinite alternate;
-}
-.bone.short {
-  width: 60%;
-}
-.bone.input {
-  height: var(--target);
-  border: 0;
-}
-@keyframes breathe {
-  to {
-    opacity: 0.5;
-  }
-}
-
 .progress {
   height: 4px;
   overflow: hidden;
@@ -600,10 +575,6 @@ textarea.input {
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: opacity 0.18s;
-}
-.poster .coming {
-  opacity: 0;
 }
 
 /* There the browser takes away the backgrounds, which are all that tells one state from another. */
@@ -625,6 +596,37 @@ textarea.input {
   .switch input:checked::before {
     background: HighlightText !important;
   }
+}
+/* Names, and what there is under them. */
+.facts {
+  margin: 0;
+}
+.facts div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  min-height: 2.3rem;
+  border-bottom: 1px solid var(--line);
+}
+.facts dt {
+  flex: none;
+  color: var(--muted);
+}
+.facts dd {
+  min-width: 0;
+  margin: 0;
+  text-align: right;
+}
+.count {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  white-space: nowrap;
+}
+.count .icon {
+  width: 1rem;
+  height: 1rem;
 }
 /* A button, and beside it a menu of other ways to do the same. */
 .split {

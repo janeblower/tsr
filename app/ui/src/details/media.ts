@@ -33,7 +33,7 @@ const TYPES: Record<string, string> = {
 };
 
 /** In small letters, without the dot. */
-export const extension = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
+export const extension = (path: string): string => /\.([^./]+)$/.exec(path)?.[1]?.toLowerCase() || "";
 
 export type Kind = "video" | "audio" | "other";
 
@@ -79,7 +79,7 @@ export function folders(files: ReadonlyArray<TorrentFile>): Array<Folder> {
     }
   }
   const paths = [...found.keys()];
-  let common = paths[0] ?? "";
+  let common = paths[0] || "";
   while (!paths.every((path) => path.startsWith(common))) {
     common = folderOf(common.slice(0, -1));
   }
@@ -108,7 +108,7 @@ export function upNext(list: ReadonlyArray<TorrentFile>, times: ReadonlyMap<numb
 /** Where to go on in a film that was left at `time`: not in its last minutes, which are credits. */
 export const resumeAt = (time: number, length: number): number => (time < 10 || time > length * 0.95 ? 0 : time);
 
-export type Player = { name: "Infuse" | "VLC" | "Outplayer" | "IINA" | "PotPlayer" | "app"; href: string };
+export type Player = { name: "Infuse" | "VLC" | "IINA" | "PotPlayer" | "app"; href: string };
 
 /** Links that open an address in a player of this device, at `time` where the player takes it; `app` lets Android ask which. */
 export function players(url: string, path: string, agent: string, time = 0, touches = navigator.maxTouchPoints): Array<Player> {
@@ -129,11 +129,7 @@ export function players(url: string, path: string, agent: string, time = 0, touc
   const infuse: Player = { name: "Infuse", href: `infuse://x-callback-url/play?${query}${start}&filename=${title}` };
   // An iPad says that it is a Mac, which has no touch screen.
   if (/iPhone|iPad|iPod/.test(agent) || (agent.includes("Macintosh") && touches > 1)) {
-    return [
-      infuse,
-      { name: "VLC", href: `vlc-x-callback://x-callback-url/stream?${query}` },
-      { name: "Outplayer", href: `outplayer://x-callback-url/play?${query}${start}` },
-    ];
+    return [infuse, { name: "VLC", href: `vlc-x-callback://x-callback-url/stream?${query}` }];
   }
   if (agent.includes("Macintosh")) {
     return [{ name: "IINA", href: `iina://weblink?${query}` }, infuse];

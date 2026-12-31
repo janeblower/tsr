@@ -49,7 +49,7 @@ export function pick(torrents: ReadonlyArray<Torrent>, { search, category, sort,
   return (
     torrents
       .filter((torrent) => {
-        const names = `${torrent.title} ${torrent.name ?? ""}`.toLowerCase();
+        const names = `${torrent.title} ${torrent.name || ""}`.toLowerCase();
         return (category === undefined || torrent.category === category) && words.every((word) => names.includes(word));
       })
       // The server keeps no order, so equal ones would change places.

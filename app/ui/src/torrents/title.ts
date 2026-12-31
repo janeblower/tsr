@@ -1,15 +1,16 @@
 import { kind } from "../details/media.ts";
+import { technicalAt } from "../details/names.ts";
 import { nameOf } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 
 const word = (words: string, flags: string): RegExp => new RegExp(`(^|[^\\p{L}\\d])(${words})(?![\\p{L}\\d])`, flags);
 
-/** Where a release stops telling what it is and begins to tell how it was made. */
+/** Where a release begins to tell how it was made, past what `technicalAt` knows. */
 const TECHNICAL = word(
   [
-    String.raw`\d{3,4}[piр]|[48]k|uhd`,
-    String.raw`web[- ]?(dl(rip)?|rip)|(uhd|bd|br|hd|hdtv|sat|dvb|tv|dvd|cam)[- ]?rip|(bd|uhd)?[- ]?remux|blu-?ray|bdmv|hdtv|hdcam|telesync|dvd[59]?|dvdscr`,
-    String.raw`[xh][. ]?26[456]|hevc|avc|av1|vp9|xvid|divx|hdr(10)?\+?|sdr|dolby vision|(8|10|12)[- ]?bit`,
+    String.raw`\d{3,4}[piр]|8k`,
+    String.raw`(uhd|sat|dvb|tv|web)[- ]?rip|bdmv|hdcam|telesync|dvd[59]?|dvdscr`,
+    String.raw`[xh][. ]?26[46]|avc|vp9|xvid|divx|sdr|(8|10|12)[- ]?bit`,
     String.raw`aac|e?ac-?3|ddp?[. ]?[257][. ]1|dts|truehd|atmos|flac|alac|lossless|mp3`,
   ].join("|"),
   "iu",
@@ -25,6 +26,7 @@ export function shortTitle(name: string): string {
     .replace(/^(\s*\[[^\]]*\])+/, "")
     .trim();
   const end = Math.min(
+    technicalAt(all),
     ...[TECHNICAL, VOICES].map((known) => {
       const at = all.search(known);
       return at < 0 ? all.length : at;
@@ -58,7 +60,7 @@ export type Label = {
 /** As much of a title as a card shows for sure. */
 const SEEN = 40;
 
-const wordsOf = (name: string): Array<string> => spaced(name).match(/\d{1,2}\s+\p{L}+|[^\s/|,()[\]]+/gu) ?? [];
+const wordsOf = (name: string): Array<string> => spaced(name).match(/\d{1,2}\s+\p{L}+|[^\s/|,()[\]]+/gu) || [];
 
 const RESOLUTION = /^(\d{3,4}[piр]|[48]k)$/i;
 const resolutionFirst = (a: string, b: string): number => Number(RESOLUTION.test(b)) - Number(RESOLUTION.test(a));
@@ -79,7 +81,7 @@ export function labels(torrents: ReadonlyArray<Torrent>): Map<string, Label> {
     const name = nameOf(torrent);
     const title = shortTitle(name);
     const key = title.slice(0, SEEN).toLowerCase();
-    alike.set(key, [...(alike.get(key) ?? []), { hash: torrent.hash, name, title, words: new Set(wordsOf(name)) }]);
+    alike.set(key, [...(alike.get(key) || []), { hash: torrent.hash, name, title, words: new Set(wordsOf(name)) }]);
   }
   const found = new Map<string, Label>();
   for (const group of alike.values()) {
@@ -92,7 +94,7 @@ export function labels(torrents: ReadonlyArray<Torrent>): Map<string, Label> {
     });
     for (const [at, { hash, name, title }] of group.entries()) {
       const clear = group.every((other, place) => other.name === name || marks[place] !== marks[at]);
-      found.set(hash, { title, mark: clear ? (marks[at] ?? "") : name });
+      found.set(hash, { title, mark: clear ? marks[at] || "" : name });
     }
   }
   return found;

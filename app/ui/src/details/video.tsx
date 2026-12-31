@@ -41,6 +41,8 @@ type Film = HTMLVideoElement & { mozHasAudio?: boolean; webkitAudioDecodedByteCo
 const isSilent = ({ mozHasAudio, webkitAudioDecodedByteCount, audioTracks }: Film): boolean =>
   mozHasAudio === false || webkitAudioDecodedByteCount === 0 || audioTracks?.length === 0;
 
+/** It has keys for the volume, as a remote has. */
+const BY_TOUCH = matchMedia("(hover: none)").matches;
 const onTv = (): boolean => document.documentElement.dataset.tv !== undefined;
 
 export type Lack = "picture" | "sound";
@@ -471,7 +473,7 @@ export function Video(props: VideoProps): JSX.Element {
     };
   });
 
-  // For the lock screen, headphones and the media keys.
+  // For the lock screen and headphones. To play and to pause, the browser knows how itself.
   const media = "mediaSession" in navigator ? navigator.mediaSession : undefined;
   const handle = (action: MediaSessionAction, handler: MediaSessionActionHandler | null): void => {
     try {
@@ -480,23 +482,12 @@ export function Video(props: VideoProps): JSX.Element {
       // Older browsers know fewer of them.
     }
   };
-  const tellPosition = (): void => {
-    if (video && media && "setPositionState" in media && Number.isFinite(video.duration)) {
-      media.setPositionState({
-        duration: video.duration,
-        playbackRate: video.playbackRate,
-        position: Math.min(video.currentTime, video.duration),
-      });
-    }
-  };
   onSettled(() => {
-    handle("play", () => void play());
-    handle("pause", () => video?.pause());
     handle("seekbackward", () => seekBy(-STEP));
     handle("seekforward", () => seekBy(STEP));
     handle("seekto", (details) => details.seekTime !== undefined && seek(details.seekTime));
     return () => {
-      for (const action of ["play", "pause", "seekbackward", "seekforward", "seekto", "nexttrack"] as const) {
+      for (const action of ["seekbackward", "seekforward", "seekto", "nexttrack"] as const) {
         handle(action, null);
       }
       if (media) {
@@ -542,7 +533,7 @@ export function Video(props: VideoProps): JSX.Element {
     // The film is dark in any theme.
     <div
       ref={stage}
-      class={["player", { asleep: !awake(), sound: isSound() }]}
+      class={["player", { asleep: !awake(), sound: isSound(), touch: BY_TOUCH && !onTv() }]}
       data-theme="dark"
       onPointerDown={(event) => {
         touched = event.pointerType === "touch";
@@ -587,26 +578,19 @@ export function Video(props: VideoProps): JSX.Element {
             }
           }
           sync();
-          tellPosition();
         }}
         onDurationChange={sync}
         onProgress={sync}
         onWaiting={sync}
         onCanPlay={sync}
         onSeeking={sync}
-        onSeeked={() => {
-          sync();
-          tellPosition();
-        }}
+        onSeeked={sync}
         onPlay={() => {
           blocked = false;
           sync();
           wake();
         }}
-        onPlaying={() => {
-          sync();
-          tellPosition();
-        }}
+        onPlaying={sync}
         onTimeUpdate={() => {
           sync();
           if (!video || kept === undefined) {
@@ -643,7 +627,6 @@ export function Video(props: VideoProps): JSX.Element {
         onRateChange={() => {
           if (video) {
             setRate(video.playbackRate);
-            tellPosition();
           }
         }}
         onVolumeChange={() => {
@@ -745,8 +728,8 @@ export function Video(props: VideoProps): JSX.Element {
             onInput={(event) => seek(event.currentTarget.valueAsNumber, SETTLE_MS)}
           />
           <Show when={length() > 0 && pointed() !== undefined}>
-            <span class="pointed" style={{ left: `calc(${THUMB / 2}px + (100% - ${THUMB}px) * ${share(pointed() ?? 0)})` }}>
-              {clock(pointed() ?? 0)}
+            <span class="pointed" style={{ left: `calc(${THUMB / 2}px + (100% - ${THUMB}px) * ${share(pointed() || 0)})` }}>
+              {clock(pointed() || 0)}
             </span>
           </Show>
         </div>
@@ -762,16 +745,18 @@ export function Video(props: VideoProps): JSX.Element {
               {clock(place())} / {clock(length())}
             </Show>
           </span>
-          <div class="volume">
-            <IconButton icon={volume() > 0 ? "sound" : "mute"} label={t().mute} pressed={volume() === 0} onClick={mute} />
-            <Slider
-              label={t().volume}
-              value={Math.round(volume() * 100)}
-              last={100}
-              text={`${Math.round(volume() * 100)}%`}
-              onValue={(value) => louder(value / 100 - volume())}
-            />
-          </div>
+          <Show when={!BY_TOUCH && !onTv()}>
+            <div class="volume">
+              <IconButton icon={volume() > 0 ? "sound" : "mute"} label={t().mute} pressed={volume() === 0} onClick={mute} />
+              <Slider
+                label={t().volume}
+                value={Math.round(volume() * 100)}
+                last={100}
+                text={`${Math.round(volume() * 100)}%`}
+                onValue={(value) => louder(value / 100 - volume())}
+              />
+            </div>
+          </Show>
           <Show when={found().length > 0}>
             <Menu
               label={t().subtitles}

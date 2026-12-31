@@ -30,5 +30,5 @@ export const dictionary =
 export function plural(count: number, ...forms: ReadonlyArray<string>): string {
   const last = forms.length - 1;
   const at = { zero: last, one: 0, two: 1, few: 1, many: 2, other: last }[new Intl.PluralRules(lang()).select(count)];
-  return forms[at] ?? "";
+  return forms[at] || "";
 }

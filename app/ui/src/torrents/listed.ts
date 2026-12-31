@@ -53,7 +53,7 @@ export const expect = (hash: string): void => void dismissed.delete(hash);
 
 export async function loadList(): Promise<Array<Torrent>> {
   const now = await listTorrents();
-  const gone = lost(last ?? [], now, dismissed);
+  const gone = lost(last || [], now, dismissed);
   last = now;
   if (gone.length > 0) {
     notifyError(t().lost(gone.map(nameOf).join(", ")));

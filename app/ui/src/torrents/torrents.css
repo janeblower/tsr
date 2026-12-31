@@ -56,10 +56,6 @@ html:has(.picking) {
   border-radius: inherit;
   background: none;
   cursor: pointer;
-  /* A long press picks the card. */
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
 }
 .card.picked {
   box-shadow: 0 0 0 2px var(--accent);
@@ -70,7 +66,7 @@ html:has(.picking) {
   position: relative;
 }
 .torrents .play {
-  min-width: 2.5rem;
+  min-width: var(--target);
   padding: 0 0.6rem;
   gap: 0.3rem;
 }
@@ -125,17 +121,6 @@ html:has(.picking) {
   color: var(--accent);
   font-weight: 550;
 }
-.card .count {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  white-space: nowrap;
-}
-.card .count .icon {
-  width: 1rem;
-  height: 1rem;
-}
-
 .cards.grid {
   grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr));
   gap: 1rem;
@@ -366,6 +351,7 @@ html:has(.picking) {
   }
   /* The order needs no words, and a category only when it is chosen. */
   .tools .choice {
+    min-width: var(--target);
     padding: 0 0.6rem;
   }
   .tools > :not(.chosen) .choice span,

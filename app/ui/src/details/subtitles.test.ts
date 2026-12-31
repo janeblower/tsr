@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { setLang } from "../i18n.ts";
-import { findSubtitles, loadSubtitles, shiftSubtitles } from "./subtitles.ts";
+import { findSubtitles, loadSubtitles } from "./subtitles.ts";
 
 /** The labels for each film of a torrent. */
 function found(paths: ReadonlyArray<string>): Record<string, Array<string>> {
@@ -29,7 +29,7 @@ void test("one film takes any subtitles, the language of the page first", () => 
   assert.equal(labels()?.[0], "English");
   setLang("ru");
   assert.deepEqual(found(["a/Кино.mkv", "a/Кино.srt", "a/Subs [One & Two]/Кино.srt", "a/Subs/Кино.ass", "a/Subs/Кино.srt"]), {
-    "a/Кино.mkv": ["Русский · SRT", "Русский · ASS", "Русский · SRT 2", "Русский · One & Two"],
+    "a/Кино.mkv": ["Русский", "Русский 2", "Русский 3", "Русский · One & Two"],
   });
   assert.deepEqual(found(["Casa.mkv", "Subs/La Casa de Papel.srt", "Subs/Casa.es.sdh.srt"]), {
     "Casa.mkv": ["Español · sdh", "La de Papel"],
@@ -121,7 +121,7 @@ void test("letters are read in any of the usual encodings", async () => {
   assert.equal(await cues(cut), expected.replace("ж", "\uFFFD"));
 });
 
-void test("SRT keeps what is slanted or at the top, and nothing dangerous", async () => {
+void test("SRT keeps what is slanted, and nothing dangerous", async () => {
   const srt = [
     "1",
     "00:00:05,000 --> 00:00:06,5",
@@ -146,7 +146,7 @@ void test("SRT keeps what is slanted or at the top, and nothing dangerous", asyn
     await cues(srt),
     [
       "00:00:01.000 --> 00:00:02.000\n<i>42</i>\n",
-      "00:00:05.000 --> 00:00:06.500 line:0\n<i>Up</i> red &amp; &lt;3\ngoes on --&gt; there\n",
+      "00:00:05.000 --> 00:00:06.500\n<i>Up</i> red &amp; &lt;3\ngoes on --&gt; there\n",
       "00:00:10.000 --> 00:00:11.000\n&lt;b&gt;\nx",
     ].join("\n"),
   );
@@ -155,7 +155,7 @@ void test("SRT keeps what is slanted or at the top, and nothing dangerous", asyn
 void test("WebVTT is written anew", async () => {
   const vtt =
     "WEBVTT - x\n\nSTYLE\n::cue{color:red}\n\nintro\n00:01.000 --> 00:02.000 line:10% align:start\n<v Bob>Hi <c.x>all</c>\n\nNOTE no\n\n01:00:00.000 --> 01:00:01.000 line:90%\nEnd";
-  assert.equal(await cues(vtt), "00:00:01.000 --> 00:00:02.000 line:0\nHi all\n\n01:00:00.000 --> 01:00:01.000\nEnd");
+  assert.equal(await cues(vtt), "00:00:01.000 --> 00:00:02.000\nHi all\n\n01:00:00.000 --> 01:00:01.000\nEnd");
 });
 
 void test("ASS and SSA keep the text, in order and once", async () => {
@@ -176,11 +176,11 @@ void test("ASS and SSA keep the text, in order and once", async () => {
   ].join("\r\n");
   assert.equal(
     await cues(ass),
-    "00:00:01.000 --> 00:00:02.000 line:0\n<i>Bar</i> open\n\n00:00:03.000 --> 00:00:04.500\nOne, two\n<i>three</i> &lt;b&gt; x",
+    "00:00:01.000 --> 00:00:02.000\nBar open\n\n00:00:03.000 --> 00:00:04.500\nOne, two\n<i>three</i> &lt;b&gt; x",
   );
   const ssa =
     "[Script Info]\n[V4 Styles]\nFormat: Name, Italic, Alignment\nStyle: *Default,0,6\n[Events]\nDialogue: Marked=0,0:00:01.00,0:00:02.00,*Default,,0,0,0,,A, b";
-  assert.equal(await cues(ssa), "00:00:01.000 --> 00:00:02.000 line:0\nA, b");
+  assert.equal(await cues(ssa), "00:00:01.000 --> 00:00:02.000\nA, b");
 });
 
 void test("what is not subtitles is refused in words", async () => {
@@ -189,17 +189,4 @@ void test("what is not subtitles is refused in words", async () => {
     await assert.rejects(load(file), /^Error: Could not open the subtitles$/);
   }
   await assert.rejects(load("1\n00:00:01,000 --> 00:00:02,000\nA", 404), /^Error: Could not/);
-});
-
-void test("subtitles move in time, not before the start", () => {
-  const text = "WEBVTT\n\n00:00:01.000 --> 00:00:02.500 line:0\n00:00:01.000 --&gt;\n\n00:59:59.900 --> 01:00:01.000\nB\n";
-  assert.equal(
-    shiftSubtitles(text, 0.2),
-    text
-      .replace("01.000 -->", "01.200 -->")
-      .replace("02.500", "02.700")
-      .replace("00:59:59.900", "01:00:00.100")
-      .replace("01:00:01.000", "01:00:01.200"),
-  );
-  assert.match(shiftSubtitles(text, -2), /\n00:00:00\.000 --> 00:00:00\.500 line:0\n00:00:01\.000 --&gt;/);
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { episodes, folders } from "./media.ts";
-import { distinct, nameParts, readNames, search, seasons, shared } from "./names.ts";
+import { distinct, nameParts, readNames, seasons, shared } from "./names.ts";
 
 const list = (paths: Array<string>): Array<{ id: number; path: string }> => paths.map((path, at) => ({ id: at + 1, path }));
 
@@ -58,15 +58,9 @@ void test("episodes go by seasons, whatever folders they are in", () => {
   ]);
 });
 
-void test("tags of all are told once, and every word is looked for", () => {
+void test("tags of all are told once", () => {
   const files = list(["A/A.S01E01.1080p.HEVC.mkv", "A/A.S01E02.1080p.mkv"]);
   assert.deepEqual(shared(readNames(files)), ["1080p"]);
-  assert.deepEqual(
-    search(files, " a E02 ", () => "").map((file) => file.id),
-    [2],
-  );
-  assert.equal(search(files, "Серия 1", (file) => `Серия ${file.id}`).length, 2);
-  assert.equal(search(files, "Серия 7", (file) => `Серия ${file.id}`).length, 0);
 });
 
 void test("names that do not tell files apart are left as they are", () => {

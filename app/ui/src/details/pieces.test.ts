@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Cache } from "../types.ts";
-import { firstShown, speedPath } from "./chart.ts";
+import { firstShown } from "./pieces.ts";
 
 const cache = (readers: Array<number>, held: Array<number> = [], count = 1000): Cache => ({
   PiecesCount: count,
@@ -27,18 +27,4 @@ void test("the map keeps within the torrent", () => {
   assert.equal(firstShown(cache([20], [], 25), 10, 4), 0);
   // Turned on its side, a phone has other rows.
   assert.equal(firstShown(cache([505]), 30, 4, 490), 480);
-});
-
-void test("the line of the speed ends now and reaches the top", () => {
-  assert.equal(
-    speedPath(
-      [
-        { at: 1000, speed: 0 },
-        { at: 1500, speed: 50 },
-        { at: 2000, speed: 25 },
-      ],
-      2000,
-    ),
-    "M50 110L50 100L75 0L100 50H110V110Z",
-  );
 });

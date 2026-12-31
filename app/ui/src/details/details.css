@@ -44,12 +44,12 @@
   padding: 0.35rem 1.3rem 0.35rem 1rem;
   text-align: left;
 }
-.details .what {
+.what {
   display: grid;
   min-width: 0;
   max-width: 26rem;
 }
-.details .going {
+.going {
   overflow: hidden;
   font-size: 0.9rem;
   font-weight: 400;
@@ -65,45 +65,15 @@
 .details .now:empty {
   display: none;
 }
-.details .count {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-.details .count .icon {
-  width: 1rem;
-  height: 1rem;
-  color: var(--muted);
-}
-.details .speed {
-  display: flex;
-  max-width: 34rem;
-  align-items: flex-start;
-  gap: 0.6rem;
-}
-.details .speed svg {
-  flex: 1;
-  min-width: 0;
-  height: 2.5rem;
-  border-bottom: 1px solid var(--line);
-}
-.details .speed path {
-  fill: var(--accent-soft);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.details .near,
-.details .whole {
+.near,
+.whole {
   --whole: #17693f;
   --part: #5fa27d;
   --window: #b4d3bd;
   --reader: #d4570a;
 }
-:root[data-theme="dark"] .details .near,
-:root[data-theme="dark"] .details .whole {
+:root[data-theme="dark"] .near,
+:root[data-theme="dark"] .whole {
   --whole: #7fd49b;
   --part: #4b8d62;
   --window: #2c553b;
@@ -114,7 +84,7 @@
   width: 100%;
   height: 0;
 }
-.details .near {
+.near {
   display: block;
   width: 100%;
   padding: 0;
@@ -122,26 +92,26 @@
   background: none;
   cursor: pointer;
 }
-.details .near:focus-visible {
+.near:focus-visible {
   outline-offset: 4px;
 }
-.details .range {
+.range {
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: 0.35rem;
 }
-.details .range .icon {
+.range .icon {
   width: 1rem;
   height: 1rem;
 }
-.details .legend {
+.legend {
   display: flex;
   flex-wrap: wrap;
   gap: 0.2rem 1.2rem;
   margin-top: 0.6rem;
 }
-.details .legend span::before {
+.legend span::before {
   content: "";
   display: inline-block;
   width: 0.8rem;
@@ -151,43 +121,21 @@
   background: var(--swatch);
 }
 
-.details .facts-dialog {
+.facts-dialog {
   width: min(60rem, calc(100vw - 1.5rem));
 }
-.details .whole:focus {
+.whole:focus {
   outline: none;
 }
-.details .whole:empty {
+.whole:empty {
   display: none;
 }
-.details .facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
-  gap: 0.75rem 1.25rem;
-  margin: 0;
-}
-.details .facts.long {
-  grid-template-columns: minmax(0, 1fr);
-}
-.details dt {
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-.details dd {
-  margin: 0;
-}
-
 .details .bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem 0.8rem;
 }
-.details .bar .field {
-  flex: 0 1 20rem;
-  margin-left: auto;
-}
-
 .details .files,
 .details .files > ul {
   display: grid;
@@ -216,27 +164,27 @@
 .details .files details:not([open]) summary .icon {
   transform: rotate(-90deg);
 }
-.details .file {
+.file {
   padding-left: 3px;
   display: flex;
   align-items: center;
   gap: 0.25rem;
   border-bottom: 1px solid var(--line);
 }
-.details .file.next {
+.file.next {
   box-shadow: inset 3px 0 var(--accent);
 }
-.details .file .kind {
+.file .kind {
   display: flex;
   flex: none;
   justify-content: center;
   width: var(--target);
   color: var(--muted);
 }
-.details .file [aria-pressed="false"] .icon {
+.file [aria-pressed="false"] .icon {
   color: var(--edge);
 }
-.details .file .name {
+.file .name {
   display: flex;
   flex: 1;
   flex-wrap: wrap;
@@ -253,51 +201,18 @@
   overflow-wrap: anywhere;
   cursor: pointer;
 }
-.details .file.seen .name span:first-child {
+.file.seen .name span:first-child {
   color: var(--muted);
 }
 @media (hover: hover) {
-  .details .file .name:hover {
+  .file .name:hover {
     background: var(--sunk);
   }
 }
 
-/* As high while it is not known yet, so that the buttons under it stay where they are. */
-.inside > p,
-.inside summary {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-height: max(2.75rem, 44px);
-}
-.inside {
-  margin: -0.5rem 0;
-}
-/* Without a line it takes no place. */
-.inside:empty {
-  display: none;
-}
-.inside summary {
-  width: fit-content;
-  list-style: none;
-  cursor: pointer;
-}
-.inside summary::-webkit-details-marker {
-  display: none;
-}
-.inside details:not([open]) .icon {
-  transform: rotate(-90deg);
-}
-.inside h3 {
-  margin-top: 0.4rem;
-}
-.inside li {
-  padding: 0.2rem 0;
-}
-
 /* A finger needs more room than a pointer. */
 @media (pointer: coarse) {
-  .details .file .name {
+  .file .name {
     min-height: 3.25rem;
   }
 }
@@ -317,13 +232,10 @@
   .details .head > .about ~ * {
     grid-column: 1 / -1;
   }
-  .details .bar .field {
-    flex-basis: 100%;
-  }
-  .details .file .name {
+  .file .name {
     gap: 0;
   }
-  .details .file .name span {
+  .file .name span {
     flex-basis: 100%;
   }
 }

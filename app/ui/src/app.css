@@ -20,6 +20,7 @@
 }
 .brand {
   display: flex;
+  min-height: var(--target);
   align-items: center;
   gap: 0.45rem;
   color: var(--ink);
@@ -90,15 +91,6 @@ main {
   .top {
     height: calc(var(--target) + env(safe-area-inset-top));
     padding-top: env(safe-area-inset-top);
-    transition: transform 0.18s;
-  }
-  .top.away {
-    transform: translateY(-100%);
-  }
-  .top:has(:focus-visible),
-  /* The bar of those picked is right under it. */
-  :root:has(.picking) .top {
-    transform: none;
   }
   .offline span {
     position: absolute;
@@ -109,8 +101,7 @@ main {
     padding-top: 0.6rem;
     padding-bottom: calc(6rem + env(safe-area-inset-bottom));
   }
-  .page,
-  .bones {
+  .page {
     gap: 0.8rem;
   }
   /* The first thing to do on a page is under the thumb. */

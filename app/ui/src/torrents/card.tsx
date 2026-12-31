@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { For, onCleanup, Show } from "solid-js";
+import { Show } from "solid-js";
 import { clock, size, speed } from "../format.ts";
 import { playHref, torrentHref } from "../nav.ts";
 import { t as common, told } from "../text.ts";
@@ -7,15 +7,11 @@ import { isDownload, isStored, nameOf, stored } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Poster } from "../ui/poster.tsx";
-import { Progress } from "../ui/status.tsx";
+import { Count, Progress } from "../ui/status.tsx";
 import { doing, isDeleting } from "./listed.ts";
 import { TorrentMenu } from "./menu.tsx";
 import { categoryName, t } from "./text.ts";
 import type { Label } from "./title.ts";
-
-const HOLD_MS = 500;
-/** How far a finger may slip meanwhile, in pixels. */
-const SLIP = 10;
 
 type CardProps = {
   torrent: Torrent;
@@ -35,21 +31,7 @@ export function Card(props: CardProps): JSX.Element {
   /** Whether there is more to say of it than that it is in the list. */
   const busy = (): boolean => open() || !props.torrent.torrent_size || isDownload(props.torrent) || isDeleting(props.torrent.hash);
   // Of several files nobody knows here which comes next.
-  const place = (): number => (props.times.length === 1 ? (props.times[0] ?? 0) : 0);
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let from: { x: number; y: number } | undefined;
-  let held = false;
-  const release = (): void => {
-    clearTimeout(timer);
-    from = undefined;
-  };
-  const hold = (): void => {
-    release();
-    held = true;
-    props.onPick();
-  };
-  onCleanup(release);
+  const place = (): number => (props.times.length === 1 ? props.times[0] || 0 : 0);
 
   return (
     <li class={["card", { open: open(), picked: props.picked }]}>
@@ -63,46 +45,11 @@ export function Card(props: CardProps): JSX.Element {
             role="checkbox"
             aria-checked={props.picked ? "true" : "false"}
             aria-label={name()}
-            onPointerDown={() => {
-              held = false;
-            }}
-            onClick={() => {
-              // The end of the long press that has picked it.
-              if (!held) {
-                props.onPick();
-              }
-              held = false;
-            }}
+            onClick={() => props.onPick()}
           />
         }
       >
-        <a
-          class="cover"
-          href={torrentHref(props.torrent.hash)}
-          aria-label={name()}
-          draggable="false"
-          onPointerDown={(event) => {
-            release();
-            if (event.pointerType === "touch") {
-              from = { x: event.clientX, y: event.clientY };
-              timer = setTimeout(hold, HOLD_MS);
-            }
-          }}
-          onPointerMove={(event) => {
-            if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > SLIP) {
-              release();
-            }
-          }}
-          onPointerUp={release}
-          onPointerCancel={release}
-          onContextMenu={(event) => {
-            // The menu of a link that Android opens for a long press.
-            if (from) {
-              event.preventDefault();
-              hold();
-            }
-          }}
-        />
+        <a class="cover" href={torrentHref(props.torrent.hash)} aria-label={name()} />
       </Show>
       <Poster src={props.torrent.poster} category={props.torrent.category} />
       <div class="about">
@@ -117,11 +64,9 @@ export function Card(props: CardProps): JSX.Element {
             <span>{common().stored}</span>
           </Show>
           <Show when={props.times.length > 0 && !place()}>
-            <span class="count" title={t().watched}>
-              <Icon name="check" />
-              <span class="unseen">{t().watched}</span>
+            <Count icon="check" label={t().watched}>
               {props.times.length}
-            </span>
+            </Count>
           </Show>
         </p>
         <Show when={props.torrent.torrent_size && isDownload(props.torrent)}>
@@ -134,20 +79,16 @@ export function Card(props: CardProps): JSX.Element {
           <span class="state">{doing(props.torrent)}</span>
           <Show when={props.torrent.download_speed}>
             {(rate) => (
-              <span class="count" title={common().down}>
-                <Icon name="download" />
-                <span class="unseen">{common().down}</span>
+              <Count icon="download" label={common().down}>
                 {speed(rate())}
-              </span>
+              </Count>
             )}
           </Show>
           <Show when={props.torrent.upload_speed}>
             {(rate) => (
-              <span class="count" title={common().up}>
-                <Icon name="upload" />
-                <span class="unseen">{common().up}</span>
+              <Count icon="upload" label={common().up}>
                 {speed(rate())}
-              </span>
+              </Count>
             )}
           </Show>
         </div>
@@ -172,27 +113,5 @@ export function Card(props: CardProps): JSX.Element {
         <TorrentMenu torrent={props.torrent} onPick={props.onPick} onEdit={props.onEdit} onGone={props.onGone} />
       </Show>
     </li>
-  );
-}
-
-/** The list before it has come. */
-export function CardBones(props: { rows: boolean }): JSX.Element {
-  return (
-    <>
-      <span class="bone input" />
-      <ul class={props.rows ? "cards rows" : "cards grid"} aria-hidden="true">
-        <For each={Array.from({ length: 6 })}>
-          {() => (
-            <li class="card">
-              <div class="poster" />
-              <div class="about">
-                <span class="bone" />
-                <span class="bone short" />
-              </div>
-            </li>
-          )}
-        </For>
-      </ul>
-    </>
   );
 }

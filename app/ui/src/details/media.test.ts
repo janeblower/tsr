@@ -54,7 +54,6 @@ void test("a device gets links it can open", () => {
   assert.deepEqual(phone, [
     `infuse://x-callback-url/play?${coded}&position=61&filename=a%3B.mkv`,
     `vlc-x-callback://x-callback-url/stream?${coded}`,
-    `outplayer://x-callback-url/play?${coded}&position=61`,
   ]);
   assert.deepEqual(links("Macintosh; Intel Mac OS X 10_15_7", 61.5, 5), phone);
   assert.deepEqual(links("Macintosh; Intel Mac OS X 10_15_7"), [
