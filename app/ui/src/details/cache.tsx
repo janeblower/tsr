@@ -1,94 +1,143 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, For, onSettled, Show } from "solid-js";
-import { getCache } from "../api.ts";
-import { size } from "../format.ts";
-import { createPoll } from "../state.ts";
+import type { Accessor } from "solid-js";
+import { createEffect, createSignal, For, onSettled } from "solid-js";
+import { lang } from "../i18n.ts";
 import type { Cache } from "../types.ts";
+import { Icon } from "../ui/icons.tsx";
+import { firstShown } from "./chart.ts";
 import { grid } from "./media.ts";
 import { t } from "./text.ts";
 
-function draw(canvas: HTMLCanvasElement, cache: Cache): void {
-  const count = cache.PiecesCount ?? 0;
+/** Which pieces to show, and how. */
+type View = { from: number; columns: number; rows: number; share: number; cell: number; gap: number };
+
+function draw(canvas: HTMLCanvasElement, cache: Cache, view: View, stored: boolean): void {
   const context = canvas.getContext("2d");
-  if (!context || count === 0 || canvas.clientWidth === 0) {
+  if (!context) {
     return;
   }
-  const { cell, columns, rows, share } = grid(canvas.clientWidth, count);
+  const { from, columns, rows, share, cell, gap } = view;
   const scale = window.devicePixelRatio;
-  canvas.width = Math.round(canvas.clientWidth * scale);
-  canvas.height = Math.round(rows * cell * scale);
+  const whole = (value: number): number => Math.round(value * scale);
   canvas.style.height = `${rows * cell}px`;
-  context.scale(scale, scale);
+  canvas.width = whole(canvas.clientWidth);
+  canvas.height = whole(rows * cell);
   const style = getComputedStyle(canvas);
-  const paint = (color: string, from: number, to = from): void => {
+  const cells = Math.min(columns * rows, Math.ceil(((cache.PiecesCount ?? 0) - from) / share));
+  const paint = (color: string, first: number, last = first, filled = 1): void => {
     context.fillStyle = style.getPropertyValue(color);
-    const last = Math.min(Math.floor(to / share), Math.ceil(count / share) - 1);
-    for (let at = Math.floor(from / share); at <= last; at += 1) {
-      context.fillRect((at % columns) * cell, Math.floor(at / columns) * cell, cell - 1, cell - 1);
+    const end = Math.min(Math.floor((last - from) / share), cells - 1);
+    for (let at = Math.max(0, Math.floor((first - from) / share)); at <= end; at += 1) {
+      const bottom = whole(Math.floor(at / columns) * cell + cell - gap);
+      const left = whole((at % columns) * cell);
+      const height = Math.ceil(whole(cell - gap) * filled);
+      context.fillRect(left, bottom - height, whole(((at % columns) + 1) * cell - gap) - left, height);
     }
   };
-  paint("--line", 0, count - 1);
-  for (const reader of cache.Readers ?? []) {
-    paint("--window", reader.Start, reader.End - 1);
-  }
-  const pieces = Object.values(cache.Pieces ?? {});
-  for (const done of [false, true]) {
-    for (const piece of pieces.filter((one) => one.Completed === done)) {
-      paint(done ? "--whole" : "--part", piece.Id);
+  paint(stored ? "--whole" : "--line", from, from + cells * share - 1);
+  const readers = cache.Readers ?? [];
+  if (!stored) {
+    for (const reader of readers) {
+      paint("--window", reader.Start, reader.End - 1);
+    }
+    const pieces = Object.values(cache.Pieces ?? {});
+    for (const piece of pieces.filter((one) => !one.Completed)) {
+      // Less would not be seen.
+      paint("--part", piece.Id, piece.Id, share > 1 ? 1 : Math.max(0.25, Math.min(1, (piece.Size ?? 1) / (piece.Length ?? 1))));
+    }
+    for (const piece of pieces.filter((one) => one.Completed)) {
+      paint("--whole", piece.Id);
     }
   }
-  for (const reader of cache.Readers ?? []) {
+  for (const reader of readers) {
     paint("--reader", reader.Reader);
   }
 }
 
-/** Every piece of the torrent, with those in the cache and those being read. */
-export function CacheMap(props: { hash: string }): JSX.Element {
-  const poll = createPoll(() => getCache(props.hash), { every: 1000 });
-  let canvas: HTMLCanvasElement | undefined;
+/** Draws again when the cache or the width is another. */
+function redrawn(
+  canvas: () => HTMLCanvasElement | undefined,
+  cache: Accessor<Cache>,
+  view: (width: number) => View,
+  stored: () => boolean,
+): void {
   let frame = 0;
   const redraw = (): void => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(() => {
-      const cache = poll.data();
-      if (canvas && cache) {
-        draw(canvas, cache);
+      const shown = canvas();
+      if (shown?.clientWidth) {
+        draw(shown, cache(), view(shown.clientWidth), stored());
       }
     });
   };
-  createEffect(poll.data, redraw);
+  createEffect(cache, redraw);
   onSettled(() => {
     const observer = new ResizeObserver(redraw);
-    if (canvas) {
-      observer.observe(canvas);
+    const shown = canvas();
+    if (shown) {
+      observer.observe(shown);
     }
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
   });
-  const summary = (): string => {
-    const { Filled = 0, Capacity = 0, PiecesCount = 0, PiecesLength = 0, Readers = [] } = poll.data() ?? {};
-    return PiecesCount === 0
-      ? ""
-      : [t().filled(size(Filled), size(Capacity)), t().pieces(PiecesCount, size(PiecesLength)), t().readers(Readers.length)].join(" · ");
-  };
-  const spoken = (): string => {
-    const at = (poll.data()?.Readers ?? []).map((reader) => reader.Reader + 1).join(", ");
-    return at ? `${summary()}, ${t().readersAt(at)}` : summary();
-  };
+}
+
+/** `stored` is for a torrent that is all on a disk: nothing of it is in the buffer, yet nothing is missing. */
+type MapProps = { cache: Cache; stored: boolean };
+
+const number = (value: number): string => value.toLocaleString(lang());
+
+/** The pieces around the viewer, large enough to tell one from another. */
+export function NearMap(props: MapProps & { onOpen: () => void }): JSX.Element {
+  let canvas: HTMLCanvasElement | undefined;
+  let first: number | undefined;
+  const [range, setRange] = createSignal("");
+  const count = (): number => props.cache.PiecesCount ?? 0;
+  redrawn(
+    () => canvas,
+    () => props.cache,
+    (width) => {
+      // By the size of letters, for they are larger on a TV set.
+      const columns = Math.max(1, Math.floor(width / (1.3 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize))));
+      const rows = Math.min(width < 640 ? 4 : 3, Math.ceil(count() / columns));
+      first = firstShown(props.cache, columns, rows, first);
+      setRange(t().range(number(first + 1), number(Math.min(count(), first + columns * rows)), number(count())));
+      return { from: first, columns, rows, share: 1, cell: width / columns, gap: 2 };
+    },
+    () => props.stored,
+  );
   return (
-    <section class="cache">
-      <h2>{t().cache}</h2>
-      <p class="muted">{summary()}</p>
-      <canvas ref={canvas} role="img" aria-label={spoken()} />
-      <Show when={summary()}>
-        <p class="legend note">
-          <For each={["whole", "part", "window", "reader"] as const}>
-            {(name) => <span style={{ "--swatch": `var(--${name})` }}>{t()[name]}</span>}
-          </For>
-        </p>
-      </Show>
-    </section>
+    <button type="button" class="near" title={t().facts} onClick={() => props.onOpen()}>
+      <canvas ref={canvas} />
+      <span class="range note">
+        {range()}
+        <Icon name="expand" />
+      </span>
+    </button>
+  );
+}
+
+/** Every piece of the torrent. */
+export function WholeMap(props: MapProps): JSX.Element {
+  let canvas: HTMLCanvasElement | undefined;
+  redrawn(
+    () => canvas,
+    () => props.cache,
+    (width) => ({ ...grid(width, props.cache.PiecesCount ?? 0, Math.max(160, window.innerHeight * 0.4)), from: 0, gap: 1 }),
+    () => props.stored,
+  );
+  const readers = (): string => (props.cache.Readers ?? []).map((reader) => reader.Reader + 1).join(", ");
+  return (
+    <>
+      <canvas ref={canvas} role="img" aria-label={`${t().cache}${readers() && `, ${t().readersAt(readers())}`}`} />
+      <p class="legend note">
+        <For each={props.stored ? (["whole", "reader"] as const) : (["whole", "part", "window", "reader"] as const)}>
+          {(name) => <span style={{ "--swatch": `var(--${name})` }}>{t()[name]}</span>}
+        </For>
+      </p>
+    </>
   );
 }

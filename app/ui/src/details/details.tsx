@@ -1,77 +1,36 @@
 import "./details.css";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, flush, Show, untrack } from "solid-js";
-import {
-  baseName,
-  errorMessage,
-  getTorrent,
-  isApiError,
-  listViewed,
-  magnetUrl,
-  playlistUrl,
-  setTime,
-  setViewed,
-  streamUrl,
-} from "../api.ts";
-import { date, size, speed } from "../format.ts";
+import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
+import { errorMessage, getCache, getTorrent, isApiError, listViewed, playlistUrl, setTime, setViewed, streamUrl } from "../api.ts";
+import { clock, size } from "../format.ts";
 import { go, launch, route, TORRENTS } from "../nav.ts";
 import type { Poll } from "../state.ts";
 import { createPoll } from "../state.ts";
-import { t as common, told } from "../text.ts";
-import { isDownload, nameOf, preloaded, stored, troubleOf } from "../torrent.ts";
+import { told } from "../text.ts";
+import { isDownload, isStored, nameOf, preloaded, stored, troubleOf } from "../torrent.ts";
 import { EditDialog } from "../torrents/edit.tsx";
 import { doing, lastList, setChanges } from "../torrents/listed.ts";
 import { TorrentMenu } from "../torrents/menu.tsx";
-import type { Torrent, TorrentFile } from "../types.ts";
-import { Button, IconButton, LinkButton } from "../ui/button.tsx";
-import { CopyButton } from "../ui/copy-button.tsx";
-import { copyAndTell } from "../ui/copy.ts";
-import { focusIfLost } from "../ui/focus.ts";
+import type { Cache, Torrent, TorrentFile } from "../types.ts";
+import { LinkButton } from "../ui/button.tsx";
+import type { MenuItem } from "../ui/menu.tsx";
 import { notifyError } from "../ui/notice.tsx";
 import { Poster } from "../ui/poster.tsx";
+import { save } from "../ui/save.ts";
 import { ErrorNote, Loaded, Progress, Spinner } from "../ui/status.tsx";
-import { CacheMap } from "./cache.tsx";
-import { Files } from "./files.tsx";
-import { chosenPlayer, episodes, folders, upNext } from "./media.ts";
+import { NearMap } from "./cache.tsx";
+import { FactsDialog } from "./facts.tsx";
+import { Files, titleOf } from "./files.tsx";
+import type { Player } from "./media.ts";
+import { chosenPlayer, episodes, folders, playsHere, upNext } from "./media.ts";
+import { readNames, shared } from "./names.ts";
+import { Now } from "./now.tsx";
 import { FileDialog } from "./player.tsx";
+import { Players } from "./players.tsx";
 import { t } from "./text.ts";
 
 /** In place of a file, as in TorrServer. */
 const ALL = -1;
-
-function Fact(props: { name: string; children: string }): JSX.Element {
-  return (
-    <div>
-      <dt>{props.name}</dt>
-      <dd>{props.children}</dd>
-    </div>
-  );
-}
-
-function Facts(props: { torrent: Torrent }): JSX.Element {
-  const peers = (): string => t().ofKnown(String(props.torrent.active_peers ?? 0), String(props.torrent.total_peers ?? 0));
-  // Peers that have everything take nothing, and a zero next to them looks like a fault.
-  const onlySeeds = (): boolean => {
-    const { active_peers: active = 0, connected_seeders: seeds = 0, bytes_written: given = 0 } = props.torrent;
-    // Not the speed: it comes and goes, and the buttons below would go up and down with it.
-    return given === 0 && seeds > 0 && seeds >= active * 0.8;
-  };
-  return (
-    <>
-      <dl class="facts">
-        <Fact name={common().down}>{speed(props.torrent.download_speed ?? 0)}</Fact>
-        <Fact name={common().up}>{speed(props.torrent.upload_speed ?? 0)}</Fact>
-        <Fact name={t().peers}>{peers()}</Fact>
-        <Fact name={t().seeds}>{String(props.torrent.connected_seeders ?? 0)}</Fact>
-        <Fact name={t().loaded}>{size(props.torrent.bytes_read ?? 0)}</Fact>
-        <Fact name={t().given}>{size(props.torrent.bytes_written ?? 0)}</Fact>
-      </dl>
-      <Show when={onlySeeds()}>
-        <p class="muted">{t().onlySeeds}</p>
-      </Show>
-    </>
-  );
-}
 
 async function load(hash: string, brief: boolean): Promise<Torrent> {
   try {
@@ -87,15 +46,17 @@ export function Details(props: { hash: string }): JSX.Element {
     initial: untrack(() => lastList()?.find((torrent) => torrent.hash === props.hash)),
   });
   const marks = createPoll(() => listViewed(props.hash), { every: 5000 });
+  const cache = createPoll(() => getCache(props.hash), { every: 1000 });
   const [opened, setOpened] = createSignal<{ file: TorrentFile; play: boolean } | undefined>();
 
   const [editing, setEditing] = createSignal<Torrent | undefined>();
-  let list: HTMLElement | undefined;
+  const [asking, setAsking] = createSignal(false);
 
   // They never change once known, so they are asked for only until then.
   const files = createMemo<Array<TorrentFile> | undefined>((before) => before ?? poll.data()?.file_stats);
   const tree = createMemo(() => folders(files() ?? []));
   const watchable = createMemo(() => episodes(tree()));
+  const names = createMemo(() => readNames(files() ?? []));
   const viewed = createMemo(() => new Map(marks.data()?.map((mark) => [mark.file_index, mark.timecode])));
   const next = createMemo(() => upNext(watchable(), viewed()) ?? watchable()[0]);
   // The marks tell which folder to open first.
@@ -120,9 +81,6 @@ export function Details(props: { hash: string }): JSX.Element {
       notifyError(errorMessage(error));
     }
     await marks.refresh();
-    // The button that clears all marks goes with them.
-    flush();
-    focusIfLost(list?.querySelector(".files"));
   };
 
   const left = async (file: number, seconds: number, parting: boolean): Promise<void> => {
@@ -131,15 +89,6 @@ export function Details(props: { hash: string }): JSX.Element {
       await marks.refresh();
     } catch {
       // The next time comes soon, and there is nothing to do about one that was lost.
-    }
-  };
-
-  const open = (file: TorrentFile, play: boolean): void => {
-    const player = play ? chosenPlayer(streamUrl(props.hash, file), file.path, viewed().get(file.id)) : undefined;
-    if (player) {
-      launch(player.href);
-    } else {
-      setOpened({ file, play });
     }
   };
 
@@ -152,6 +101,47 @@ export function Details(props: { hash: string }): JSX.Element {
     } else {
       setChanges((times) => times + 1);
     }
+  };
+
+  /** None while there is nothing to see: of what is all on a disk, only who reads it. */
+  const map = (torrent: Torrent): Cache | undefined => {
+    const now = cache.data();
+    return now?.PiecesCount && (!isStored(torrent) || now.Readers?.length) ? now : undefined;
+  };
+
+  const playerOf = (file: TorrentFile): Player | undefined => chosenPlayer(streamUrl(props.hash, file), file.path, viewed().get(file.id));
+  const play = (file: TorrentFile): void => {
+    const player = playerOf(file);
+    if (player) {
+      launch(player.href);
+    } else {
+      setOpened({ file, play: true });
+    }
+  };
+  /** What the main button goes on with: the episode, its place and the player, as far as there is something to tell. */
+  const goingOn = (file: TorrentFile): string => {
+    const time = viewed().get(file.id);
+    const player = playerOf(file)?.name;
+    return [
+      ...(watchable().length > 1 ? [titleOf(file, names().get(file.id), true)] : []),
+      ...(time ? [t().from(clock(time))] : []),
+      ...(player && player !== "app" ? [player] : []),
+    ].join(" · ");
+  };
+
+  const more = (torrent: Torrent): Array<MenuItem> => {
+    const name = nameOf(torrent);
+    const items: Array<MenuItem> = [{ label: t().facts, icon: "info", onSelect: () => setAsking(true) }];
+    if (watchable().length > 0) {
+      items.push({ label: t().playlist, icon: "list", onSelect: () => save(playlistUrl(props.hash, name), `${name}.m3u`) });
+    }
+    if (viewed().size > 0) {
+      if (watchable().length > 1) {
+        items.push({ label: t().fromLast, icon: "list", onSelect: () => save(playlistUrl(props.hash, name, "last"), `${name}.m3u`) });
+      }
+      items.push({ label: t().clearViewed, icon: "reset", onSelect: () => void mark(ALL, false) });
+    }
+    return items;
   };
 
   return (
@@ -167,88 +157,61 @@ export function Details(props: { hash: string }): JSX.Element {
               <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
               <div class="about">
                 <h1>{nameOf(torrent())}</h1>
-                <Show when={torrent().name && torrent().name !== nameOf(torrent()) && torrent().name !== props.hash}>
-                  <p class="note">{torrent().name}</p>
-                </Show>
-                <p class="muted">{doing(torrent())}</p>
+                <p class="muted">
+                  {[doing(torrent()), ...shared(names()), ...(torrent().torrent_size ? [size(torrent().torrent_size ?? 0)] : [])].join(
+                    " · ",
+                  )}
+                </p>
                 <Show when={torrent().stat === 2}>
                   <Progress value={preloaded(torrent())} label={doing(torrent())} />
                 </Show>
                 <Show when={torrent().torrent_size && isDownload(torrent())}>
                   <Progress value={stored(torrent())} label={doing(torrent())} />
                 </Show>
-                <Show when={torrent().torrent_size && torrent().storage_path}>
-                  {(path) => (
-                    <p class="muted where">
-                      {t().storedOf(size(torrent().stored_size ?? 0), size(torrent().torrent_size ?? 0))} <code>{path()}</code>
-                    </p>
-                  )}
-                </Show>
                 <ErrorNote text={told(torrent().storage_error ?? "")} />
                 <ErrorNote text={troubleOf(torrent())} />
-                <p class="muted">
-                  <Show when={torrent().torrent_size}>
-                    {(bytes) => (
-                      <>
-                        {t().size} {size(bytes())} ·{" "}
-                      </>
-                    )}
-                  </Show>
-                  {t().added} {date(torrent().timestamp)}
-                </p>
               </div>
-              <Facts torrent={torrent()} />
               <div class="actions">
                 <Show when={next()}>
                   {(file) => (
-                    <Button kind="primary" icon="play" onClick={() => open(file(), true)}>
-                      <span class="cut">
-                        {file() === watchable()[0] && !viewed().get(file().id) ? t().watch : t().watchNext}
-                        <Show when={watchable().length > 1}>: {baseName(file().path)}</Show>
+                    <Players
+                      url={streamUrl(props.hash, file())}
+                      path={file().path}
+                      time={viewed().get(file().id) ?? 0}
+                      here={playsHere(file().path)}
+                      onHere={() => setOpened({ file: file(), play: true })}
+                    >
+                      <span class="what">
+                        <span>{file() !== watchable()[0] || viewed().get(file().id) ? t().watchNext : t().watch}</span>
+                        <Show when={goingOn(file())}>{(text) => <span class="going">{text()}</span>}</Show>
                       </span>
-                    </Button>
+                    </Players>
                   )}
                 </Show>
-                <Show when={watchable().length > 0}>
-                  <LinkButton href={playlistUrl(props.hash, nameOf(torrent()))} icon="list" download={`${nameOf(torrent())}.m3u`}>
-                    {t().playlist}
-                  </LinkButton>
-                </Show>
-                <Show when={watchable().length > 1 && viewed().size > 0}>
-                  <LinkButton href={playlistUrl(props.hash, nameOf(torrent()), "last")} icon="list" download={`${nameOf(torrent())}.m3u`}>
-                    {t().fromLast}
-                  </LinkButton>
-                </Show>
-                <CopyButton text={magnetUrl(props.hash, nameOf(torrent()))}>{common().copyMagnet}</CopyButton>
-                <TorrentMenu torrent={torrent()} onEdit={() => setEditing(torrent())} onGone={gone} />
+                <TorrentMenu torrent={torrent()} more={more(torrent())} onEdit={() => setEditing(torrent())} onGone={gone} />
               </div>
-              <p class="hash">
-                <span class="muted">{t().hash}</span>
-                <code>{props.hash}</code>
-                <IconButton icon="copy" label={t().copyHash} onClick={() => void copyAndTell(props.hash)} />
-              </p>
+              <Now torrent={torrent()} cache={cache.data()} />
+              <Show when={map(torrent())}>
+                {(shown) => <NearMap cache={shown()} stored={isStored(torrent())} onOpen={() => setAsking(true)} />}
+              </Show>
             </header>
             <Show when={ready()} fallback={<Spinner label={files() ? undefined : t().asking} />}>
-              <section ref={list}>
-                <div class="bar">
-                  <h2>{t().files}</h2>
-                  <span class="muted">{t().count(files()?.length ?? 0)}</span>
-                  <Show when={viewed().size > 0}>
-                    <Button kind="quiet" onClick={() => void mark(ALL, false)}>
-                      {t().clearViewed}
-                    </Button>
-                  </Show>
-                </div>
+              <section>
                 <Files
-                  hash={props.hash}
                   folders={tree()}
+                  watchable={watchable()}
+                  names={names()}
                   viewed={viewed()}
                   next={next()}
-                  onOpen={open}
+                  playable={(file) => playsHere(file.path) || playerOf(file) !== undefined}
+                  onOpen={(file) => setOpened({ file, play: false })}
+                  onPlay={play}
                   onMark={(file, seen) => void mark(file.id, seen)}
                 />
               </section>
-              <CacheMap hash={props.hash} />
+            </Show>
+            <Show when={asking()}>
+              <FactsDialog torrent={torrent()} cache={map(torrent())} onClose={() => setAsking(false)} />
             </Show>
             <Show when={editing()} keyed>
               {(edited) => <EditDialog torrent={edited} onClose={() => setEditing(undefined)} onSaved={() => void poll.refresh()} />}

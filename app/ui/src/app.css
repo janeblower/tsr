@@ -112,8 +112,7 @@ main {
     gap: 0.8rem;
   }
   /* The first thing to do on a page is under the thumb. */
-  .torrents > .head > .primary,
-  .details > .head > .actions > .primary {
+  .torrents > .head > .primary {
     position: fixed;
     z-index: 9;
     right: var(--side);
@@ -122,10 +121,6 @@ main {
     padding: 0.35rem 1.4rem 0.35rem 1.1rem;
     border-radius: 1.7rem;
     box-shadow: var(--shadow);
-  }
-  .details > .head > .actions > .primary {
-    left: var(--side);
-    max-width: none;
   }
   .notices {
     bottom: calc(5.2rem + env(safe-area-inset-bottom));

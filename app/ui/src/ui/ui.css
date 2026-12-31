@@ -626,6 +626,35 @@ textarea.input {
     background: HighlightText !important;
   }
 }
+/* A button, and beside it a menu of other ways to do the same. */
+.split {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+.split .button {
+  height: 100%;
+}
+.split > .button {
+  flex: 1;
+  min-width: 0;
+}
+.split > .button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.split .menu > .button {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.split > .primary + .menu > .button {
+  color: var(--accent-ink);
+  background: var(--accent);
+}
+.split > .plain + .menu > .button {
+  border-color: var(--edge);
+  background: var(--surface);
+}
 /* It is there to be read aloud from, but without words it takes no place. */
 .note:empty {
   position: absolute;

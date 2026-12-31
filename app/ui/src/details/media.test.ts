@@ -74,7 +74,7 @@ void test("the map holds every piece and stays low", () => {
     [1300, 3000],
     [330, 200_000],
   ] as const) {
-    const { cell, columns, rows, share } = grid(width, pieces);
+    const { cell, columns, rows, share } = grid(width, pieces, 240);
     assert.ok(columns * rows * share >= pieces && rows * cell <= 240 && columns * cell <= width, `${width} ${pieces}`);
   }
 });

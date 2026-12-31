@@ -162,17 +162,16 @@ export function choosePlayer(name?: Player["name"]): void {
 
 export type Grid = { cell: number; columns: number; rows: number; /** Pieces in a cell. */ share: number };
 
-const TALLEST = 240;
 const SMALLEST = 4;
 const LARGEST = 16;
 
-/** Cells for all pieces, as large as fit; too many pieces share cells. */
-export function grid(width: number, pieces: number): Grid {
+/** Cells for all pieces, as large as fit in the width and the height; too many pieces share cells. */
+export function grid(width: number, pieces: number, tallest: number): Grid {
   for (let cell = LARGEST; ; cell -= 1) {
     const columns = Math.max(1, Math.floor(width / cell));
-    const share = cell > SMALLEST ? 1 : Math.max(1, Math.ceil(pieces / (columns * Math.floor(TALLEST / cell))));
+    const share = cell > SMALLEST ? 1 : Math.max(1, Math.ceil(pieces / (columns * Math.floor(tallest / cell))));
     const rows = Math.ceil(pieces / share / columns);
-    if (cell === SMALLEST || rows * cell <= TALLEST) {
+    if (cell === SMALLEST || rows * cell <= tallest) {
       return { cell, columns, rows, share };
     }
   }
