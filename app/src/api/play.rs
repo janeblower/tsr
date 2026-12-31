@@ -208,6 +208,35 @@ pub async fn playlist(
     }
 }
 
+/// The playlists of all torrents in one, or of those of a category and with a text in the title.
+pub async fn playlist_of_all(
+    app: &App,
+    to: &mut Connection,
+    request: &Request,
+    query: &str,
+) -> io::Result<()> {
+    let value = |name| decode(parameter(query, name).unwrap_or_default());
+    let (category, search) = (value("category"), value("search").to_lowercase());
+    let origin = playlist::origin(request, to.is_secret());
+    let mut body = "#EXTM3U\n".to_string();
+    for (hash, _) in app.library.list() {
+        app.library.with(&hash, |entry| {
+            let own = &entry.details.category;
+            let wanted = match &*category {
+                "" => true,
+                "uncategorized" => own.is_empty(),
+                category => own == category,
+            };
+            let title = entry.title();
+            if wanted && title.to_lowercase().contains(&search) {
+                let poster = &entry.details.poster;
+                playlist::write_torrent(&mut body, &hex(&hash), title, poster, &origin);
+            }
+        });
+    }
+    attach(to, "all.m3u", &body).await
+}
+
 async fn list(
     to: &mut Connection,
     request: &Request,
@@ -224,6 +253,10 @@ async fn list(
         lower if lower.ends_with(".m3u") || lower.ends_with(".m3u8") => name,
         _ => format!("{name}.m3u"),
     };
+    attach(to, &name, &body).await
+}
+
+async fn attach(to: &mut Connection, name: &str, body: &str) -> io::Result<()> {
     let head = Head::new(200)
         .header("Content-Type", "audio/x-mpegurl")
         // The links are as the client has asked, others may reach us by another name.
@@ -304,8 +337,8 @@ async fn give(
 mod tests {
     use super::*;
     use crate::stand::{
-        Directory, LENGTH, Server, command, field, form, length, number, run, season, show, site,
-        start,
+        Directory, LENGTH, Server, command, field, form, length, number, post, run, season, show,
+        site, start,
     };
     use std::time::Duration;
     use tokio::net::TcpListener;
@@ -351,6 +384,75 @@ mod tests {
                 }
                 sleep(Duration::from_millis(10)).await;
             }
+        });
+    }
+
+    #[test]
+    fn the_playlist_of_all_leads_to_those_of_the_torrents() {
+        run(async {
+            let server = Server::new(Directory::new(), Some("me:x"));
+            let ask = async |request: &str, known: bool| {
+                let known = if known {
+                    "Authorization: Basic bWU6eA==\r\n"
+                } else {
+                    ""
+                };
+                let (head, rest) = request.split_once("\r\n").unwrap();
+                let request = format!("{head}\r\nHost: nas\r\n{known}{rest}");
+                let (head, body) = server.ask(request).await;
+                (head, String::from_utf8(body).unwrap())
+            };
+            let film = "ab".repeat(20);
+            let other = "cd".repeat(20);
+            for (hash, title, more, added) in [
+                (
+                    &film,
+                    "A film",
+                    r#","category":"movie","poster":"http://p/\"1""#,
+                    "7",
+                ),
+                (&other, "Two\\n#EXTINF", "", "99999999999"),
+            ] {
+                let add = format!(
+                    r#"{{"action":"add","save_to_db":true,"link":"{hash}",
+                        "title":"{title}","timestamp":{added}{more}}}"#
+                );
+                let (head, _) = ask(&post("/torrents", &add), true).await;
+                assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            }
+            let get = |query: &str| format!("GET /playlistall/all.m3u{query} HTTP/1.1\r\n\r\n");
+            let (head, body) = ask(&get(""), false).await;
+            assert!(
+                head.starts_with("HTTP/1.1 401") && body.is_empty(),
+                "{head}"
+            );
+            let (head, body) = ask(&get(""), true).await;
+            assert!(head.contains("filename=\"all.m3u\""), "{head}");
+            let one = format!(
+                "#EXTINF:0 tvg-logo=\"http://p/1\" type=\"playlist\",A film\n\
+                 http://nas/stream/A%20film.m3u?link={film}&m3u&fn=file.m3u\n"
+            );
+            let two = format!(
+                "#EXTINF:0 type=\"playlist\",Two #EXTINF\n\
+                 http://nas/stream/Two%20%23EXTINF.m3u?link={other}&m3u&fn=file.m3u\n"
+            );
+            // Nothing was added later than now.
+            assert_eq!(body, format!("#EXTM3U\n{two}{one}"));
+            for (query, wanted) in [
+                ("?category=movie", &one),
+                ("?category=uncategorized", &two),
+                ("?search=a+FILM", &one),
+                ("?category=tv", &String::new()),
+            ] {
+                let (_, body) = ask(&get(query), true).await;
+                assert_eq!(body, format!("#EXTM3U\n{wanted}"), "{query}");
+            }
+            let (_, list) = ask(&post("/torrents", r#"{"action":"list"}"#), true).await;
+            let Value::Array(list) = json::parse(list.as_bytes()).unwrap() else {
+                panic!("not a list");
+            };
+            assert!(number(&list[0], "timestamp") < 99_999_999_999);
+            assert_eq!(number(&list[1], "timestamp"), 7);
         });
     }
 

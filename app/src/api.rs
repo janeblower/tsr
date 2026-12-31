@@ -33,6 +33,7 @@ pub const WRONG: Duration = Duration::from_secs(1);
 const VERSION: &str = concat!("MatriX.153 TSR/", env!("CARGO_PKG_VERSION"));
 
 const OWN: &str = "the folder for downloads is the one with the list of torrents";
+const ALL: &str = "/playlistall/all.m3u";
 
 pub struct App {
     pub library: Rc<Library>,
@@ -220,6 +221,7 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
             || under("/stream").is_some()
             || under("/play").is_some()
             || under("/playlist").is_some()
+            || path == ALL
             || under("/download").is_some() =>
         {
             false
@@ -288,6 +290,13 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
             Some(size) => to.zeros(size).await,
             None => error(to, 400, "the size is not a number of MiB").await,
         };
+    }
+    // It names every torrent there is, and who can name one may play it.
+    if path == ALL {
+        if !admitted {
+            return unauthorized(to).await;
+        }
+        return play::playlist_of_all(app, to, request, query).await;
     }
     if let Some(rest) = under("/playlist") {
         return play::playlist(app, to, request, rest, query).await;

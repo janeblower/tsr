@@ -99,6 +99,22 @@ pub fn write(files: &Files, hash: &str, origin: &str, from: Option<usize>) -> St
     out
 }
 
+/// Adds a torrent to the playlist of all, as a playlist of its own.
+pub fn write_torrent(out: &mut String, hash: &str, title: &str, poster: &str, origin: &str) {
+    // Anybody may have named it, and a line of it must not pass for one of ours.
+    let title = title.replace(char::is_control, " ");
+    let title = if title.is_empty() { hash } else { &title };
+    out.push_str("#EXTINF:0");
+    if !poster.is_empty() {
+        let poster = poster.replace(|c: char| c == '"' || c.is_control(), "");
+        let _ = write!(out, " tvg-logo=\"{poster}\"");
+    }
+    let _ = write!(out, " type=\"playlist\",{title}\n{origin}/stream/");
+    escape(out, title);
+    // ForkPlayer wants the type at the end.
+    let _ = writeln!(out, ".m3u?link={hash}&m3u&fn=file.m3u");
+}
+
 fn base(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
