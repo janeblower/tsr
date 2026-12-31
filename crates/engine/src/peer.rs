@@ -14,6 +14,7 @@ use tsr_wire::torrent::MAX_SIZE;
 
 use crate::cache::{PeerId, Ticket, TorrentId};
 use crate::connect::{Met, Way, invalid, meet};
+use crate::log::{Short, Size};
 use crate::metadata::Arrived;
 use crate::pool::SLOT;
 use crate::queue::Source;
@@ -51,12 +52,21 @@ pub struct Member {
     pub address: SocketAddr,
     pub attempt: u64,
     pub peer: Option<PeerId>,
+    /// Why the connection has ended.
+    pub ended: Option<io::Error>,
 }
 
 impl Drop for Member {
     fn drop(&mut self) {
         if let Ok(mut state) = self.shared.state.try_borrow_mut() {
             let now = Instant::now();
+            let torrent = state.torrents.get(&self.torrent);
+            if let Some((torrent, peer)) = torrent.zip(self.peer) {
+                match &self.ended {
+                    Some(error) => torrent.tell_end(peer, error),
+                    None => torrent.tell_end(peer, &"it was told to stop"),
+                }
+            }
             state.leave(self.torrent, self.address, self.attempt, self.peer, now);
         }
     }
@@ -76,8 +86,7 @@ pub async fn run(member: Member, way: Option<Way>) {
 
 /// Goes on with a peer that is connected.
 pub async fn welcome(mut member: Member, met: Met) {
-    // Why a peer left is of no use to anyone: another takes its place.
-    let _ = talk(&mut member, met).await;
+    member.ended = talk(&mut member, met).await.err();
 }
 
 async fn talk(member: &mut Member, met: Met) -> io::Result<()> {
@@ -88,6 +97,7 @@ async fn talk(member: &mut Member, met: Met) -> io::Result<()> {
         let mut state = shared.state.borrow_mut();
         let link = Rc::clone(&transport);
         let Some(peer) = state.join(member.torrent, member.address, met.way, link) else {
+            crate::debug!("peer {}: there is no place for it", member.address);
             return Ok(());
         };
         member.peer = Some(peer);
@@ -510,10 +520,27 @@ impl Connection {
             Message::HaveAll => Some(Pieces::all(pieces)),
             _ => None,
         };
+        let (hash, address) = (torrent.hash, self.address);
+        if let Some(has) = &has {
+            let count = has.count();
+            crate::debug!(
+                "peer {} {address}: has {count} of {pieces} pieces",
+                Short(&hash)
+            );
+        }
         let mut swarm = torrent.swarm(&mut state.cache, now);
         match message {
-            Message::Choke => swarm.choke(self.peer, self.fast),
-            Message::Unchoke => swarm.unchoke(self.peer),
+            Message::Choke => {
+                crate::debug!("peer {} {address}: chokes us", Short(&hash));
+                swarm.choke(self.peer, self.fast);
+            }
+            Message::Unchoke => {
+                crate::debug!(
+                    "peer {} {address}: gives us blocks from now on",
+                    Short(&hash)
+                );
+                swarm.unchoke(self.peer);
+            }
             Message::Have(piece) => swarm.have(self.peer, piece, pieces),
             Message::Reject(block) => swarm.reject(self.peer, &block),
             _ => {}
@@ -535,6 +562,8 @@ impl Connection {
         let Some(torrent) = state.torrents.get_mut(&self.torrent) else {
             return Ok(());
         };
+        let (hash, address) = (torrent.hash, self.address);
+        let hash = Short(&hash);
         let limits = state.limits;
         let pex = limits.pex && !torrent.is_private();
         let Some(link) = torrent.links.get_mut(&self.peer) else {
@@ -543,6 +572,13 @@ impl Connection {
         match id {
             0 => {
                 let theirs = extension::Handshake::parse(payload).map_err(invalid)?;
+                crate::debug!(
+                    "peer {hash} {address}: is {:?}, takes {} requests at once, has {} of the \
+                     list of files",
+                    String::from_utf8_lossy(theirs.client.unwrap_or_default()),
+                    theirs.reqq.unwrap_or_default(),
+                    Size(theirs.metadata_size.unwrap_or_default().into())
+                );
                 if let (Some(peer), Some(limit)) = (torrent.peers.get_mut(&self.peer), theirs.reqq)
                 {
                     peer.limit(limit);
@@ -585,12 +621,15 @@ impl Connection {
             UT_PEX if pex && link.told.is_none_or(|at| now - at > TELLS) => {
                 self.exchanged.extend(pex::parse(payload).map_err(invalid)?);
                 if !self.exchanged.is_empty() {
+                    let count = self.exchanged.len();
+                    crate::debug!("peer {hash} {address}: names others: {count}");
                     link.told = Some(now);
                 }
             }
             UT_HOLEPUNCH if pex && limits.utp && link.pointed.is_none_or(|at| now - at > CALLS) => {
                 self.called = holepunch::parse(payload).map_err(invalid)?;
-                if self.called.is_some() {
+                if let Some(other) = self.called {
+                    crate::debug!("peer {hash} {address}: has us call {other}");
                     link.pointed = Some(now);
                 }
             }

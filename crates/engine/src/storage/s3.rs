@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 use std::io::{self, ErrorKind};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ring::{digest, hmac};
 use rustls::CertificateError;
@@ -18,6 +18,7 @@ use crate::address::Rules;
 use crate::clock;
 use crate::fetch::{Stream, connect, tls};
 use crate::http1::{Body, read_head};
+use crate::log::Took;
 
 /// How long the server may take to answer, or to take more of a body.
 const STEP: Duration = Duration::from_secs(60);
@@ -53,6 +54,8 @@ type Reader = BufReader<Box<dyn Stream>>;
 pub struct Upload<'a> {
     bucket: &'a Bucket,
     stream: Box<dyn Stream>,
+    name: String,
+    begun: Instant,
 }
 
 /// A part the server has.
@@ -275,6 +278,7 @@ impl Bucket {
             .map(|content| hex(digest::digest(&digest::SHA256, content.as_bytes()).as_ref()));
         let sized = content.zip(hash.as_deref());
         let sized = sized.map(|(content, hash)| (content.len() as u64, hash));
+        let begun = Instant::now();
         let mut stream = self.start(keys, method, path, query, "", sized).await?;
         self.within(patience, async {
             stream
@@ -283,6 +287,11 @@ impl Bucket {
             stream.flush().await?;
             let mut reader = BufReader::new(stream);
             let head = read_head(&mut reader).await?;
+            let (status, took) = (head.status, Took(begun.elapsed()));
+            crate::debug!(
+                "storage: {method} s3://{}{path}: {status} in {took}",
+                self.name
+            );
             let answer = match method {
                 "HEAD" => String::new(),
                 _ => body(reader, &head).await?,
@@ -445,11 +454,14 @@ impl Bucket {
         let hash = hash.map_or("UNSIGNED-PAYLOAD".to_string(), |hash| hex(hash.as_ref()));
         let content = Some((length, hash.as_str()));
         let path = self.path(name);
+        let begun = Instant::now();
         let start = self.start(keys, "PUT", &path, &query, "", content);
         let stream = start.await?;
         Ok(Upload {
             bucket: self,
             stream,
+            name: path,
+            begun,
         })
     }
 
@@ -463,10 +475,16 @@ impl Bucket {
     ) -> io::Result<Body<Box<dyn Stream>>> {
         let range = format!("Range: bytes={from}-{}\r\n", length - 1);
         let path = self.path(name);
+        let begun = Instant::now();
         let stream = self.start(keys, "GET", &path, "", &range, None).await?;
         self.within(STEP, async {
             let mut reader = BufReader::new(stream);
             let head = read_head(&mut reader).await?;
+            let (status, took) = (head.status, Took(begun.elapsed()));
+            crate::debug!(
+                "storage: GET s3://{}{path} from {from}: {status} in {took}",
+                self.name
+            );
             let whole = format!("bytes {from}-{}/{length}", length - 1);
             if head.status == 206 && head.header("content-range") == Some(whole.as_bytes()) {
                 return Ok(Ok(Body::new(reader, &head, u64::MAX)?));
@@ -495,6 +513,12 @@ impl Upload<'_> {
             let _ = self.stream.flush().await;
             let mut reader = BufReader::new(self.stream);
             let head = read_head(&mut reader).await?;
+            let (status, took) = (head.status, Took(self.begun.elapsed()));
+            crate::debug!(
+                "storage: PUT s3://{}{}: {status} in {took}",
+                self.bucket.name,
+                self.name
+            );
             Ok(match head.status {
                 200 => Ok(()),
                 status => Err(failure(status, &body(reader, &head).await?)),

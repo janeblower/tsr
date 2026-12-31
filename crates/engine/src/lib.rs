@@ -52,6 +52,7 @@ use tsr_wire::torrent::{Info, Torrent, info_hash};
 pub use address::Rules;
 pub use cache::PieceView;
 use cache::{ReaderId, SLICES, TorrentId};
+use log::{Short, Size, Took};
 use state::{Shared, State};
 pub use state::{Trouble, random};
 use storage::Reading;
@@ -64,6 +65,8 @@ const CROWDED: Duration = Duration::from_secs(5);
 /// How often a wait for the files of a torrent is said to go on: sooner than the shortest
 /// `disconnect_timeout`, 5 s, would close it.
 const WAITING: Duration = Duration::from_secs(4);
+/// A wait of a reader is logged by itself if it was as long: a player may notice it.
+const LONG: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -515,6 +518,15 @@ impl Engine {
             };
             let mut reader = Reader::new(&self.shared, id, left);
             reader.step = along.unwrap_or(u64::MAX);
+            let piece = u64::from(info.piece_length);
+            (reader.hash, reader.end, reader.piece) = (*hash, start + left, piece);
+            crate::debug!(
+                "reader {} {id}: comes to piece {} for {} of {:?}",
+                Short(hash),
+                start / piece,
+                Size(left),
+                file.path
+            );
             (reader, id)
         };
         let admitted = poll_fn(|cx| {
@@ -533,7 +545,9 @@ impl Engine {
         });
         timeout(CROWDED, admitted)
             .await
-            .map_err(|_| OpenError::Busy)??;
+            .map_err(|_| OpenError::Busy)
+            .flatten()
+            .inspect_err(|error| crate::debug!("reader {} {id}: {error}", Short(hash)))?;
         Ok(reader)
     }
 }
@@ -577,6 +591,15 @@ pub struct Reader {
     given: usize,
     /// How much of that it takes at a time.
     step: u64,
+    /// For the log: of what torrent it is, the place in it where it ends and the length of a piece,
+    /// how much it was to give, since when it is there, since when it waits and for how long it has.
+    hash: InfoHash,
+    end: u64,
+    piece: u64,
+    all: u64,
+    begun: Instant,
+    since: Option<Instant>,
+    waited: Duration,
 }
 
 impl Reader {
@@ -589,6 +612,13 @@ impl Reader {
             read: Vec::new(),
             given: 0,
             step: u64::MAX,
+            hash: [0; 20],
+            end: left,
+            piece: 1,
+            all: left,
+            begun: Instant::now(),
+            since: None,
+            waited: Duration::ZERO,
         }
     }
 
@@ -656,6 +686,17 @@ impl Reader {
         self.shared.state.borrow().cache.is_behind(self.id)
     }
 
+    /// The piece it stands on.
+    fn stands(&self) -> u64 {
+        (self.end - self.left) / self.piece
+    }
+
+    /// How long it had nothing to give, all in all.
+    pub fn waited(&self) -> Duration {
+        let now = self.since.map(|since| since.elapsed());
+        self.waited + now.unwrap_or_default()
+    }
+
     /// How many bytes are still to be given.
     pub fn left(&self) -> u64 {
         self.left
@@ -667,11 +708,14 @@ impl Reader {
         if self.left == 0 {
             return Ok(());
         }
-        poll_fn(|cx| {
+        let ready = poll_fn(|cx| {
             if self.shared.state.borrow().cache.closed(self.id) {
                 return Poll::Ready(Err(ErrorKind::ConnectionAborted.into()));
             }
             if let Some(stored) = self.poll_stored(cx) {
+                if stored.is_pending() {
+                    self.since.get_or_insert_with(Instant::now);
+                }
                 return stored;
             }
             let mut state = self.shared.state.borrow_mut();
@@ -680,6 +724,7 @@ impl Reader {
                 return Poll::Ready(Ok(()));
             }
             let now = Instant::now();
+            self.since.get_or_insert(now);
             state.cache.watch(self.id, cx.waker());
             state.cache.starve(self.id, now);
             if !state.cache.admitted(self.id) {
@@ -687,7 +732,20 @@ impl Reader {
             }
             Poll::Pending
         })
-        .await
+        .await;
+        let (hash, id) = (Short(&self.hash), self.id);
+        if let Some(since) = self.since.take() {
+            let waited = since.elapsed();
+            self.waited += waited;
+            if waited >= LONG {
+                let (waited, piece) = (Took(waited), self.stands());
+                crate::debug!("reader {hash} {id}: has waited {waited} for piece {piece}");
+            }
+        }
+        if let Err(error) = &ready {
+            crate::debug!("reader {hash} {id}: is given up: {error}");
+        }
+        ready
     }
 
     /// Waits until [`Reader::ready`] would fail.
@@ -749,6 +807,11 @@ impl Reader {
                 if stored {
                     self.given += written;
                 }
+                if self.left == self.all {
+                    let took = Took(self.begun.elapsed());
+                    let (hash, id) = (Short(&self.hash), self.id);
+                    crate::debug!("reader {hash} {id}: gives its first bytes after {took}");
+                }
                 self.left -= written as u64;
                 if state.cache.advance(self.id, written as u64) {
                     state.plan(Instant::now());
@@ -767,6 +830,17 @@ impl Reader {
 
 impl Drop for Reader {
     fn drop(&mut self) {
+        if self.all > 0 {
+            crate::debug!(
+                "reader {} {}: leaves at piece {}, has given {} in {} and waited {}",
+                Short(&self.hash),
+                self.id,
+                self.stands(),
+                Size(self.all - self.left),
+                Took(self.begun.elapsed()),
+                Took(self.waited())
+            );
+        }
         if let Ok(mut state) = self.shared.state.try_borrow_mut() {
             state.cache.close(self.id);
             state.plan(Instant::now());

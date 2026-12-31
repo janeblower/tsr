@@ -25,8 +25,9 @@ pub async fn run(shared: Rc<Shared>, mut incoming: Receiver<Stream>) {
         let shared = Rc::clone(&shared);
         strangers.spawn_local(async move {
             let address = stream.peer_addr();
-            if let Ok((torrent, met)) = answer(&shared, stream).await {
-                shared.admit(torrent, address, met, Instant::now());
+            match answer(&shared, stream).await {
+                Ok((torrent, met)) => shared.admit(torrent, address, met, Instant::now()),
+                Err(error) => crate::debug!("peer {address}: called us, not let in: {error}"),
             }
         });
     }

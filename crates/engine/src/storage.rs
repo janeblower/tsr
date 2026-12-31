@@ -32,6 +32,7 @@ pub use s3::{Bucket, Keys};
 use crate::InfoHash;
 use crate::cache::pieces_of;
 use crate::file::replace;
+use crate::log::Size;
 use crate::task::Task;
 use folder::Stamp;
 
@@ -312,7 +313,7 @@ impl Storage {
             Ok(read) => read.unwrap_or_default(),
             Err(error) => {
                 // Its files stay as they are: the torrent gets others.
-                crate::warning!("{}: {error}", notes.display());
+                crate::warning!("storage: {}: {error}", notes.display());
                 Default::default()
             }
         };
@@ -345,6 +346,12 @@ impl Storage {
         }
     }
 
+    /// How the log names its torrent: by the start of the name of the notes, which is its hash.
+    fn torrent(&self) -> String {
+        let name = self.notes.file_stem().unwrap_or_default();
+        name.to_string_lossy().chars().take(8).collect()
+    }
+
     /// Bytes stored.
     pub fn stored(&self) -> u64 {
         self.stored.get()
@@ -362,7 +369,7 @@ impl Storage {
     /// Remembers why the storage does not work, and logs it if the reason is new.
     pub fn fail(&self, what: Arguments<'_>, error: String) {
         if self.error.borrow().as_ref() != Some(&error) {
-            crate::warning!("{what}: {error}");
+            crate::error!("storage {}: {what}: {error}", self.torrent());
         }
         self.error.replace(Some(error));
     }
@@ -370,7 +377,7 @@ impl Storage {
     /// Forgets the error, and logs that it is over.
     pub fn goes_on(&self, name: &str) {
         if self.error.take().is_some() {
-            crate::info!("the storage of {name:?} works again");
+            crate::info!("storage {}: {name:?} works again", self.torrent());
         }
     }
 
@@ -1002,6 +1009,15 @@ impl Storage {
     pub fn read(self: &Rc<Self>, layout: Rc<Layout>, bytes: Range<u64>) -> Reading {
         let (to, from) = mpsc::channel(1);
         let storage = Rc::clone(self);
+        // Who takes less at a time does so all the time.
+        if bytes.end - bytes.start > READ {
+            crate::debug!(
+                "storage {}: {} are read from place {}",
+                self.torrent(),
+                Size(bytes.end - bytes.start),
+                bytes.start
+            );
+        }
         let spare = Rc::<Cell<Vec<u8>>>::default();
         let used = Rc::clone(&spare);
         let task = Task::spawn(async move {
@@ -1109,7 +1125,8 @@ impl Storage {
                     {
                         return Err(error);
                     }
-                    Err(_) => {
+                    Err(error) => {
+                        crate::debug!("storage {}: asked again: {error}", self.torrent());
                         sleep(Duration::from_millis(250 << failed)).await;
                         failed = (failed + 1).min(4);
                     }

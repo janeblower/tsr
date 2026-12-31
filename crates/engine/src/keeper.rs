@@ -10,6 +10,7 @@ use tsr_wire::torrent::Info;
 
 use crate::InfoHash;
 use crate::cache::{Goal, TorrentId};
+use crate::log::{Short, Size, Took};
 use crate::state::Shared;
 use crate::storage::Storage;
 
@@ -57,6 +58,10 @@ async fn store(
     storage: &Rc<Storage>,
 ) -> io::Result<()> {
     let (layout, saved, readable) = storage.prepare(info, hash).await?;
+    let hash = Short(hash);
+    let (here, all) = (saved.iter().filter(|saved| **saved).count(), saved.len());
+    let place = storage.location();
+    crate::debug!("storage {hash}: {here} of {all} parts are at {place}");
     let goal = Goal::new(info, Rc::clone(&layout.units), saved, readable);
     let changed = Rc::clone(&goal.changed);
     {
@@ -82,9 +87,15 @@ async fn store(
             continue;
         };
         let source = |bytes| shared.state.borrow().cache.copy(id, bytes);
+        let begun = Instant::now();
         let written = storage.write(&layout, unit, source).await;
         let mut state = shared.state.borrow_mut();
         let stored = matches!(written, Ok(true));
+        if stored {
+            let bytes = &layout.units[unit];
+            let (size, took) = (Size(bytes.end - bytes.start), Took(begun.elapsed()));
+            crate::debug!("storage {hash}: part {unit} is written, {size} in {took}");
+        }
         state.cache.written(id, unit, stored);
         if stored {
             storage.goes_on(&info.name);
@@ -99,7 +110,7 @@ async fn store(
     storage.finish(&layout).await?;
     storage.goes_on(&info.name);
     if !was_whole {
-        crate::info!("{:?} is stored whole", info.name);
+        crate::info!("torrent {hash}: {:?} is stored whole", info.name);
     }
     let mut state = shared.state.borrow_mut();
     state.cache.release_stored(id);

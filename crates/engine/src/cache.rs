@@ -58,6 +58,8 @@ struct Contents {
     index: Range<u64>,
     /// It is to be stored.
     goal: Option<Goal>,
+    /// Pieces that made room for others since that was last logged.
+    evicted: u32,
 }
 
 /// Where a block that is arriving goes.
@@ -235,9 +237,13 @@ impl Cache {
 
     pub fn insert(&mut self, torrent: TorrentId, info: Rc<Info>) {
         let index = 0..0;
-        let goal = None;
-        self.torrents
-            .insert(torrent, Contents { info, index, goal });
+        let contents = Contents {
+            info,
+            index,
+            goal: None,
+            evicted: 0,
+        };
+        self.torrents.insert(torrent, contents);
     }
 
     /// Forgets a torrent and gives its memory back to the system.
@@ -276,6 +282,9 @@ impl Cache {
         };
         if piece.is_whole() {
             self.lost.push((key.torrent, key.piece));
+        }
+        if let Some(contents) = self.torrents.get_mut(&key.torrent) {
+            contents.evicted += 1;
         }
         self.shift.dropped |= piece.open;
         self.reserved -= piece.reserved();
@@ -408,6 +417,24 @@ impl Cache {
         self.of(torrent)
             .filter(|reader| !reader.along)
             .map(|reader| (reader.pos, reader.window.clone()))
+    }
+
+    /// For the log: each reader, the piece it stands on, that its window ends at, and since when it
+    /// waits.
+    pub fn stands(
+        &self,
+        torrent: TorrentId,
+    ) -> impl Iterator<Item = (ReaderId, u32, u64, Option<Instant>)> {
+        self.of(torrent).map(move |reader| {
+            let end = reader.window.end / self.piece_length(torrent);
+            (reader.id, self.current(reader).piece, end, reader.waiting)
+        })
+    }
+
+    /// How many pieces have made room for others since the last call.
+    pub fn evicted(&mut self, torrent: TorrentId) -> u32 {
+        let contents = self.torrents.get_mut(&torrent);
+        contents.map_or(0, |contents| std::mem::take(&mut contents.evicted))
     }
 
     pub fn pieces(&self, torrent: TorrentId) -> impl Iterator<Item = PieceView> {

@@ -3,7 +3,7 @@
 use std::io::{self, ErrorKind};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::net::UdpSocket;
 use tokio::time::{sleep, timeout};
@@ -16,6 +16,7 @@ use crate::InfoHash;
 use crate::address::{LOCAL_TRACKER, Rules};
 use crate::cache::{Cache, TorrentId};
 use crate::fetch::{self, Fetched};
+use crate::log::{Short, Took, without_key};
 use crate::queue::Source;
 use crate::state::{ENOUGH, Shared, Torrent, random};
 
@@ -64,17 +65,20 @@ impl Torrent {
 
 /// Announces a torrent to one tracker for as long as it is open.
 pub async fn run(shared: Rc<Shared>, id: TorrentId, url: String, source: Source) {
-    // Named by its host alone: the rest may hold the key of a user.
     let host = match Tracker::parse(&url) {
         Ok(Tracker::Http(url) | Tracker::Udp(url)) => url.host,
-        Err(_) => return,
+        Err(error) => {
+            crate::debug!("tracker {url}: cannot be asked: {error}");
+            return;
+        }
     };
     let private = host == LOCAL_TRACKER;
     let (mut event, mut failures) = (Event::Started, 0);
-    let own = match shared.state.borrow().torrents.get(&id) {
-        Some(torrent) => Rc::clone(&torrent.announces),
+    let (own, hash) = match shared.state.borrow().torrents.get(&id) {
+        Some(torrent) => (Rc::clone(&torrent.announces), torrent.hash),
         None => return,
     };
+    let hash = Short(&hash);
     loop {
         let announce = {
             let state = shared.state.borrow();
@@ -86,10 +90,14 @@ pub async fn run(shared: Rc<Shared>, id: TorrentId, url: String, source: Source)
                 ..torrent.announce(&shared, &state.cache)
             }
         };
-        let answer = {
+        let (answer, took) = {
             let _own = own.acquire().await;
             let _turn = shared.announces.acquire().await;
-            ask(&shared, &url, &announce, PATIENCE).await
+            let port = announce.port;
+            crate::debug!("tracker {hash} {url}: asked, {event:?}, our port is {port}");
+            let asked = Instant::now();
+            let answer = ask(&shared, &url, &announce, PATIENCE).await;
+            (answer, Took(asked.elapsed()))
         };
         let wait = match answer {
             Ok(answer) => {
@@ -99,17 +107,18 @@ pub async fn run(shared: Rc<Shared>, id: TorrentId, url: String, source: Source)
                 }
                 shared.found(id, &answer.peers, source, private);
                 let wait = answer.interval.unwrap_or(DEFAULT_INTERVAL);
-                wait.clamp(INTERVAL.0, INTERVAL.1)
+                let (count, wait) = (answer.peers.len(), wait.clamp(INTERVAL.0, INTERVAL.1));
+                crate::debug!("tracker {hash} {url}: peers: {count}, in {took}, next in {wait} s");
+                wait
             }
             Err(error) if error.kind() == ErrorKind::Unsupported => return,
             Err(error) => {
                 let refused = error.kind() == ErrorKind::InvalidData;
-                if failures == 0 {
-                    // Whoever chose it for this torrent may know what to do.
-                    match refused && source == Source::Tracker {
-                        true => crate::warning!("tracker {host}: {error}"),
-                        false => crate::debug!("tracker {host}: {error}"),
-                    }
+                let error = without_key(&error.to_string(), &url);
+                // Whoever chose it for this torrent may know what to do.
+                match failures == 0 && refused && source == Source::Tracker {
+                    true => crate::warning!("tracker {hash} {url}: {error}"),
+                    false => crate::debug!("tracker {hash} {url}: {error}, in {took}"),
                 }
                 failures += 1;
                 let mut state = shared.state.borrow_mut();
@@ -149,11 +158,20 @@ pub async fn stop(shared: Rc<Shared>, announce: Announce, url: String) {
         event: Event::Stopped,
         ..announce
     };
-    let _ = timeout(FAREWELL, async {
+    let told = timeout(FAREWELL, async {
         let _turn = shared.announces.acquire().await;
         ask(&shared, &url, &announce, FAREWELL).await
     })
     .await;
+    let how = if matches!(told, Ok(Ok(_))) {
+        "knows"
+    } else {
+        "may not know"
+    };
+    crate::debug!(
+        "tracker {} {url}: {how} that we leave",
+        Short(&announce.info_hash)
+    );
 }
 
 async fn ask(
@@ -252,7 +270,10 @@ pub async fn search(shared: Rc<Shared>, torrent: TorrentId, hash: InfoHash) {
     loop {
         // Without a socket for it there may be one later.
         if let Ok(mut search) = shared.dht.search(hash) {
+            let (begun, mut count) = (Instant::now(), 0);
+            crate::debug!("dht {}: searched for peers", Short(&hash));
             while let Some(peers) = search.next().await {
+                count += peers.len();
                 shared.found(torrent, &peers, Source::Dht, false);
                 let state = shared.state.borrow();
                 let torrent = state.torrents.get(&torrent);
@@ -260,6 +281,12 @@ pub async fn search(shared: Rc<Shared>, torrent: TorrentId, hash: InfoHash) {
                     search.finish();
                 }
             }
+            let took = Took(begun.elapsed());
+            let next = Took(pause);
+            crate::debug!(
+                "dht {}: peers: {count}, in {took}, next in {next}",
+                Short(&hash)
+            );
         }
         loop {
             sleep(pause).await;

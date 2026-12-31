@@ -1,11 +1,12 @@
 //! Getting through to a peer: over TCP or uTP, in the open or with an encrypted handshake.
 
 use std::cell::RefCell;
+use std::fmt;
 use std::io::{self, ErrorKind};
 use std::iter;
 use std::net::SocketAddr;
 use std::pin::pin;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::net::TcpSocket;
 use tokio::sync::Mutex;
@@ -16,6 +17,7 @@ use tsr_wire::peer::Handshake;
 use crate::Mode;
 use crate::cache::TorrentId;
 use crate::keystream::Cipher;
+use crate::log::{Short, Took};
 use crate::state::{Shared, Torrent, random};
 use crate::transport::{Stream, Transport};
 
@@ -33,6 +35,13 @@ const SEND_BUFFER: u32 = 64 << 10;
 pub struct Way {
     pub utp: bool,
     pub encrypted: bool,
+}
+
+impl fmt::Display for Way {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let how = if self.encrypted { "encrypted" } else { "open" };
+        write!(f, "{}, {how}", if self.utp { "uTP" } else { "TCP" })
+    }
 }
 
 /// A peer that has answered with its handshake.
@@ -60,9 +69,23 @@ pub async fn meet(
     // Some clients take the second of two handshakes and hang up on the first, while we do the
     // reverse: whichever gets through later waits until the other has failed.
     let turn = Mutex::new(());
-    let call = |mut way: Way| {
+    let turn = &turn;
+    let call = async |mut way: Way| {
         way.encrypted ^= encryption.forbids(way.encrypted);
-        persuade(shared, peer, ours, way, encryption, patience, &turn)
+        let (begun, hash) = (Instant::now(), Short(&ours.info_hash));
+        let met = persuade(shared, peer, ours, way, encryption, patience, turn).await;
+        let took = Took(begun.elapsed());
+        match &met {
+            Ok(Met { way, theirs, .. }) => {
+                let client = String::from_utf8_lossy(&theirs.peer_id[..8]);
+                crate::debug!("peer {hash} {peer}: connected over {way}, in {took}, is {client:?}");
+            }
+            Err(error) => {
+                let over = if way.utp { "uTP" } else { "TCP" };
+                crate::debug!("peer {hash} {peer}: not reached over {over}: {error}, in {took}");
+            }
+        }
+        met
     };
     if let Some(way) = known {
         return call(way).await;
@@ -99,6 +122,8 @@ async fn persuade(
                 && encryption == Mode::Auto
                 && error.kind() != ErrorKind::InvalidData =>
         {
+            let hash = Short(&ours.info_hash);
+            crate::debug!("peer {hash} {peer}: takes no encryption: {error}, called without");
             let stream = connect(shared, peer, ours, way.utp, patience).await?;
             let encrypted = false;
             greet(shared, stream, ours, Way { encrypted, ..way }).await

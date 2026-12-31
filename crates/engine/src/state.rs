@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fmt;
 use std::io::{self, ErrorKind};
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -24,6 +25,7 @@ use crate::cache::{Cache, Filled, PeerId, Shift, TorrentId};
 use crate::connect::{Met, Way};
 use crate::dht::{Dht, Udp};
 use crate::keystream::Maker;
+use crate::log::{Level, Short, Size, Took, is_on};
 use crate::metadata::Metadata;
 use crate::peer::Member;
 use crate::queue::{Ports, Source};
@@ -86,6 +88,8 @@ const SPARE: usize = 4 << 10;
 const TICK: Duration = Duration::from_millis(100);
 /// Seconds without wanted data before it is reported: most trackers answer in ten.
 const PATIENCE: u32 = 15;
+/// How many peers are logged as those that send most.
+const BEST: usize = 5;
 /// Ticks in a second.
 pub const SECOND: u32 = 10;
 
@@ -170,6 +174,11 @@ pub struct Torrent {
     /// Seconds without wanted data, and whether that was logged since the torrent was opened.
     silent: u32,
     reported: bool,
+    /// For the log: how many addresses each [`Source`] has named and the pieces that have come,
+    /// since that was last logged.
+    news: [u32; 4],
+    whole: Vec<u32>,
+    opened: Instant,
 }
 
 /// Why nothing comes though it is wanted.
@@ -316,6 +325,9 @@ impl Shared {
             return Ok(Rc::clone(socket));
         }
         let endpoint = self.udp.open(v6)?;
+        if let Ok(at) = endpoint.socket().local_addr() {
+            crate::debug!("udp {at}: opened for peers");
+        }
         *socket = Some(Rc::clone(&endpoint));
         Ok(endpoint)
     }
@@ -323,10 +335,14 @@ impl Shared {
     /// Takes connections of peers.
     fn listen(self: &Rc<Shared>) {
         for v6 in [false, true] {
-            if let Ok(socket) = self.utp(v6)
-                && !socket.is_listening()
-            {
-                spawn_local(incoming::run(Rc::clone(self), socket.listen()));
+            match self.utp(v6) {
+                Ok(socket) if !socket.is_listening() => {
+                    spawn_local(incoming::run(Rc::clone(self), socket.listen()));
+                }
+                Err(error) if error.kind() != ErrorKind::Unsupported => {
+                    crate::warning!("udp: peers are not reached over uTP: {error}");
+                }
+                _ => {}
             }
         }
     }
@@ -350,7 +366,8 @@ impl Shared {
                 if let Some(info) = &torrent.info
                     && let Err(error) = state.cache.fits(info)
                 {
-                    crate::warning!("{:?} is closed: {error}", torrent.name);
+                    let hash = Short(&torrent.hash);
+                    crate::warning!("torrent {hash}: {:?} is closed: {error}", torrent.name);
                     large.push(id);
                 }
             }
@@ -384,7 +401,8 @@ impl Shared {
         }
         for torrent in state.torrents.values_mut() {
             if !v6 {
-                torrent.forget(&mut state.cache, now, SocketAddr::is_ipv6);
+                let why = "IPv6 is off";
+                torrent.forget(&mut state.cache, now, SocketAddr::is_ipv6, why);
             }
             if !torrent.joined {
                 continue;
@@ -517,13 +535,18 @@ impl Shared {
             if torrent.is_downloading() || state.cache.readers(id).next().is_some() {
                 torrent.used = now;
             } else if now.saturating_duration_since(torrent.used) > state.limits.idle {
+                let (hash, idle) = (Short(&torrent.hash), Took(state.limits.idle));
+                crate::debug!("torrent {hash}: nobody has read it for {idle}");
                 unused.push(id);
                 continue;
             }
-            let mut gone = torrent.swarm(&mut state.cache, now).tick();
-            gone.extend(torrent.useless(state.limits.connections, now));
-            for peer in gone {
-                torrent.disconnect(peer, &mut state.cache, now);
+            let silent = torrent.swarm(&mut state.cache, now).tick();
+            let useless = torrent.useless(state.limits.connections, now);
+            for peer in silent {
+                torrent.disconnect(peer, &mut state.cache, now, "it was silent for long");
+            }
+            for peer in useless {
+                torrent.disconnect(peer, &mut state.cache, now, "it choked us for long");
             }
             if state.ticks.is_multiple_of(SECOND) {
                 let rates = torrent
@@ -539,6 +562,12 @@ impl Shared {
                     torrent.peers.is_empty() && Some(state.cache.whole(id).count()) != pieces;
                 let wanted = torrent.info.is_none() || lonely || state.cache.hungry(id);
                 torrent.watch(wanted);
+                let term = state.ticks.is_multiple_of(TERM);
+                let moves = torrent.rate + torrent.upload_rate > 0;
+                let waits = torrent.info.is_none() || state.cache.hungry(id);
+                if is_on(Level::Debug) && (moves || waits || wanted && term) {
+                    torrent.tell(&mut state.cache, now, term);
+                }
             }
             if state.ticks.is_multiple_of(TERM) && state.quota.is_open() {
                 torrent.review();
@@ -572,6 +601,12 @@ impl Shared {
         if std::mem::replace(&mut torrent.open, true) {
             return;
         }
+        torrent.opened = now;
+        crate::info!(
+            "torrent {}: opened {:?}",
+            Short(&torrent.hash),
+            torrent.name
+        );
         if let Some(info) = &torrent.info {
             state.cache.insert(id, Rc::clone(info));
         }
@@ -660,6 +695,8 @@ impl Shared {
             let Some((&oldest, _)) = idle.min_by_key(|(_, torrent)| use_of(torrent)) else {
                 return;
             };
+            let hash = Short(&state.torrents[&oldest].hash);
+            crate::debug!("torrent {hash}: makes way for another, too many are open");
             self.close(state, oldest);
         }
     }
@@ -671,6 +708,16 @@ impl Shared {
         };
         if !std::mem::replace(&mut torrent.open, false) {
             return;
+        }
+        crate::info!(
+            "torrent {}: closed {:?}, {} from peers and {} to them",
+            Short(&torrent.hash),
+            torrent.name,
+            Size(torrent.downloaded),
+            Size(torrent.uploaded)
+        );
+        if is_on(Level::Debug) {
+            torrent.tell(&mut state.cache, Instant::now(), false);
         }
         torrent.keeper = None;
         if let Some(storage) = &torrent.storage {
@@ -687,6 +734,9 @@ impl Shared {
         };
         if !std::mem::replace(&mut torrent.joined, false) {
             return;
+        }
+        for &peer in torrent.links.keys() {
+            torrent.tell_end(peer, &"the torrent needs no peers");
         }
         torrent.links.clear();
         torrent.peers.clear();
@@ -706,6 +756,7 @@ impl Shared {
             tracker.stop(self, announce);
         }
         if !state.torrents.values().any(|torrent| torrent.joined) {
+            crate::debug!("udp: closed for peers");
             self.utp.take();
         }
     }
@@ -740,7 +791,8 @@ impl Shared {
         let info = match info {
             Ok(info) => Rc::new(info),
             Err(error) => {
-                crate::warning!("{:?} cannot be used: {error}", torrent.name);
+                let hash = Short(&torrent.hash);
+                crate::warning!("torrent {hash}: {:?} cannot be used: {error}", torrent.name);
                 self.remove(state, id);
                 return;
             }
@@ -752,9 +804,21 @@ impl Shared {
         torrent.info_bytes = bytes.into();
         torrent.metadata = Metadata::new(torrent.hash);
         torrent.settled.notify_waiters();
+        if let Some(info) = &torrent.info {
+            crate::debug!(
+                "torrent {}: its files are known after {}: {:?}, {}, files: {}, pieces of {}",
+                Short(&torrent.hash),
+                Took(torrent.opened.elapsed()),
+                info.name,
+                Size(info.length),
+                info.files.len(),
+                Size(info.piece_length.into())
+            );
+        }
         // Its files are known all the same, and with a larger cache it can be opened.
         if let Err(error) = fits {
-            crate::warning!("{:?} is closed: {error}", torrent.name);
+            let hash = Short(&torrent.hash);
+            crate::warning!("torrent {hash}: {:?} is closed: {error}", torrent.name);
             self.close(state, id);
             return;
         }
@@ -800,6 +864,7 @@ impl Shared {
                 known.source = known.source.min(source);
             } else if torrent.has_room_for(&peer, source, &ports) {
                 torrent.remember(peer, source, now);
+                torrent.news[source as usize] += 1;
             }
         }
         if torrent.joined {
@@ -952,6 +1017,7 @@ impl Shared {
                 address: peer,
                 attempt: address.attempt,
                 peer: None,
+                ended: None,
             };
             address.task = Some(Task::spawn(task(member)));
         }
@@ -1012,6 +1078,9 @@ impl State {
             schedule: Schedule::default(),
             silent: 0,
             reported: false,
+            news: [0; 4],
+            whole: Vec::new(),
+            opened: Instant::now(),
         };
         if let Some(at) = self.left.iter().position(|(left, _)| *left == hash) {
             let (_, peers) = self.left.remove(at).unwrap_or_default();
@@ -1054,21 +1123,25 @@ impl State {
         let Some(torrent) = self.torrents.get_mut(&id) else {
             return;
         };
+        let hash = Short(&torrent.hash);
         let liars = match filled {
             Filled::Stale | Filled::Stored => return,
             Filled::Verified(piece, liars) => {
+                if is_on(Level::Debug) {
+                    torrent.whole.push(piece);
+                }
                 if self.quota.is_open() {
                     torrent.has(piece);
                 }
                 liars
             }
             Filled::Corrupt(piece, senders) => {
-                torrent.swarm(&mut self.cache, now).fill_all();
+                let links = senders.iter().filter_map(|peer| torrent.links.get(peer));
                 crate::debug!(
-                    "piece {piece} of {:?} is wrong, sent by {} peers",
-                    torrent.name,
-                    senders.len()
+                    "piece {hash} {piece}: is wrong and fetched again, sent by {:?}",
+                    links.map(|link| link.address).collect::<Vec<_>>()
                 );
+                torrent.swarm(&mut self.cache, now).fill_all();
                 if senders.len() == 1 {
                     senders
                 } else {
@@ -1229,10 +1302,88 @@ impl Torrent {
             Trouble::Stalled => "the peers send nothing",
         };
         crate::warning!(
-            "{:?} gets nothing: {why} ({answered} of {all} trackers answered, \
+            "torrent {}: {:?} gets nothing: {why} ({answered} of {all} trackers answered, \
              {connected} of {known} peers connected)",
+            Short(&self.hash),
             self.name
         );
+    }
+
+    /// Logs how it goes, and now and then `who` sends most.
+    fn tell(&mut self, cache: &mut Cache, now: Instant, who: bool) {
+        let hash = Short(&self.hash);
+        let mut text = String::new();
+        for (reader, piece, end, waiting) in cache.stands(self.id) {
+            text += &format!("; reader {reader} is at piece {piece}, its window ends at {end}");
+            if let Some(since) = waiting {
+                let links = self.links.iter();
+                let owe = links.filter(|(peer, _)| {
+                    let peer = self.peers.get(peer);
+                    peer.is_some_and(|peer| peer.owes_of(piece))
+                });
+                let owe: Vec<_> = owe.map(|(_, link)| link.address).collect();
+                let long = Took(now.saturating_duration_since(since));
+                text += &format!(", has waited {long} for {owe:?}");
+            }
+        }
+        let [pex, dht, own, common] = std::mem::take(&mut self.news);
+        for (count, what) in [
+            (cache.evicted(self.id), "pieces that made room for others"),
+            (
+                std::mem::take(&mut self.schedule.repeats),
+                "blocks asked of a second peer",
+            ),
+            (pex, "new addresses from peers"),
+            (dht, "new addresses from the DHT"),
+            (own, "new addresses from its trackers"),
+            (common, "new addresses from other trackers"),
+        ] {
+            if count > 0 {
+                text += &format!("; {what}: {count}");
+            }
+        }
+        crate::debug!(
+            "torrent {hash}: {}/s from {} of {} peers, {}/s to them, {} blocks on the way, \
+             {} of {} addresses called{text}",
+            Size(self.rate),
+            self.sending(),
+            self.peers.len(),
+            Size(self.upload_rate),
+            self.peers.values().map(Peer::waiting).sum::<u32>(),
+            self.busy().saturating_sub(self.links.len()),
+            self.addresses.len(),
+        );
+        if !self.whole.is_empty() {
+            self.whole.sort_unstable();
+            let runs = self.whole.chunk_by(|a, b| a + 1 == *b);
+            let runs = runs.map(|run| match run {
+                [one] => one.to_string(),
+                run => format!("{}-{}", run[0], run[run.len() - 1]),
+            });
+            let runs = runs.collect::<Vec<_>>().join(", ");
+            crate::debug!("piece {hash} {runs}: here and right");
+            self.whole.clear();
+        }
+        if who && self.rate > 0 {
+            let rates = self.links.iter().filter_map(|(peer, link)| {
+                let rate = self.peers.get(peer)?.rate;
+                (rate > 0).then_some((rate, link.address))
+            });
+            let mut rates: Vec<_> = rates.collect();
+            rates.sort_unstable_by(|a, b| b.cmp(a));
+            let rates = rates.iter().take(BEST);
+            let rates = rates.map(|(rate, peer)| format!("{peer} {}/s", Size((*rate).into())));
+            let rates = rates.collect::<Vec<_>>().join(", ");
+            crate::debug!("torrent {hash}: most comes from {rates}");
+        }
+    }
+
+    /// Logs that a peer that is still known goes.
+    pub fn tell_end(&self, peer: PeerId, why: &dyn fmt::Display) {
+        if let Some((link, peer)) = self.links.get(&peer).zip(self.peers.get(&peer)) {
+            let (hash, address, got) = (Short(&self.hash), link.address, Size(peer.got));
+            crate::debug!("peer {hash} {address}: is gone after {got}: {why}");
+        }
     }
 
     fn answered(&self) -> (usize, usize) {
@@ -1362,17 +1513,29 @@ impl Torrent {
         let liar = addresses.find(|(_, address)| address.id == peer);
         if let Some(host) = liar.map(|(address, _)| Host::of(address)) {
             self.banned.insert(host);
-            self.forget(cache, now, |address| Host::of(address) == host);
+            let these = |address: &SocketAddr| Host::of(address) == host;
+            self.forget(
+                cache,
+                now,
+                these,
+                "it sent wrong bytes, and nothing is taken from it again",
+            );
         }
         cache.distrust(self.id, peer);
     }
 
     /// Leaves the peers at these addresses and calls them no more.
-    fn forget(&mut self, cache: &mut Cache, now: Instant, these: impl Fn(&SocketAddr) -> bool) {
+    fn forget(
+        &mut self,
+        cache: &mut Cache,
+        now: Instant,
+        these: impl Fn(&SocketAddr) -> bool,
+        why: &str,
+    ) {
         let these = |address: &SocketAddr, _: &mut Address| these(address);
         let gone: Vec<_> = self.addresses.extract_if(.., these).collect();
         for (_, address) in gone {
-            self.disconnect(address.id, cache, now);
+            self.disconnect(address.id, cache, now, why);
         }
     }
 
@@ -1385,7 +1548,7 @@ impl Torrent {
         peers.sort_unstable();
         let excess = peers.len().saturating_sub(most);
         for (.., peer) in peers.into_iter().take(excess) {
-            self.disconnect(peer, cache, now);
+            self.disconnect(peer, cache, now, "there are too many");
         }
     }
 
@@ -1398,7 +1561,7 @@ impl Torrent {
             }
         }
         for peer in peers {
-            self.disconnect(peer, cache, now);
+            self.disconnect(peer, cache, now, "uTP is off");
         }
     }
 
@@ -1411,13 +1574,14 @@ impl Torrent {
             }
         }
         for peer in unlike {
-            self.disconnect(peer, cache, now);
+            self.disconnect(peer, cache, now, "of the encryption");
         }
     }
 
     /// Leaves a peer: it was no good, and others go before it from now on. Its task ends only when
     /// it waits next, and until then has no peer to act for.
-    fn disconnect(&mut self, peer: PeerId, cache: &mut Cache, now: Instant) {
+    fn disconnect(&mut self, peer: PeerId, cache: &mut Cache, now: Instant, why: &str) {
+        self.tell_end(peer, &why);
         if let Some(link) = self.links.remove(&peer) {
             if let Some(address) = self.addresses.get_mut(&link.address) {
                 (address.failures, address.worked) = (1, false);

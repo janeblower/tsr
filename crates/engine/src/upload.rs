@@ -8,7 +8,9 @@ use tsr_wire::extension::{MAX_REQUESTS, donthave};
 use tsr_wire::peer::{Block, Message, piece_header};
 use tsr_wire::torrent::BLOCK;
 
+use crate::InfoHash;
 use crate::cache::{PeerId, TorrentId};
+use crate::log::Short;
 use crate::quota::Quota;
 use crate::state::{Link, SECOND, State, Torrent, random};
 
@@ -62,7 +64,7 @@ impl State {
             }
             for link in torrent.links.values_mut() {
                 if !self.quota.is_open() {
-                    link.choke(true);
+                    link.choke(true, &torrent.hash);
                 }
                 // Without a limit no tick would let those go on that wait for it.
                 link.wake.notify_one();
@@ -163,7 +165,7 @@ impl Torrent {
         if let Some(link) = self.links.get_mut(&peer) {
             link.upload.interested = true;
             if open && taken < SLOTS {
-                link.choke(false);
+                link.choke(false, &self.hash);
             }
         }
     }
@@ -183,7 +185,7 @@ impl Torrent {
             chosen.truncate(SLOTS);
         }
         for (&id, link) in &mut self.links {
-            link.choke(!chosen.iter().any(|&(_, chosen)| chosen == id));
+            link.choke(!chosen.iter().any(|&(_, chosen)| chosen == id), &self.hash);
             link.upload.given /= 2;
         }
         for peer in self.peers.values_mut() {
@@ -193,10 +195,16 @@ impl Torrent {
 }
 
 impl Link {
-    fn choke(&mut self, choked: bool) {
+    fn choke(&mut self, choked: bool, hash: &InfoHash) {
         if std::mem::replace(&mut self.upload.choked, choked) == choked {
             return;
         }
+        let what = if choked { "nothing" } else { "blocks" };
+        crate::debug!(
+            "peer {} {}: gets {what} from now on",
+            Short(hash),
+            self.address
+        );
         if !choked {
             Message::Unchoke.encode(&mut self.out);
             return;

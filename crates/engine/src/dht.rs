@@ -161,6 +161,7 @@ async fn run(stop: Stop, sockets: [Option<Rc<Endpoint>>; 2]) {
                 socket.is_some_and(|socket| socket.socket().try_send_to(packet, to).is_ok())
             });
             for key in core.stuck(shared.routers.len()) {
+                crate::debug!("dht: no node is known that answers, the routers are asked");
                 for name in &shared.routers {
                     spawn_local(resolve(Rc::clone(shared), key, name.clone()));
                 }
@@ -191,7 +192,10 @@ async fn run(stop: Stop, sockets: [Option<Rc<Endpoint>>; 2]) {
 }
 
 async fn resolve(shared: Rc<Shared>, key: u64, name: String) {
-    let found = tokio::net::lookup_host(name).await;
+    let found = tokio::net::lookup_host(&name).await;
+    if let Err(error) = &found {
+        crate::debug!("dht {name}: {error}");
+    }
     shared
         .core
         .borrow_mut()

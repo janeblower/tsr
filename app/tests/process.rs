@@ -208,6 +208,7 @@ mod running {
         let mut server = Running::start(&directory.0, &[], &variables);
         let version = env!("CARGO_PKG_VERSION");
         server.says(&format!("tsr {version} serves http://{first}"));
+        server.says("torrent abababab: opened \"Later_film\"");
         let body = format!(r#"{{"listen":"{second}","connections":60}}"#);
         let answer = ask(first, "PUT /api/settings", &body);
         assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
@@ -258,18 +259,18 @@ mod running {
         let answer = level("all");
         assert!(answer.starts_with("HTTP/1.1 400"), "{answer}");
         assert!(answer.contains(r#""key":"log""#), "{answer}");
-        assert!(level("debug").starts_with("HTTP/1.1 200"));
+        for name in ["warning", "error", "info", "warn", "debug"] {
+            assert!(level(name).starts_with("HTTP/1.1 200"), "{name}");
+        }
         let hash = "ab".repeat(20);
         let link = format!("magnet:?xt=urn:btih:{hash}&tr=http://{nobody}/announce");
         let body = format!(r#"{{"action":"add","link":"{link}"}}"#);
         ask(address, "POST /torrents", &body);
-        let mut line = String::new();
-        server.1.read_line(&mut line).unwrap();
         // The first line of all: that it serves was not for this log.
-        assert!(
-            line.contains(&format!(" debug tracker {}: ", nobody.ip())),
-            "{line}"
-        );
+        server.says("settings changed: log until a restart");
+        let mut lines = server.1.by_ref().lines().map(Result::unwrap);
+        let asked = format!(" debug tracker abababab http://{nobody}/…: asked");
+        assert!(lines.any(|line| line.contains(&asked)));
     }
 
     #[cfg(target_os = "linux")]

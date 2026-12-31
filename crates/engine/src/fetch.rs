@@ -3,7 +3,7 @@
 use std::io::{self, ErrorKind};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use rustls::crypto::{CryptoProvider, ring};
 use rustls::pki_types::ServerName;
@@ -18,6 +18,7 @@ use tsr_wire::url::Url;
 
 use crate::address::Rules;
 use crate::http1::{Body, read_head};
+use crate::log::Took;
 
 const REDIRECTS: usize = 5;
 /// How long one address of a host may take to answer: there may be others.
@@ -110,7 +111,9 @@ async fn follow(
                 if to.get(..7).is_some_and(magnet) {
                     return Ok(Fetched::Magnet(to.into_owned()));
                 }
-                url = Url::parse(&url.join(&escape(&to))).map_err(invalid)?;
+                let next = Url::parse(&url.join(&escape(&to))).map_err(invalid)?;
+                crate::debug!("fetch {}: leads to {}", url.endpoint(), next.endpoint());
+                url = next;
             }
             status => return Err(invalid(format!("status {status}"))),
         }
@@ -138,7 +141,14 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
         let _turn = turn;
         Ok(name.to_socket_addrs()?.collect())
     };
-    spawn_blocking(lookup).await?
+    let begun = Instant::now();
+    let found: io::Result<Vec<SocketAddr>> = spawn_blocking(lookup).await?;
+    let took = Took(begun.elapsed());
+    match &found {
+        Ok(addresses) => crate::debug!("dns {host}: {addresses:?} in {took}"),
+        Err(error) => crate::debug!("dns {host}: {error}, in {took}"),
+    }
+    found
 }
 
 pub trait Stream: AsyncRead + AsyncWrite + Unpin {}
@@ -158,14 +168,12 @@ pub(crate) async fn connect(
         if !rules.allow(address.ip()) {
             continue;
         }
-        let stream = match timeout(CONNECT, TcpStream::connect(address)).await {
-            Ok(Ok(stream)) => stream,
-            Ok(Err(error)) => {
+        let connected = timeout(CONNECT, TcpStream::connect(address)).await;
+        let stream = match connected.unwrap_or_else(|_| Err(ErrorKind::TimedOut.into())) {
+            Ok(stream) => stream,
+            Err(error) => {
+                crate::debug!("fetch {} at {address}: {error}", url.endpoint());
                 last = error;
-                continue;
-            }
-            Err(_) => {
-                last = ErrorKind::TimedOut.into();
                 continue;
             }
         };

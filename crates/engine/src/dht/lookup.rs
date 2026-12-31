@@ -12,6 +12,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc::UnboundedSender;
 use tsr_wire::krpc::{self, Answer, Id, Transaction};
 
+use crate::log::Short;
+
 /// What one search may ask of each family. In 13 swarms so many found 90 % of what twice as many
 /// did.
 const QUERIES: usize = 100;
@@ -271,6 +273,14 @@ impl Core {
             let goes_on = lookup.wants_routers()
                 || matches!(lookup.routers, Routers::Resolving(1..))
                 || flights.iter().any(|flight| flight.lookup == lookup.key);
+            if !goes_on {
+                let (hash, [v4, v6]) = (Short(&lookup.target), lookup.queries);
+                let answers = lookup.answers;
+                crate::debug!(
+                    "dht {hash}: {answers} nodes answered to {v4} questions over IPv4 \
+                     and {v6} over IPv6"
+                );
+            }
             for (v6, port) in [false, true].into_iter().zip(self.ports) {
                 let Some(port) = port.filter(|_| !goes_on) else {
                     continue;

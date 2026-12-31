@@ -138,6 +138,8 @@ pub struct Peer {
     pub rate: u32,
     /// Bytes of blocks lately: every term of the slots counts half of the one before.
     pub given: u64,
+    /// The same since it was connected.
+    pub got: u64,
 }
 
 impl Default for Peer {
@@ -163,6 +165,7 @@ impl Default for Peer {
             received: 0,
             rate: 0,
             given: 0,
+            got: 0,
         }
     }
 }
@@ -184,6 +187,8 @@ pub struct Schedule {
     /// What may still be spent on repeats: a block received adds 1 to it, a repeat takes
     /// [`REPEAT`].
     spare: u32,
+    /// Blocks asked of a second peer since that was last logged.
+    pub repeats: u32,
 }
 
 impl Default for Schedule {
@@ -192,6 +197,7 @@ impl Default for Schedule {
             orders: Vec::new(),
             turn: 0,
             spare: MAX_SPARE,
+            repeats: 0,
         }
     }
 }
@@ -294,6 +300,17 @@ impl Peer {
         !self.choked && !self.snubbed
     }
 
+    /// Whether it was asked for some of this piece and has not sent that.
+    pub fn owes_of(&self, piece: u32) -> bool {
+        let mut live = self.requests.iter().filter(|request| !request.cancelled);
+        live.any(|request| request.want.block.index == piece)
+    }
+
+    /// How many blocks it was asked for and has not sent.
+    pub fn waiting(&self) -> u32 {
+        self.waiting
+    }
+
     /// How long it has choked us.
     pub fn choked_for(&self, now: Instant) -> Duration {
         self.choked_since
@@ -348,6 +365,7 @@ impl Peer {
     fn arrived(&mut self, block: &Block, generation: Option<u64>, now: Instant) -> Option<Request> {
         self.received = self.received.saturating_add(block.length);
         self.given += u64::from(block.length);
+        self.got += u64::from(block.length);
         self.snubbed = false;
         let last = self.last.replace(now);
         let request = generation.and_then(|generation| {
@@ -632,6 +650,7 @@ impl Swarm<'_> {
                 self.schedule.orders.push(Order::Cancel(owner, want.block));
             }
             if self.cache.repeat(self.torrent, &want) {
+                self.schedule.repeats += 1;
                 self.request(id, want, true);
                 let pace = self.peers[&id].pace.unwrap_or_default();
                 let dues = soonest.entry(id).or_default();
