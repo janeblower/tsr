@@ -209,8 +209,11 @@ pub async fn sound(app: &App, to: &mut Connection, query: &str) -> io::Result<()
         let Some((file, length)) = file.filter(|&(_, length)| at <= length) else {
             return refuse(404, "no such place in the torrent");
         };
-        let reader = app.library.engine.open(&hash, file, at..length).await;
-        let mut reader = reader.map_err(|error| Refusal(503, error.to_string()))?;
+        let engine = &app.library.engine;
+        let reader = engine.open_along(&hash, file, at..length, sound::STEP);
+        let mut reader = reader
+            .await
+            .map_err(|error| Refusal(503, error.to_string()))?;
         let cluster = number("cluster").unwrap_or(0);
         let frames = sound::cut(&mut reader, track, Place { at, cluster }, until).await;
         frames.map_err(|error| Refusal(503, error.to_string()))

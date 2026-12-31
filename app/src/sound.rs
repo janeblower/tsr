@@ -9,7 +9,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use tokio::task::yield_now;
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout_at};
 use tsr_engine::Reader;
 
 const SEGMENT: u32 = 0x1853_8067;
@@ -19,6 +19,8 @@ const SIMPLE_BLOCK: u32 = 0xa3;
 const BLOCK_GROUP: u32 = 0xa0;
 const BLOCK: u32 = 0xa1;
 
+/// What is read at a time of a film on a disk: a frame of the picture is mostly larger.
+pub const STEP: u64 = 16 << 10;
 /// A block of sound is far smaller; one larger than this is passed over.
 const LARGEST: u64 = 256 << 10;
 /// An answer ends once it has this much, or has come this far in the file or over so many
@@ -26,6 +28,12 @@ const LARGEST: u64 = 256 << 10;
 const MOST: usize = 1 << 20;
 const FARTHEST: u64 = 256 << 20;
 const ELEMENTS: u32 = 20_000;
+/// How long an answer that has something waits for more: each is a request, and there would be
+/// dozens in a second.
+const PATIENCE: Duration = Duration::from_millis(300);
+/// How long an answer that has nothing new waits for the picture to go on, and how often it looks.
+const HOLD: Duration = Duration::from_secs(10);
+const LOOK: Duration = Duration::from_millis(100);
 /// The other connections have their turn after so many.
 const TURN: u32 = 64;
 /// In place of the time of a frame that goes on right after the one before.
@@ -42,8 +50,10 @@ pub struct Place {
 pub trait Source {
     fn left(&self) -> u64;
     fn skip(&mut self, count: u64);
-    /// Whether what comes next is here already.
-    async fn is_here(&mut self) -> bool;
+    /// Whether the picture was read farther than this, or is within a time.
+    async fn follow(&mut self, wait: Duration) -> bool;
+    /// Whether what comes next is here before `until`.
+    async fn comes(&mut self, until: Instant) -> bool;
     /// Adds as many bytes to `out`, or fewer at the end.
     async fn take(&mut self, count: usize, out: &mut Vec<u8>) -> io::Result<()>;
 }
@@ -57,8 +67,19 @@ impl Source for Reader {
         Reader::skip(self, count);
     }
 
-    async fn is_here(&mut self) -> bool {
-        timeout(Duration::ZERO, self.ready()).await.is_ok()
+    async fn follow(&mut self, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        while !self.is_behind() {
+            if Instant::now() >= until {
+                return false;
+            }
+            sleep(LOOK).await;
+        }
+        true
+    }
+
+    async fn comes(&mut self, until: Instant) -> bool {
+        timeout_at(until, self.ready()).await.is_ok()
     }
 
     async fn take(&mut self, count: usize, out: &mut Vec<u8>) -> io::Result<()> {
@@ -169,18 +190,33 @@ fn frames(flags: u8, body: &[u8]) -> Option<Vec<Range<usize>>> {
     Some(found)
 }
 
+/// A frame without what only makes DTS lossless: that is most of it, and the page has no use for it.
+fn core(frame: &[u8]) -> &[u8] {
+    match frame {
+        &[0x7f, 0xfe, 0x80, 0x01, _, a, b, c, ..] => {
+            let length = usize::from(a & 3) << 12 | usize::from(b) << 4 | usize::from(c >> 4);
+            &frame[..frame.len().min(length + 1)]
+        }
+        _ => frame,
+    }
+}
+
 fn put(out: &mut Vec<u8>, time: u64, frame: &[u8]) {
     out.extend(time.to_be_bytes());
     out.extend((frame.len() as u32).to_be_bytes());
     out.extend(frame);
 }
 
-/// The frames of `track` up to the time `until`, each after its time and its length: 8 and 4
-/// bytes, big-endian. If the file goes on, an empty one has for its time where to, and then come the
-/// time of the cluster there and the time that was reached. Times are in the ticks of the file.
+/// The frames of `track` up to the time `until`. If it is there already, it waits for the picture to
+/// be read farther and goes along: what that has passed does not stay for long, and a client cannot
+/// know how far it is, as much may be on the way.
 ///
-/// It also ends when it has something and the rest is still to come from peers: what is here may
-/// be needed now.
+/// Each frame comes after its time and its length: 8 and 4 bytes, big-endian. If the file goes on, an
+/// empty one has for its time where to, and then come the time of the cluster there and the time that
+/// was reached. Times are in the ticks of the file.
+///
+/// It also ends when the rest is still to come from peers and it has had something for a while: that
+/// may be needed now.
 ///
 /// `source` begins at `from`, where an element of the file does.
 pub async fn cut(
@@ -192,12 +228,16 @@ pub async fn cut(
     let (all, mut cluster, mut reached) = (source.left(), from.cluster, 0);
     let mut out = Vec::new();
     let mut bytes = Vec::new();
+    let mut more_until = None;
     for passed in 1.. {
         let place = from.at + (all - source.left());
         let mut over = out.len() >= MOST
             || place - from.at >= FARTHEST
             || passed > ELEMENTS
-            || !out.is_empty() && !source.is_here().await;
+            || !out.is_empty() && {
+                let until = *more_until.get_or_insert_with(|| Instant::now() + PATIENCE);
+                !source.comes(until).await
+            };
         if passed % TURN == 0 {
             yield_now().await;
         }
@@ -231,7 +271,8 @@ pub async fn cut(
                         let time = i16::from_be_bytes([high, low]);
                         let time = cluster.saturating_add_signed(time.into());
                         reached = reached.max(time);
-                        over = time >= until;
+                        let wait = if out.is_empty() { HOLD } else { Duration::ZERO };
+                        over = time >= until && !source.follow(wait).await;
                         if !over && number == track && size <= LARGEST {
                             bytes.clear();
                             let rest = source.left().saturating_sub(end);
@@ -240,7 +281,7 @@ pub async fn cut(
                             let found = frames(flags, &bytes).unwrap_or_default();
                             for (frame, time) in found.into_iter().zip(times) {
                                 if !frame.is_empty() {
-                                    put(&mut out, time, &bytes[frame]);
+                                    put(&mut out, time, core(&bytes[frame]));
                                 }
                             }
                         }
@@ -273,6 +314,8 @@ mod tests {
         seen: usize,
         /// Whether it has to be waited for.
         slow: bool,
+        /// How much has to be looked at to come to where the picture is.
+        picture: usize,
     }
 
     impl Source for Bytes<'_> {
@@ -285,7 +328,11 @@ mod tests {
             self.left = &self.left[count.min(self.left.len())..];
         }
 
-        async fn is_here(&mut self) -> bool {
+        async fn follow(&mut self, _: Duration) -> bool {
+            self.seen < self.picture
+        }
+
+        async fn comes(&mut self, _: Instant) -> bool {
             !self.slow
         }
 
@@ -326,6 +373,7 @@ mod tests {
             left: &file[from.at as usize..],
             seen: 0,
             slow: false,
+            picture: 0,
         };
         let out = cut(&mut source, 2, from, until).await.unwrap();
         let (mut out, mut found) = (&out[..], Vec::new());
@@ -443,6 +491,20 @@ mod tests {
     }
 
     #[test]
+    fn of_dts_only_the_core_is_taken() {
+        run(async {
+            // It says that it is 96 bytes long.
+            let head = [0x7f, 0xfe, 0x80, 1, 0xfc, 0x3c, 5, 0xf2, 0x77];
+            let mut frame = [&head[..], &[5; 200]].concat();
+            let file = cluster(5, &[&block(2, 0, 0, &frame), &block(2, 9, 0, &frame[..20])]);
+            let (found, _) = take(&file, START, u64::MAX).await;
+            let cut = frame[..20].to_vec();
+            frame.truncate(96);
+            assert_eq!(found, [(5, frame), (14, cut)]);
+        });
+    }
+
+    #[test]
     fn a_hostile_file_does_no_harm() {
         run(async {
             let good = block(2, 0, 0, b"good");
@@ -506,6 +568,24 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_goes_on_with_the_picture() {
+        run(async {
+            let row: Vec<u8> = (0..20).flat_map(|at| block(2, at, 0, b"abc")).collect();
+            for (picture, wanted) in [(0, 0), (100, 6), (1000, 20)] {
+                let mut source = Bytes {
+                    left: &row,
+                    seen: 0,
+                    slow: false,
+                    picture,
+                };
+                let out = cut(&mut source, 2, START, 0).await.unwrap();
+                let found = out.windows(3).filter(|&part| part == b"abc");
+                assert_eq!(found.count(), wanted);
+            }
+        });
+    }
+
+    #[test]
     fn what_is_here_does_not_wait_for_the_rest() {
         run(async {
             let picture = block(1, 7, 0, &[0; 50]);
@@ -520,6 +600,7 @@ mod tests {
                 left: &file,
                 seen: 0,
                 slow: true,
+                picture: 0,
             };
             let mut wanted = Vec::new();
             put(&mut wanted, 14, b"one");
