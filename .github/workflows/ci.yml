@@ -112,15 +112,20 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install && rustup target add wasm32-unknown-unknown
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo test --release --locked
-      - name: Check committed ac3.wasm
+      - run: |
+          for codec in ac3 dts; do
+            cargo clippy --all-targets --locked --features $codec -- -D warnings
+            cargo test --release --locked --features $codec
+          done
+      - name: Check committed modules
         run: |
           ./build.sh "$RUNNER_TEMP"
-          if ! cmp ac3.wasm "$RUNNER_TEMP/ac3.wasm"; then
-            echo "::error::app/sound/ac3.wasm is stale: run app/sound/build.sh and commit it"
-            exit 1
-          fi
+          for codec in ac3 dts; do
+            if ! cmp $codec.wasm "$RUNNER_TEMP/$codec.wasm"; then
+              echo "::error::app/sound/$codec.wasm is stale: run app/sound/build.sh and commit it"
+              exit 1
+            fi
+          done
 
   deny:
     runs-on: ubuntu-24.04
@@ -133,7 +138,7 @@ jobs:
         with:
           tool: cargo-deny
       - run: cargo deny check
-      - run: cargo deny --config deny.toml --manifest-path app/sound/Cargo.toml check
+      - run: cargo deny --config deny.toml --manifest-path app/sound/Cargo.toml --all-features check
 
   chart:
     runs-on: ubuntu-24.04

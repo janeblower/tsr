@@ -71,10 +71,10 @@ Solid
   MIT, LICENSES/Solid.txt, bundled into app/ui/dist/index.html
 
 
-In the decoder of sound for the web interface
+In the decoders of sound for the web interface
 ---------------------------------------------
 
-oxideav-ac3, oxideav-core
-  https://github.com/OxideAV/oxideav-ac3
+oxideav-ac3, oxideav-dts, oxideav-core
+  https://github.com/OxideAV
   Copyright (c) 2026 Karpelès Lab Inc.
-  MIT, LICENSES/OxideAV.txt, compiled into app/sound/ac3.wasm
+  MIT, LICENSES/OxideAV.txt, compiled into app/sound/ac3.wasm and dts.wasm

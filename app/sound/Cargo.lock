@@ -41,6 +41,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxideav-dts"
+version = "0.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "14fe3e61b473cbd1014834af3d057740233bc1fc4ae2746ee21e476ac463bcbe"
+dependencies = [
+ "oxideav-core",
+]
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.113"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -138,6 +147,7 @@ version = "0.0.0"
 dependencies = [
  "oxideav-ac3",
  "oxideav-core",
+ "oxideav-dts",
 ]
 
 [[package]]

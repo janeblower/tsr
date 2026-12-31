@@ -12,7 +12,7 @@ use crate::http::{Connection, Head};
 
 const PAGE: &str = include_str!("../ui/dist/index.html");
 /// Path, type and content.
-const FILES: [(&str, &str, &[u8]); 4] = [
+const FILES: [(&str, &str, &[u8]); 5] = [
     ("/", "text/html; charset=utf-8", PAGE.as_bytes()),
     (
         "/manifest.webmanifest",
@@ -25,6 +25,11 @@ const FILES: [(&str, &str, &[u8]); 4] = [
         "/ac3.wasm",
         "application/wasm",
         include_bytes!("../sound/ac3.wasm"),
+    ),
+    (
+        "/dts.wasm",
+        "application/wasm",
+        include_bytes!("../sound/dts.wasm"),
     ),
 ];
 
@@ -44,7 +49,7 @@ impl File {
 }
 
 pub struct Page {
-    files: [File; 4],
+    files: [File; 5],
     policy: String,
 }
 

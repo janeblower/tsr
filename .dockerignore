@@ -7,7 +7,7 @@
 !LICENSES
 !NOTICE
 !app/Cargo.toml
-!app/sound/ac3.wasm
+!app/sound/*.wasm
 !app/src
 !app/ui/dist
 !crates

@@ -1,5 +1,5 @@
-# The decoder of AC-3 and E-AC-3 for the page. The server neither depends on it nor builds it: it
-# has app/sound/ac3.wasm, which build.sh makes of this.
+# The decoders of AC-3, E-AC-3 and DTS for the page. The server neither depends on them nor builds
+# them: it has app/sound/*.wasm, which build.sh makes of this, one for each feature.
 [package]
 name = "tsr-sound"
 version = "0.0.0"
@@ -14,8 +14,13 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-oxideav-ac3 = "=0.0.15"
+oxideav-ac3 = { version = "=0.0.15", optional = true }
 oxideav-core = "0.3"
+oxideav-dts = { version = "=0.0.5", optional = true }
+
+[features]
+ac3 = ["dep:oxideav-ac3"]
+dts = ["dep:oxideav-dts"]
 
 [lints.rust]
 unsafe_code = "deny"
