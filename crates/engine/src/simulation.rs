@@ -65,6 +65,8 @@ struct Manner {
     round_trip: Duration,
     /// The time between the halves of a block.
     split: Duration,
+    /// So many blocks come at once, as TCP sends a window in every round trip.
+    burst: u32,
     /// Cancelled blocks are sent all the same.
     deaf: bool,
     /// It stops in the middle of a block, after so many blocks.
@@ -77,6 +79,7 @@ const FAST: Manner = Manner {
     rate: 4000,
     round_trip: Duration::from_millis(1),
     split: Duration::ZERO,
+    burst: 1,
     deaf: false,
     dies_after: u32::MAX,
     lies: 0,
@@ -287,8 +290,12 @@ impl World {
                     } else {
                         self.remotes[id].unasked += 1;
                     }
-                    let rate = self.remotes[id].manner.rate;
-                    let time = Duration::from_micros(u64::from(block.length) * 1000 / rate);
+                    let Manner { rate, burst, .. } = self.remotes[id].manner;
+                    let mut time = Duration::from_micros(u64::from(block.length) * 1000 / rate);
+                    time *= match self.remotes[id].sent % burst {
+                        0 => burst,
+                        _ => 0,
+                    };
                     self.write(id, &block, ticket.as_ref(), 0..block.length / 2);
                     let remote = &mut self.remotes[id];
                     remote.free = remote.free.max(due) + time + remote.manner.split;
@@ -958,4 +965,30 @@ fn seeks_do_not_make_fast_peers_repeat_themselves() {
     let unasked: Vec<u32> = world.remotes.iter().map(|remote| remote.unasked).collect();
     assert_eq!(unasked, [0, 0]);
     assert_eq!(world.sent.div_ceil(B), world.seen.len() as u64);
+}
+
+/// Two peers that send in bursts share what is needed first evenly: neither seems slow or fast by
+/// where in a burst it is.
+#[test]
+fn bursts_do_not_hide_the_speed_of_a_peer() {
+    let manner = Manner {
+        rate: 12_000,
+        round_trip: 100 * MS,
+        burst: 90,
+        ..FAST
+    };
+    let mut world = World::new(16384, 256, 4096, &[manner; 2]);
+    world.peers.values_mut().for_each(|peer| peer.limit(250));
+    let mut player = world.play(0);
+    world.run(Duration::from_secs(3));
+    for _ in 0..20 {
+        let at = world.players[player].at + 600 * B;
+        world.stop(player);
+        player = world.play(at);
+        let start = world.now;
+        world.watch(player, 128, PATIENCE);
+        // Another burst would be 120 ms more.
+        let time = world.now - start;
+        assert!(time <= 200 * MS, "2 MiB took {time:?}");
+    }
 }

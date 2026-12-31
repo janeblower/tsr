@@ -16,7 +16,7 @@ const DEPTH: (u32, u32) = (2, 128);
 const FIRST_DEPTH: u32 = 8;
 /// A peer is asked for more once it lacks this many blocks, or half of what it should have.
 const REFILL: u32 = 32;
-/// The pace is the mean of about so many blocks: they come in bursts.
+/// The pace is the mean of about so many blocks, or of a round trip of them: they come in bursts.
 const PACED: u32 = 16;
 /// The round trip and the time for a block of a peer that has not sent any.
 /// It is not to get what is needed first while others are known to be quick.
@@ -370,7 +370,8 @@ impl Peer {
         };
         if let Some(since) = since {
             let step = now.saturating_duration_since(since);
-            self.paced = (self.paced + 1).min(PACED);
+            let most = PACED.max(self.coming().end as u32);
+            self.paced = (self.paced + 1).min(most);
             let known = self.pace.unwrap_or_default() * (self.paced - 1);
             self.pace = Some((known + step) / self.paced);
         }
