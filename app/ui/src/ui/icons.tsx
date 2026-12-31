@@ -34,6 +34,7 @@ const PATHS = {
   pause: "M8 5v14M16 5v14",
   picture: "M3 5h18v14H3zM12.5 12h5v3.5h-5z",
   play: "M7 4.5v15l12-7.5z",
+  pulse: "M3 12h4l3-8 4 16 3-8h4",
   reset: "M4 12a8 8 0 1 0 2.4-5.7M4 3v5h5",
   rewind: "M11 6l-6 6 6 6M19 6l-6 6 6 6",
   right: "M9 6l6 6-6 6",

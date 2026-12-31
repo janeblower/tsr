@@ -155,3 +155,28 @@ export type SettingsDocument = {
 
 /** `null` is the default, `undefined` what a restart would return the setting to. */
 export type SettingsChange = { [K in SettingKey]?: Settings[K] | null };
+
+/** The server as a whole. */
+export type ServerState = {
+  version: string;
+  system: string;
+  /** Seconds. */
+  uptime: number;
+  /** Bytes of the process, where the system tells. */
+  memory?: number;
+  /** Bytes. */
+  buffer: number;
+  buffer_limit: number;
+  /** Those that are open. */
+  torrents: number;
+  viewers: number;
+  peers: number;
+  /** Bytes per second. */
+  download_speed: number;
+  upload_speed: number;
+  /** Bytes since the start. */
+  downloaded: number;
+  uploaded: number;
+  /** Lines of the log since the start. */
+  log: number;
+};

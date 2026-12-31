@@ -1,0 +1,71 @@
+.facts {
+  margin: 0;
+}
+.facts div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  min-height: 2.3rem;
+  border-bottom: 1px solid var(--line);
+}
+.facts dt {
+  color: var(--muted);
+}
+.facts dd {
+  margin: 0;
+  text-align: right;
+}
+.report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  padding: 0.9rem 0;
+}
+.report .note {
+  flex: 1 1 14rem;
+}
+.log header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.8rem;
+  padding-bottom: 0.6rem;
+}
+.log .acts {
+  display: flex;
+  gap: 0.3rem;
+}
+.log ol {
+  margin: 0;
+  padding: 0.3rem 0.8rem;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  font-size: 0.87rem;
+  list-style: none;
+}
+.log li {
+  padding: 0.3rem 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.log li + li {
+  border-top: 1px solid var(--line);
+}
+.log time {
+  margin-right: 0.3rem;
+  color: var(--muted);
+}
+.log .debug {
+  color: var(--muted);
+}
+.log .warn {
+  color: var(--warn);
+}
+.log li .icon {
+  width: 1rem;
+  height: 1rem;
+  margin-right: 0.3rem;
+  vertical-align: -0.15rem;
+}

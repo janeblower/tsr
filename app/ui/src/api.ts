@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { forget, keep, recall } from "./storage.ts";
 import { t, told as inWords } from "./text.ts";
-import type { Cache, Details, SettingsChange, SettingsDocument, Storage, Torrent, Viewed } from "./types.ts";
+import type { Cache, Details, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed } from "./types.ts";
 
 const KEY = "tsr-auth";
 const TIMEOUT_MS = 15_000;
@@ -236,6 +236,9 @@ export async function saveSettings(change: SettingsChange): Promise<SettingsDocu
     replacing = false;
   }
 }
+
+export const getServerState = (): Promise<ServerState> => ask("/api/status", { method: "GET" });
+export const getLog = (): Promise<string> => request("/api/log", { method: "GET" });
 
 const absolute = (path: string): string => new URL(path, location.origin).href;
 
