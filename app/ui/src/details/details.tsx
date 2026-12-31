@@ -1,6 +1,6 @@
 import "./details.css";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createMemo, createSignal, flush, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, flush, Show, untrack } from "solid-js";
 import { baseName, errorMessage, getTorrent, isApiError, listViewed, magnetUrl, playlistUrl, setTime, setViewed } from "../api.ts";
 import { date, size, speed } from "../format.ts";
 import { go, route, TORRENTS } from "../nav.ts";
@@ -9,7 +9,7 @@ import { createPoll } from "../state.ts";
 import { t as common, told } from "../text.ts";
 import { isDownload, nameOf, preloaded, stored, troubleOf } from "../torrent.ts";
 import { EditDialog } from "../torrents/edit.tsx";
-import { doing, setChanges } from "../torrents/listed.ts";
+import { doing, lastList, setChanges } from "../torrents/listed.ts";
 import { TorrentMenu } from "../torrents/menu.tsx";
 import type { Torrent, TorrentFile } from "../types.ts";
 import { Button, IconButton, LinkButton } from "../ui/button.tsx";
@@ -71,7 +71,10 @@ async function load(hash: string, brief: boolean): Promise<Torrent> {
 }
 
 export function Details(props: { hash: string }): JSX.Element {
-  const poll: Poll<Torrent> = createPoll(() => load(props.hash, files() !== undefined));
+  const poll: Poll<Torrent> = createPoll(() => load(props.hash, files() !== undefined), {
+    // Known from the list, it is there at once.
+    initial: untrack(() => lastList()?.find((torrent) => torrent.hash === props.hash)),
+  });
   const marks = createPoll(() => listViewed(props.hash), { every: 5000 });
   const [opened, setOpened] = createSignal<{ file: TorrentFile; play: boolean } | undefined>();
 

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { size, speed } from "../format.ts";
 import { torrentHref } from "../nav.ts";
 import { t as common, told } from "../text.ts";
@@ -55,5 +55,27 @@ export function Card(props: CardProps): JSX.Element {
       </div>
       <TorrentMenu torrent={props.torrent} onEdit={props.onEdit} onGone={props.onGone} />
     </li>
+  );
+}
+
+/** The list before it has come. */
+export function CardBones(props: { rows: boolean }): JSX.Element {
+  return (
+    <>
+      <span class="bone input" />
+      <ul class={props.rows ? "cards rows" : "cards grid"} aria-hidden="true">
+        <For each={Array.from({ length: 6 })}>
+          {() => (
+            <li class="card">
+              <div class="poster" />
+              <div class="about">
+                <span class="bone" />
+                <span class="bone short" />
+              </div>
+            </li>
+          )}
+        </For>
+      </ul>
+    </>
   );
 }

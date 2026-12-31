@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import type { Poll } from "../state.ts";
 import { Button } from "./button.tsx";
 import type { IconName } from "./icons.tsx";
@@ -57,12 +57,37 @@ export function ErrorNote(props: { text: string; onRetry?: () => void }): JSX.El
   );
 }
 
+type LoadedProps<T> = {
+  poll: Poll<T>;
+  /** Grey shapes of what is on its way, made of `bone`, for the page not to jump when it comes. */
+  bones?: JSX.Element;
+  children: (data: Accessor<T>) => JSX.Element;
+};
+
+function Bones(props: { children?: JSX.Element }): JSX.Element {
+  return (
+    <div class="bones">
+      <span class="unseen" role="status">
+        {t().loading}
+      </span>
+      {props.children ?? <For each={["40%", "90%", "70%"]}>{(width) => <span class="bone" style={{ width }} />}</For>}
+    </div>
+  );
+}
+
 /** What a poll brought, or that it is on its way. An error stands over the last answer. */
-export function Loaded<T extends object>(props: { poll: Poll<T>; children: (data: Accessor<T>) => JSX.Element }): JSX.Element {
+export function Loaded<T extends object>(props: LoadedProps<T>): JSX.Element {
   return (
     <>
       <ErrorNote text={props.poll.error()} onRetry={() => void props.poll.refresh()} />
-      <Show when={props.poll.data()} fallback={<Show when={!props.poll.error()}>{<Spinner />}</Show>}>
+      <Show
+        when={props.poll.data()}
+        fallback={
+          <Show when={!props.poll.error()}>
+            <Bones>{props.bones}</Bones>
+          </Show>
+        }
+      >
         {(data) => props.children(data)}
       </Show>
     </>

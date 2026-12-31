@@ -1,6 +1,6 @@
 .torrents .head {
   display: flex;
-  min-height: 2.5rem;
+  min-height: var(--target);
   align-items: center;
   gap: 0.5rem;
 }
@@ -272,6 +272,10 @@
   }
 }
 @media (max-width: 480px) {
+  /* There the tools take two lines. */
+  .torrents .bone.input {
+    height: calc(2 * var(--target) + 0.6rem);
+  }
   .cards.grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.7rem;

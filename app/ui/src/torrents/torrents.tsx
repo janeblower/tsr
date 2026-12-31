@@ -13,7 +13,7 @@ import { Menu } from "../ui/menu.tsx";
 import { notify, notifyError } from "../ui/notice.tsx";
 import { Empty, Loaded, Progress } from "../ui/status.tsx";
 import { openAdd } from "./add.tsx";
-import { Card } from "./card.tsx";
+import { Card, CardBones } from "./card.tsx";
 import { EditDialog } from "./edit.tsx";
 import type { Sort } from "./list.ts";
 import { pick, SORTS } from "./list.ts";
@@ -139,7 +139,7 @@ export function Torrents(): JSX.Element {
       <Show when={removed() !== undefined}>
         <Progress value={removed() ?? 0} label={t().removing} />
       </Show>
-      <Loaded poll={poll}>
+      <Loaded poll={poll} bones={<CardBones rows={rows()} />}>
         {() => (
           <Show
             when={all().length > 0}
