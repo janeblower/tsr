@@ -3,7 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, Show, untrack } from "solid-js";
 import { errorMessage, getCache, getTorrent, isApiError, listViewed, playlistUrl, setTime, setViewed, streamUrl } from "../api.ts";
 import { clock, size } from "../format.ts";
-import { go, launch, route, TORRENTS } from "../nav.ts";
+import { go, launch, playHref, route, torrentHref, TORRENTS } from "../nav.ts";
 import type { Poll } from "../state.ts";
 import { createPoll } from "../state.ts";
 import { told } from "../text.ts";
@@ -118,6 +118,21 @@ export function Details(props: { hash: string }): JSX.Element {
       setOpened({ file, play: true });
     }
   };
+  // Asked for by the address, which must not ask again when somebody comes back to it.
+  let playing = location.hash === playHref(props.hash);
+  if (playing) {
+    history.replaceState(null, "", torrentHref(props.hash));
+  }
+  createEffect(
+    () => (ready() ? next() : undefined),
+    (file) => {
+      if (file && playing) {
+        playing = false;
+        play(file);
+      }
+    },
+  );
+
   /** What the main button goes on with: the episode, its place and the player, as far as there is something to tell. */
   const goingOn = (file: TorrentFile): string => {
     const time = viewed().get(file.id);

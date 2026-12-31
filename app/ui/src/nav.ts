@@ -4,9 +4,11 @@ export type Route = { page: "torrents" } | { page: "torrent"; hash: string };
 
 export const TORRENTS = "#/";
 export const torrentHref = (hash: string): string => `#/torrent/${hash}`;
+/** The same page, but it begins to play. */
+export const playHref = (hash: string): string => `${torrentHref(hash)}/play`;
 
 export function parse(address: string): Route {
-  const hash = /^#\/torrent\/([0-9a-f]{40})$/i.exec(address)?.[1];
+  const hash = /^#\/torrent\/([0-9a-f]{40})(?:\/play)?$/i.exec(address)?.[1];
   if (hash) {
     return { page: "torrent", hash: hash.toLowerCase() };
   }
