@@ -49,7 +49,7 @@ export function Players(props: PlayersProps): JSX.Element {
             <LinkButton
               kind={props.playing && !props.elsewhere ? "plain" : "primary"}
               icon="external"
-              autofocus={!props.children}
+              autofocus={!props.children && !props.playing}
               href={player().href}
               onClick={() => {
                 handOver();
