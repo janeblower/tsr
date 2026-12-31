@@ -1,7 +1,7 @@
 //! HTTP/1.1 over one connection: requests and their limits, and sending what a reader has.
 
 use std::fmt::Write as _;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, IoSlice};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -301,17 +301,19 @@ impl Connection {
         self.write(wire.as_bytes()).await
     }
 
-    /// A response with everything `reader` has to give of a file.
+    /// A response with everything `reader` has to give of a file, up to the place `end` in it.
     pub async fn stream(
         &mut self,
         mut head: Head,
         mut reader: Reader,
         file: (InfoHash, usize),
+        end: u64,
+        hidden: &[u64],
     ) -> io::Result<()> {
         head.length = reader.left();
         self.place.set_watched(Some(file));
         self.respond_head(&head).await?;
-        send(&mut self.socket, &mut reader).await?;
+        send(&mut self.socket, &mut reader, end, hidden).await?;
         self.place.set_watched(None);
         Ok(())
     }
@@ -408,8 +410,15 @@ fn content_length(request: &Request) -> Option<u64> {
 }
 
 /// Sends what a reader has as the client takes it. A client may take nothing for as long as it
-/// likes: that is a pause.
-async fn send(socket: &mut Socket, reader: &mut Reader) -> io::Result<()> {
+/// likes: that is a pause. A track whose type is `hidden` becomes one that players pass over.
+async fn send(
+    socket: &mut Socket,
+    reader: &mut Reader,
+    end: u64,
+    hidden: &[u64],
+) -> io::Result<()> {
+    /// Of a control track, which nobody plays.
+    const PASSED_OVER: [u8; 1] = [0x20];
     let mut burst = 0;
     while reader.left() > 0 {
         tokio::select! {
@@ -417,7 +426,20 @@ async fn send(socket: &mut Socket, reader: &mut Reader) -> io::Result<()> {
             ready = reader.ready() => ready?,
             error = socket.gone() => return Err(error),
         }
-        match reader.give(|parts| socket.give(parts)) {
+        let at = end - reader.left();
+        let next = hidden
+            .iter()
+            .filter_map(|place| place.checked_sub(at))
+            .min();
+        let given = reader.give(|parts| match (next, parts) {
+            (Some(0), _) => socket.give(&[IoSlice::new(&PASSED_OVER)]),
+            (Some(next), [first, ..]) => {
+                let room = first.len().min(usize::try_from(next).unwrap_or(usize::MAX));
+                socket.give(&[IoSlice::new(&first[..room])])
+            }
+            _ => socket.give(parts),
+        });
+        match given {
             Ok(count) => {
                 burst += count;
                 if burst >= TURN {
@@ -444,6 +466,38 @@ mod tests {
     use crate::stand::{Client, Directory, LENGTH, Server, film, form, length, run, show, start};
     use tokio::time::Instant;
     use tsr_wire::link::hex;
+
+    #[test]
+    fn hidden_tracks_are_passed_over() {
+        run(async {
+            let (server, link) = start().await;
+            let ask = |hide: &str, range: &str| {
+                server.ask(format!(
+                    "GET /stream/a.mkv?{link}&index=2&play{hide} HTTP/1.1\r\nRange: bytes={range}\r\n\r\n"
+                ))
+            };
+            let hide = "&hide=90001,20007,20008,3";
+            for (range, from) in [("0-", 0), ("20008-90001", 20_008), ("20009-20020", 20_009)] {
+                let (plain, whole) = ask("", range).await;
+                let (head, changed) = ask(hide, range).await;
+                assert_eq!(length(&head), whole.len(), "{head}");
+                let mut wanted = whole;
+                for at in [3_usize, 20_007, 20_008, 90_001] {
+                    if let Some(byte) = at.checked_sub(from).and_then(|at| wanted.get_mut(at)) {
+                        *byte = 0x20;
+                    }
+                }
+                assert!(changed == wanted, "{range}");
+                let tag = |head: &str| {
+                    head.lines()
+                        .find(|line| line.starts_with("ETag"))
+                        .unwrap()
+                        .to_string()
+                };
+                assert_ne!(tag(&plain), tag(&head));
+            }
+        });
+    }
 
     #[test]
     fn parts_of_files_are_given_over_one_connection() {

@@ -150,7 +150,11 @@ pub async fn stream(
     // TorrServer needs no number for the only file.
     let number = if files.len() == 1 { Some(1) } else { index };
     match number {
-        Some(number) => give(app, to, request, &hash, &files, number).await,
+        Some(number) => {
+            let hidden = parameter(query, "hide").unwrap_or_default().split(',');
+            let hidden: Vec<u64> = hidden.map_while(|at| at.parse().ok()).take(100).collect();
+            give(app, to, request, &hash, &files, number, &hidden).await
+        }
         None => error(to, 400, "\"index\" is empty or wrong").await,
     }
 }
@@ -179,7 +183,7 @@ pub async fn play(
         number.parse()
     };
     match number {
-        Ok(number) => give(app, to, request, &hash, &files, number).await,
+        Ok(number) => give(app, to, request, &hash, &files, number, &[]).await,
         Err(_) => error(to, 400, "file \"index\" is wrong").await,
     }
 }
@@ -268,7 +272,8 @@ async fn attach(to: &mut Connection, name: &str, body: &str) -> io::Result<()> {
     to.respond(head, body.as_bytes()).await
 }
 
-/// Gives a file, or a part of it, as it comes from the peers.
+/// Gives a file, or a part of it, as it comes from the peers. What is `hidden` are the places of
+/// the types of tracks in MKV: a browser plays the first sound it finds and offers no choice.
 async fn give(
     app: &App,
     to: &mut Connection,
@@ -276,13 +281,15 @@ async fn give(
     hash: &InfoHash,
     files: &Files,
     number: usize,
+    hidden: &[u64],
 ) -> io::Result<()> {
     let Some(at) = files.position(number) else {
         let text = format!("file with id {number} not found");
         return to.text(404, &text).await;
     };
     let file = &files.info.files[at];
-    let tag = format!("\"{}-{number}\"", hex(hash));
+    let changed: String = hidden.iter().map(|at| format!("-{at}")).collect();
+    let tag = format!("\"{}-{number}{changed}\"", hex(hash));
     let common = |status| {
         Head::new(status)
             .header("Accept-Ranges", "bytes")
@@ -316,13 +323,14 @@ async fn give(
         head.length = part.end - part.start;
         return to.respond_head(&head).await;
     }
+    let end = part.end;
     match to.wait(app.library.engine.open(hash, at, part)).await? {
         Ok(reader) => {
             // Our page looks into a file to tell what it is; its player cannot send this.
             if request.header("x-tsr").is_none() {
                 app.library.watched(hash, number as u32);
             }
-            to.stream(head, reader, (*hash, number)).await
+            to.stream(head, reader, (*hash, number), end, hidden).await
         }
         Err(OpenError::NotFound) => error(to, 404, "torrent not found").await,
         Err(OpenError::TooLarge) => error(to, 500, &OpenError::TooLarge.to_string()).await,
