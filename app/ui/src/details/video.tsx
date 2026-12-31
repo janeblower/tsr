@@ -81,6 +81,8 @@ export function Video(props: VideoProps): JSX.Element {
   const [loaded, setLoaded] = createSignal(0);
   const [paused, setPaused] = createSignal(true);
   const [waiting, setWaiting] = createSignal(true);
+  /** The picture is here and waits for the sound. */
+  const [late, setLate] = createSignal(false);
   const [volume, setVolume] = createSignal(1);
   const [rate, setRate] = createSignal(chosen.speed);
   const [full, setFull] = createSignal(false);
@@ -136,7 +138,7 @@ export function Video(props: VideoProps): JSX.Element {
     const open = bar?.querySelector("[aria-expanded=true]");
     // A remote leaves the focus where it was, and would keep the controls forever.
     const held = !onTv() && bar?.querySelector(":focus-visible");
-    if (video?.paused || waiting() || dragging || isSound() || open || held) {
+    if (video?.paused || waiting() || late() || dragging || isSound() || open || held) {
       wake();
       return;
     }
@@ -278,9 +280,9 @@ export function Video(props: VideoProps): JSX.Element {
         return undefined;
       }
       const { hash } = untrack(() => props.torrent);
-      const { id } = untrack(() => props.file);
+      const { id, length: size = 0 } = untrack(() => props.file);
       const frames: Source["frames"] = (from, until, signal) => readSound(hash, id, track.number ?? 0, from, until, signal);
-      return playSound(video, about, track, { read: readFilm, frames }, () => props.inside.giveUp());
+      return playSound(video, about, track, { read: readFilm, size, frames }, { onFault: () => props.inside.giveUp(), onLate: setLate });
     },
   );
   /** Reads on in subtitles that are inside the film. */
@@ -686,7 +688,8 @@ export function Video(props: VideoProps): JSX.Element {
           }
         }}
         onRateChange={() => {
-          if (video) {
+          // None at all is while it waits for the sound.
+          if (video && video.playbackRate > 0) {
             setRate(video.playbackRate);
           }
         }}
@@ -710,9 +713,9 @@ export function Video(props: VideoProps): JSX.Element {
         <p>{fault() || status()}</p>
       </div>
       <div class="state" role="status">
-        <Show when={waiting()}>
+        <Show when={waiting() || late()}>
           <span class="ring" />
-          <span>{reason()}</span>
+          <span>{waiting() ? reason() : t().waitingSound}</span>
         </Show>
       </div>
       <div class="offer" ref={offer}>

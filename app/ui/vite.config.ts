@@ -15,6 +15,7 @@ const paths = [
   "/manifest.webmanifest",
   "/icon.png",
   "/ac3.wasm",
+  "/dts.wasm",
 ];
 
 // One self-contained index.html, embedded into the tsr binary.

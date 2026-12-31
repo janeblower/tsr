@@ -21,19 +21,25 @@ export type Film = HTMLVideoElement & { mozHasAudio?: boolean; webkitAudioDecode
 export type Source = {
   /** Bytes of the film, for its index. */
   read: Read;
+  /** How long it is, in bytes. */
+  size: number;
   /** Frames of the track from a place up to a time, in ticks. */
   frames: (place: Place, until: number, signal: AbortSignal) => Promise<Uint8Array>;
 };
 
-const DECODER = "/ac3.wasm";
+/** By codec; of DTS only the core, which all of its kinds but a few have. */
+const DECODERS: Record<string, string> = { "AC-3": "/ac3.wasm", "E-AC-3": "/ac3.wasm", DTS: "/dts.wasm" };
 /** The index of a film of four hours takes less than 2 MB. */
 const LARGEST = 16 << 20;
-/** All in seconds. How much is asked for at once, */
-const PART = 4;
-/** how far ahead of the picture, if the browser has that much of the film, */
+/** All in seconds. How far ahead of the picture, if the browser has that much of the film, */
 const AHEAD = 60;
 /** and even if it has not; */
-const LEAST = 5;
+const LEAST = 2;
+/** the first of it, to be here soon; */
+const FIRST = 0.5;
+/** how far beyond what is loaded of that, also in bytes, */
+const MOST_NEAR = 4;
+const NEAR = 8 << 20;
 /** what is kept behind for a step back, */
 const BEHIND = 30;
 /** how much is given to the browser: a page out of sight is let run once in a second, */
@@ -43,7 +49,6 @@ const HIDDEN_LEAD = 2.5;
 const START = 0.02;
 const TICK_MS = 100;
 const RETRY_MS = 1000;
-const WAIT_MS = 50;
 /** Pieces that go to the browser as one. */
 const PIECES = 5;
 /** The clock of a context goes by steps of 20 ms. Of a difference to the picture, this much is believed at once, */
@@ -51,31 +56,42 @@ const BELIEF = 0.05;
 /** and all of it if it is larger than this. */
 const JUMP = 0.08;
 const MOST_TRAPS = 3;
+/** So many frames in a row, or answers, that are of no use: then there will be no sound. */
+const MOST_STRANGE = 50;
+const MOST_REFUSED = 30;
+/** The picture waits when the sound is late for longer than this, */
+const LATE_MS = 1000;
+/** as is told by how much of it there is ahead; and until there is more, in seconds. */
+const LITTLE = 0.2;
+const ENOUGH = 1.5;
 
 /** Whether the browser can do its part; it is as well as said where the page has no certificate. */
 export const canDecode = (track: AudioTrack, media: MediaInfo): boolean =>
-  (track.codec === "AC-3" || track.codec === "E-AC-3") &&
+  track.codec in DECODERS &&
   track.packed !== "zlib" &&
   media.cues !== undefined &&
   "WebAssembly" in globalThis &&
   "AudioContext" in globalThis;
 
-let compiled: Promise<WebAssembly.Module> | undefined;
+const compiled = new Map<string, Promise<WebAssembly.Module>>();
 
-async function load(): Promise<Decoder> {
-  compiled ??= (async () => {
-    const response = await fetch(DECODER);
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    return WebAssembly.compile(await response.arrayBuffer());
-  })();
+async function compile(address: string): Promise<WebAssembly.Module> {
+  const response = await fetch(address);
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return WebAssembly.compile(await response.arrayBuffer());
+}
+
+async function load(codec: string): Promise<Decoder> {
+  const module = compiled.get(codec) ?? compile(DECODERS[codec] ?? "");
+  compiled.set(codec, module);
   try {
-    const { exports } = await WebAssembly.instantiate(await compiled);
+    const { exports } = await WebAssembly.instantiate(await module);
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion
     return exports as Decoder;
   } catch (error) {
-    compiled = undefined;
+    compiled.delete(codec);
     throw error;
   }
 }
@@ -86,12 +102,32 @@ const isHeard = ({ mozHasAudio, webkitAudioDecodedByteCount = 0, audioTracks }: 
 
 const lead = (): number => (document.hidden ? HIDDEN_LEAD : LEAD);
 
+type Listeners = {
+  /** There will be no sound. */
+  onFault: () => void;
+  /** The picture waits for the sound, or does not any more. */
+  onLate: (late: boolean) => void;
+};
+
 /** Plays a track along with the video until what it gives back is called. */
-export function playSound(video: HTMLVideoElement, media: MediaInfo, track: AudioTrack, source: Source, onFault: () => void): () => void {
+export function playSound(
+  video: HTMLVideoElement,
+  media: MediaInfo,
+  track: AudioTrack,
+  source: Source,
+  { onFault, onLate }: Listeners,
+): () => void {
   const { tick = 0.001, cues = 0, segment = 0 } = media;
+  /** How far beyond what is loaded of the picture the sound may be asked for: then it is not late, and peers send little ahead of its time. */
+  const near = Math.min(MOST_NEAR, (NEAR * media.duration) / Math.max(1, source.size));
   let gone = false;
   let decoder: Decoder | undefined;
   let traps = 0;
+  let strange = 0;
+  let refused = 0;
+  /** Since when the sound is late, and the speed to go on with if the picture waits for it. */
+  let since: number | undefined;
+  let held: number | undefined;
   let places: Array<{ time: number; at: number }> = [];
 
   /** What has come and may still be needed, in order, and where to go on. */
@@ -170,6 +206,11 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
         input.set(data, packed.length);
         const rate = decoder.rate();
         const count = decoder.decode(length);
+        strange = rate > 0 ? 0 : strange + 1;
+        if (strange > MOST_STRANGE) {
+          fail();
+          return;
+        }
         if (rate > 0 && count > 0) {
           if (samples?.rate !== rate) {
             samples = new Samples(rate);
@@ -184,7 +225,7 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
         if (traps > MOST_TRAPS) {
           fail();
         } else {
-          void load().then((fresh) => {
+          void load(track.codec).then((fresh) => {
             decoder = fresh;
           }, fail);
         }
@@ -281,16 +322,16 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
       begun = Math.min(from?.time ?? 0, now);
       loaded = begun;
     }
-    const wanted = Math.min(now + AHEAD, Math.max(now + LEAST, loadedTo(video.buffered, now)));
-    if (loaded >= wanted || (loaded > now + LEAST && loaded > wanted - PART)) {
+    const wanted = Math.min(now + AHEAD, Math.max(now + LEAST, loadedTo(video.buffered, now)) + near);
+    // An answer comes when the picture is loaded farther: the server alone knows where that is, and keeps little of what it has passed.
+    if (loaded > now + AHEAD || (video.paused && loaded > wanted)) {
       return;
     }
     const abort = new AbortController();
     asking = abort;
-    const to = Math.max(loaded, now) + PART;
     let wait = RETRY_MS;
     try {
-      const found = framesOf(await source.frames(place, Math.ceil(to / tick), abort.signal), tick);
+      const found = framesOf(await source.frames(place, Math.ceil((loaded > now ? wanted : now + FIRST) / tick), abort.signal), tick);
       if (asking !== abort) {
         return;
       }
@@ -300,12 +341,16 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
       begun = kept > 0 ? (frames[0]?.time ?? begun) : begun;
       place = found.next;
       over = !found.next;
-      const reached = found.reached ?? to;
-      // The rest is still to come from peers.
-      wait = reached < to ? WAIT_MS : 0;
-      loaded = Math.max(loaded, Math.min(reached, to));
+      refused = 0;
+      loaded = Math.max(loaded, found.reached ?? 0);
+      wait = 0;
     } catch {
       if (asking !== abort) {
+        return;
+      }
+      refused += 1;
+      if (refused > MOST_REFUSED) {
+        fail();
         return;
       }
     }
@@ -316,6 +361,39 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
     step();
   };
 
+  /** Whether there is sound for so many seconds, or none is to come. */
+  const has = (now: number, ahead: number): boolean =>
+    decoder !== undefined && now >= begun && (over || (place !== undefined && loaded >= now + ahead));
+
+  const release = (): void => {
+    if (held !== undefined) {
+      video.playbackRate = held;
+      held = undefined;
+      onLate(false);
+    }
+  };
+  /** Has the picture wait for the sound if that is late. It goes on at no speed: a pause would be the person's own. */
+  const wait = (now: number): void => {
+    if (held !== undefined) {
+      if (has(now, ENOUGH)) {
+        release();
+      }
+      return;
+    }
+    if (has(now, LITTLE)) {
+      since = undefined;
+      return;
+    }
+    since ??= performance.now();
+    if (performance.now() - since > LATE_MS) {
+      since = undefined;
+      held = video.playbackRate;
+      video.playbackRate = 0;
+      hush();
+      onLate(true);
+    }
+  };
+
   const step = (): void => {
     if (gone) {
       return;
@@ -323,6 +401,7 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
     const now = video.currentTime;
     if (isHeard(video)) {
       hush();
+      release();
       return;
     }
     decode(now);
@@ -330,9 +409,13 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
       return;
     }
     if (video.paused || video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) {
+      since = undefined;
       hush();
     } else {
-      play(now);
+      wait(now);
+      if (held === undefined) {
+        play(now);
+      }
     }
     void fill();
   };
@@ -349,6 +432,11 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
     step();
   };
   const onRate = (): void => {
+    if (held !== undefined && video.playbackRate > 0) {
+      // Another speed was chosen meanwhile.
+      held = video.playbackRate;
+      video.playbackRate = 0;
+    }
     hush();
     step();
   };
@@ -386,6 +474,7 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
     }
     gone = true;
     hush();
+    release();
     asking?.abort();
     clearInterval(ticking);
     clearTimeout(timer);
@@ -407,12 +496,17 @@ export function playSound(video: HTMLVideoElement, media: MediaInfo, track: Audi
     if (!gone) {
       // There may be no peers yet.
       readIndex().catch(() => {
-        timer = setTimeout(begin, RETRY_MS);
+        refused += 1;
+        if (refused > MOST_REFUSED) {
+          fail();
+        } else {
+          timer = setTimeout(begin, RETRY_MS);
+        }
       });
     }
   };
   begin();
-  void load().then((fresh) => {
+  void load(track.codec).then((fresh) => {
     decoder = fresh;
     step();
   }, fail);
