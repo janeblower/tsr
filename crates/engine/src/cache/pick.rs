@@ -94,7 +94,8 @@ impl Cache {
     /// first.
     pub fn urgent(&self, torrent: TorrentId, within: Duration) -> Vec<(Duration, Want)> {
         let mut urgent = Vec::new();
-        for reader in self.of(torrent) {
+        // One that goes along needs no more than the other will.
+        for reader in self.of(torrent).filter(|reader| !reader.along) {
             let length = self.piece_length(torrent);
             let end = reader.pos + reader.covers(within.min(ZONE));
             let end = end.min(reader.window.end).max(reader.pos + 1);

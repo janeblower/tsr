@@ -303,6 +303,29 @@ impl Cache {
         self.last
     }
 
+    /// Adds one that goes along with another. It needs no place of its own but where it stands, and
+    /// is no jump if it stands where the other comes to: that was asked for already.
+    pub fn open_along(&mut self, torrent: TorrentId, range: Range<u64>, file_end: u64) -> ReaderId {
+        let jumped = self.shift.jumped;
+        let near = |other: &Reader| other.window.contains(&range.start);
+        let asked = self.of(torrent).any(near);
+        let id = self.open(torrent, range, file_end);
+        self.shift.jumped &= jumped || !asked;
+        if let Some(reader) = self.reader_mut(id) {
+            reader.along = true;
+        }
+        id
+    }
+
+    /// Whether another reader is ahead of this one, but not so far that it reads something else.
+    pub fn is_behind(&self, id: ReaderId) -> bool {
+        self.reader(id).is_some_and(|reader| {
+            let ahead = reader.pos + 1..reader.pos + self.limit();
+            let mut others = self.of(reader.torrent).filter(|other| !other.along);
+            others.any(|other| ahead.contains(&other.pos))
+        })
+    }
+
     pub fn close(&mut self, reader: ReaderId) {
         self.readers.retain(|other| other.id != reader);
     }
@@ -377,6 +400,13 @@ impl Cache {
         self.readers
             .iter()
             .filter(move |reader| reader.torrent == torrent && reader.is_open())
+            .map(|reader| (reader.pos, reader.window.clone()))
+    }
+
+    /// Those of them that somebody watches.
+    pub fn watching(&self, torrent: TorrentId) -> impl Iterator<Item = (u64, Range<u64>)> {
+        self.of(torrent)
+            .filter(|reader| !reader.along)
             .map(|reader| (reader.pos, reader.window.clone()))
     }
 
@@ -847,7 +877,8 @@ impl Cache {
         reader.pos = (reader.pos + count).min(reader.end);
         reader.waiting = None;
         reader.blocked = None;
-        let due = reader.pos - reader.planned >= step;
+        // What another reads as well has its place already.
+        let due = !reader.along && reader.pos - reader.planned >= step;
         if from < reader.pos {
             let read = from..reader.pos;
             if let Some(contents) = self.torrents.get_mut(&key.torrent) {
@@ -1269,6 +1300,26 @@ mod tests {
     }
 
     #[test]
+    fn one_that_goes_along_with_a_reader_takes_nothing_from_it() {
+        let mut cache = cache(4000, 1000);
+        open(&mut cache, 0);
+        let window = |cache: &Cache| cache.readers(TORRENT).next().unwrap().1;
+        let before = window(&cache);
+        assert_eq!(before, 0..1000 * SLOT as u64);
+        cache.shift = Shift::default();
+        let end = cache.torrents[&TORRENT].info.length;
+        for (at, jumped) in [(500, false), (3000, true)] {
+            let along = cache.open_along(TORRENT, at * SLOT as u64..end, end);
+            assert_eq!(cache.shift.jumped, jumped, "{at}");
+            cache.plan(Instant::now());
+            assert_eq!(window(&cache), before);
+            cache.close(along);
+            cache.plan(Instant::now());
+            assert_eq!(window(&cache), before);
+        }
+    }
+
+    #[test]
     fn a_window_by_time_follows_the_pace_of_the_player() {
         const MIB: u64 = 1 << 20;
         let mut cache = cache(8 << 10, 8 << 10);
@@ -1304,6 +1355,22 @@ mod tests {
         }
         assert_eq!(around(&cache), (-5, 10));
         assert!(cache.pool.slabs() <= 17, "{}", cache.pool.slabs());
+
+        // One beside it that only goes along changes nothing.
+        let at = cache.reader(reader).unwrap().pos;
+        let end = cache.torrents[&TORRENT].info.length;
+        let along = cache.open_along(TORRENT, at..end, end);
+        for _ in 0..10 {
+            for reader in [reader, along] {
+                cache.advance(reader, MIB);
+            }
+            cache.block_reader(reader, Instant::now());
+            cache.measure();
+            cache.plan(Instant::now());
+            fetch(&mut cache);
+        }
+        assert_eq!(around(&cache), (-5, 10));
+        cache.close(along);
 
         // A pause is no slower pace.
         for _ in 0..2 * PAUSE {

@@ -415,7 +415,7 @@ impl Engine {
                 .sum::<u64>()
                 * pool::SLOT as u64,
             pieces,
-            readers: state.cache.readers(id).collect(),
+            readers: state.cache.watching(id).collect(),
         })
     }
 
@@ -468,6 +468,28 @@ impl Engine {
         file: usize,
         range: Range<u64>,
     ) -> Result<Reader, OpenError> {
+        self.read(hash, file, range, None).await
+    }
+
+    /// Opens a reader that goes along with another and skips most of the same: that one keeps
+    /// its share of the cache, and what is stored is read by `step` bytes at a time.
+    pub async fn open_along(
+        &self,
+        hash: &InfoHash,
+        file: usize,
+        range: Range<u64>,
+        step: u64,
+    ) -> Result<Reader, OpenError> {
+        self.read(hash, file, range, Some(step)).await
+    }
+
+    async fn read(
+        &self,
+        hash: &InfoHash,
+        file: usize,
+        range: Range<u64>,
+        along: Option<u64>,
+    ) -> Result<Reader, OpenError> {
         let (reader, id) = {
             let mut state = self.shared.state.borrow_mut();
             let id = state.find(hash).ok_or(OpenError::NotFound)?;
@@ -485,8 +507,14 @@ impl Engine {
             }
             let start = file.offset + range.start;
             let end = file.offset + file.length;
-            let id = state.cache.open(id, start..start + left, end);
-            (Reader::new(&self.shared, id, left), id)
+            let bytes = start..start + left;
+            let id = match along {
+                Some(_) => state.cache.open_along(id, bytes, end),
+                None => state.cache.open(id, bytes, end),
+            };
+            let mut reader = Reader::new(&self.shared, id, left);
+            reader.step = along.unwrap_or(u64::MAX);
+            (reader, id)
         };
         let admitted = poll_fn(|cx| {
             let mut state = self.shared.state.borrow_mut();
@@ -546,6 +574,8 @@ pub struct Reader {
     reading: Option<Reading>,
     read: Vec<u8>,
     given: usize,
+    /// How much of that it takes at a time.
+    step: u64,
 }
 
 impl Reader {
@@ -557,6 +587,7 @@ impl Reader {
             reading: None,
             read: Vec::new(),
             given: 0,
+            step: u64::MAX,
         }
     }
 
@@ -576,7 +607,8 @@ impl Reader {
                 let (torrent, bytes) = state.cache.stored(self.id)?;
                 let storage = state.torrents.get(&torrent)?.storage.as_ref()?;
                 let layout = storage.layout()?;
-                self.reading = Some(storage.read(layout, bytes));
+                let end = bytes.end.min(bytes.start.saturating_add(self.step));
+                self.reading = Some(storage.read(layout, bytes.start..end));
                 continue;
             };
             // Else a second call after `Pending` would put an empty buffer over the spare one.
@@ -616,6 +648,11 @@ impl Reader {
                 }
             }
         }
+    }
+
+    /// Whether the one it goes along with is ahead of it.
+    pub fn is_behind(&self) -> bool {
+        self.shared.state.borrow().cache.is_behind(self.id)
     }
 
     /// How many bytes are still to be given.
@@ -665,8 +702,7 @@ impl Reader {
         .await
     }
 
-    /// Passes over so many bytes, whether they are here or not. Of what is stored, only what was read
-    /// ahead already has been read in vain.
+    /// Passes over so many bytes, whether they are here or not. What is stored is not read for it.
     pub fn skip(&mut self, bytes: u64) {
         let bytes = bytes.min(self.left);
         if bytes == 0 {

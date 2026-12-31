@@ -41,6 +41,8 @@ pub(super) struct Reader {
     pub(super) doubled: u32,
     pub(super) waker: Option<Waker>,
     pub(super) closed: bool,
+    /// It skips most of what another reads.
+    pub(super) along: bool,
 }
 
 impl Reader {
@@ -68,6 +70,7 @@ impl Reader {
             doubled: 0,
             waker: None,
             closed: false,
+            along: false,
         }
     }
 

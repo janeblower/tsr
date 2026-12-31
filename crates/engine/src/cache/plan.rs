@@ -14,6 +14,8 @@ const CHECKED: u32 = 4;
 /// need something to be asked for.
 const UNKNOWN: u64 = 64 << 20;
 const FLOOR: u64 = 8 << 20;
+/// The window of a reader that goes along with another.
+const ALONG: u64 = 2 << 20;
 
 impl Cache {
     /// Gives every reader its share of the cache as a window and decides which pieces are in it.
@@ -61,7 +63,7 @@ impl Cache {
             let key = |piece| Key { torrent, piece };
             // One without a pace may fetch for those to come.
             let mut pieces = 0..u32::MAX;
-            if reader.pace.is_some() {
+            if reader.along || reader.pace.is_some() {
                 let window = reader.pos..reader.window.end.max(reader.pos + 1);
                 pieces = pieces_of(&window, self.piece_length(torrent));
                 while self.pieces.contains_key(&key(pieces.end)) {
@@ -119,8 +121,13 @@ impl Cache {
     fn share(&mut self, beside: u32) -> u32 {
         let all = u64::from(self.limit - beside) * SLOT as u64;
         let mut left = all;
+        // It takes no share, or the windows of others would jump whenever it comes and goes.
+        for reader in self.readers.iter_mut().filter(|reader| reader.along) {
+            reader.window = reader.pos..reader.end.min(reader.pos + ALONG);
+            reader.planned = reader.pos;
+        }
         let open = self.readers.iter().enumerate();
-        let open = open.filter(|(_, reader)| reader.is_open());
+        let open = open.filter(|(_, reader)| reader.is_open() && !reader.along);
         let share = all / (open.clone().count() as u64).max(1);
         let mut open: Vec<(u64, usize, u64)> = open
             .map(|(index, reader)| {
