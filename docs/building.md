@@ -22,6 +22,16 @@ pnpm check
 pnpm build
 ```
 
+Звук AC-3 и E-AC-3 страница разжимает сама, модулем WebAssembly. Он тоже собран и лежит в `app/sound/ac3.wasm`;
+сервер от его исходников не зависит. После правки `app/sound`:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cd app/sound
+cargo test --release --locked
+./build.sh
+```
+
 Проверки:
 
 ```sh

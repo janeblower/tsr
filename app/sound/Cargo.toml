@@ -1,0 +1,28 @@
+# The decoder of AC-3 and E-AC-3 for the page. The server neither depends on it nor builds it: it
+# has app/sound/ac3.wasm, which build.sh makes of this.
+[package]
+name = "tsr-sound"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101.0"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oxideav-ac3 = "=0.0.15"
+oxideav-core = "0.3"
+
+[lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,6 +1,7 @@
 //! The web interface: one page that has its scripts and styles in it, and what a system needs to
 //! keep it among its applications.
 
+use std::cell::OnceCell;
 use std::io;
 
 use rustls::crypto::ring::cipher_suite::TLS13_AES_128_GCM_SHA256;
@@ -11,7 +12,7 @@ use crate::http::{Connection, Head};
 
 const PAGE: &str = include_str!("../ui/dist/index.html");
 /// Path, type and content.
-const FILES: [(&str, &str, &[u8]); 3] = [
+const FILES: [(&str, &str, &[u8]); 4] = [
     ("/", "text/html; charset=utf-8", PAGE.as_bytes()),
     (
         "/manifest.webmanifest",
@@ -19,17 +20,31 @@ const FILES: [(&str, &str, &[u8]); 3] = [
         include_bytes!("page/manifest.json"),
     ),
     ("/icon.png", "image/png", include_bytes!("page/icon.png")),
+    // Only asked for when a film has such a sound and the browser does not know it.
+    (
+        "/ac3.wasm",
+        "application/wasm",
+        include_bytes!("../sound/ac3.wasm"),
+    ),
 ];
 
 pub struct File {
     path: &'static str,
     kind: &'static str,
     bytes: &'static [u8],
-    tag: String,
+    /// Not before somebody asks: to make it of the decoder is to load all of that into memory.
+    tag: OnceCell<String>,
+}
+
+impl File {
+    fn tag(&self) -> &str {
+        self.tag
+            .get_or_init(|| format!("\"{}\"", sha256(self.bytes)))
+    }
 }
 
 pub struct Page {
-    files: [File; 3],
+    files: [File; 4],
     policy: String,
 }
 
@@ -40,7 +55,7 @@ impl Page {
                 path,
                 kind,
                 bytes,
-                tag: format!("\"{}\"", sha256(bytes)),
+                tag: OnceCell::new(),
             }),
             policy: policy(PAGE),
         }
@@ -58,7 +73,7 @@ impl Page {
     ) -> io::Result<()> {
         let common = |status| {
             Head::new(status)
-                .header("ETag", file.tag.as_str())
+                .header("ETag", file.tag())
                 .header("Cache-Control", "no-cache")
                 .header("Content-Security-Policy", self.policy.as_str())
                 .header("X-Frame-Options", "DENY")
@@ -67,7 +82,7 @@ impl Page {
         };
         let known = request.header("if-none-match").unwrap_or_default();
         // A proxy that compresses the page makes the tag a weak one.
-        if known.strip_prefix(b"W/").unwrap_or(known) == file.tag.as_bytes() {
+        if known.strip_prefix(b"W/").unwrap_or(known) == file.tag().as_bytes() {
             return to.respond_head(&common(304)).await;
         }
         let head = common(200).header("Content-Type", file.kind);
@@ -75,7 +90,8 @@ impl Page {
     }
 }
 
-/// Lets the page run the scripts in it and none that got in later, and talk to this server only.
+/// Lets the page run the scripts in it and none that got in later, and talk to this server only: so
+/// a decoder in WASM can come from nowhere else either.
 /// Posters are from anywhere, and subtitles are blobs the page has made.
 fn policy(page: &str) -> String {
     let mut scripts = String::new();
@@ -89,13 +105,8 @@ fn policy(page: &str) -> String {
         scripts.push_str(&format!(" 'sha256-{}'", sha256(script.as_bytes())));
         rest = after;
     }
-    let scripts = if scripts.is_empty() {
-        " 'none'"
-    } else {
-        &scripts
-    };
     format!(
-        "default-src 'none'; script-src{scripts}; style-src 'unsafe-inline'; \
+        "default-src 'none'; script-src{scripts} 'wasm-unsafe-eval'; style-src 'unsafe-inline'; \
          img-src 'self' http: https: data:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )

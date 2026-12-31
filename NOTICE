@@ -69,3 +69,12 @@ Solid
   https://github.com/solidjs/solid
   Copyright (c) 2016-2025 Ryan Carniato
   MIT, LICENSES/Solid.txt, bundled into app/ui/dist/index.html
+
+
+In the decoder of sound for the web interface
+---------------------------------------------
+
+oxideav-ac3, oxideav-core
+  https://github.com/OxideAV/oxideav-ac3
+  Copyright (c) 2026 Karpelès Lab Inc.
+  MIT, LICENSES/OxideAV.txt, compiled into app/sound/ac3.wasm
