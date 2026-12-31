@@ -1,32 +1,29 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
-import { getLog, getServerState } from "../api.ts";
+import { For, Show } from "solid-js";
+import { getLog, getServerState, signedIn, signOut } from "../api.ts";
 import { size, speed } from "../format.ts";
 import { lang } from "../i18n.ts";
 import { createPoll } from "../state.ts";
-import type { ServerState, SettingsDocument } from "../types.ts";
-import { IconButton } from "../ui/button.tsx";
+import type { ServerState } from "../types.ts";
+import { Button } from "../ui/button.tsx";
 import { CopyButton } from "../ui/copy-button.tsx";
-import { Choices } from "../ui/field.tsx";
-import { Icon } from "../ui/icons.tsx";
-import { saveText } from "../ui/save.ts";
+import { confirm } from "../ui/dialog.tsx";
 import { Loaded } from "../ui/status.tsx";
-import type { Level } from "./log.ts";
-import { LEVELS, linesOf, masked, read, reportOf } from "./log.ts";
+import { discard, unsaved } from "./form.ts";
+import { shown } from "./log.ts";
+import { Line } from "./rows.tsx";
+import { isNear } from "./rules.ts";
 import "./server.css";
 import { t } from "./text.ts";
 
-/** How long the server has been running, in the two largest units. */
+/** How long the server has been running. */
 function lasting(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const parts: Array<[number, string]> = [
-    [Math.floor(minutes / 1440), t().days],
-    [Math.floor(minutes / 60) % 24, t().hours],
-    [minutes % 60, t().minutes],
-  ];
-  const from = parts.findIndex(([count]) => count > 0);
-  const told = from < 0 ? [] : parts.slice(from, from + 2).filter(([count]) => count > 0);
-  return told.map(([count, unit]) => `${count}\u00a0${unit}`).join(" ") || t().justNow;
+  const hours = Math.floor(seconds / 3600);
+  return hours < 1
+    ? `${Math.floor(seconds / 60)} ${t().minutes}`
+    : hours < 48
+      ? `${hours} ${t().hours}`
+      : `${Math.floor(hours / 24)} ${t().days}`;
 }
 
 const traffic = (now: number, all: number): string => [now && speed(now), all && t().inAll(size(all))].filter(Boolean).join(", ");
@@ -34,6 +31,7 @@ const traffic = (now: number, all: number): string => [now && speed(now), all &&
 /** What the server does now. What there is none of is left out. */
 function factsOf(state: ServerState): Array<{ name: string; value: string }> {
   return [
+    { name: t().version, value: state.version },
     { name: t().uptime, value: lasting(state.uptime) },
     { name: t().takenMemory, value: state.memory ? size(state.memory) : "" },
     { name: t().buffer, value: state.buffer ? t().outOf(size(state.buffer), size(state.buffer_limit)) : "" },
@@ -60,103 +58,68 @@ function readOn(event: KeyboardEvent & { currentTarget: HTMLElement }): void {
   }
 }
 
-const named = (level: Level, at: number): string => (at === 0 ? t().allLines : level === "warn" ? t().problems : t().noDebug);
-
-function Log(props: { text: string }): JSX.Element {
-  const [chosen, setLeast] = createSignal<Level>("debug");
-  const text = createMemo(() => props.text);
-  const lines = createMemo(() => linesOf(text()).map((line) => ({ line, rank: LEVELS.indexOf(read(line).level) })));
-  /** Those that make a difference: with each of them other lines are left. */
-  const levels = createMemo(() => LEVELS.filter((_, rank) => lines().some((line) => line.rank === rank)));
-  const least = (): Level => (levels().includes(chosen()) ? chosen() : (levels()[0] ?? "debug"));
-  const shown = createMemo(() =>
-    lines()
-      .filter(({ rank }) => rank >= LEVELS.indexOf(least()))
-      .map(({ line }) => line),
-  );
-  const newest = createMemo(() => [...shown()].reverse());
-  const clock = createMemo(
-    () =>
-      new Intl.DateTimeFormat(lang(), {
-        day: "2-digit",
-        month: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23",
-      }),
-  );
-  return (
-    <section class="log">
-      <header class="long">
-        <h3>{t().log}</h3>
-        <span class="acts">
-          <CopyButton text={shown().join("\n")}>{t().copy}</CopyButton>
-          <IconButton icon="download" label={t().downloadLog} onClick={() => saveText(`${shown().join("\n")}\n`, "tsr.log")} />
-        </span>
-        <Show when={levels().length > 1}>
-          <Choices
-            label={t().show}
-            value={least()}
-            options={levels().map((level, at) => ({ value: level, label: named(level, at) }))}
-            onValue={setLeast}
-          />
-        </Show>
-      </header>
-      <Show when={newest().length > 0} fallback={<p class="note">{t().noLines}</p>}>
-        <ol tabindex={0} aria-label={t().log} onKeyDown={readOn}>
-          <For each={newest()}>
-            {(line) => {
-              const { time, level, text: said } = read(line);
-              return (
-                <li class={level}>
-                  <Show when={level === "warn"}>
-                    <Icon name="alert" />
-                    <span class="unseen">{t().problem}</span>
-                  </Show>
-                  <Show when={time}>{(at) => <time>{clock().format(at())}</time>}</Show> {said}
-                </li>
-              );
-            }}
-          </For>
-        </ol>
-      </Show>
-    </section>
-  );
-}
-
 /** How the server is doing, asked while this is open. */
-export function Server(props: { document: SettingsDocument }): JSX.Element {
+export function Server(props: { onSignOut: () => void }): JSX.Element {
   let log = { written: -1, text: "" };
   const load = async (): Promise<{ state: ServerState; log: string }> => {
     const state = await getServerState();
     if (state.log !== log.written) {
-      log = { written: state.log, text: masked(await getLog()) };
+      log = {
+        written: state.log,
+        text: shown(await getLog(), new Intl.DateTimeFormat(lang(), { dateStyle: "short", timeStyle: "medium" })),
+      };
     }
     return { state, log: log.text };
   };
   const poll = createPoll(load, { every: 2000 });
+  const leave = async (): Promise<void> => {
+    if (unsaved() && !(await confirm({ title: t().leaveEdits, text: t().editsLost, action: t().signOut, danger: true }))) {
+      return;
+    }
+    discard();
+    props.onSignOut();
+    signOut();
+  };
   return (
-    <Loaded poll={poll}>
-      {(now) => (
-        <>
-          <dl class="facts">
-            <For each={factsOf(now().state)} keyed={({ name }) => name}>
-              {(fact) => (
-                <div>
-                  <dt>{fact().name}</dt>
-                  <dd>{fact().value}</dd>
-                </div>
-              )}
-            </For>
-          </dl>
-          <div class="report">
-            <CopyButton text={reportOf(now().state, props.document.settings, now().log, navigator.userAgent)}>{t().copyReport}</CopyButton>
-            <p class="note">{t().reportHint}</p>
-          </div>
-          <Log text={now().log} />
-        </>
-      )}
-    </Loaded>
+    <>
+      <Line label={t().address} hint={isNear(location) ? t().addressLocal : t().addressHint} long>
+        <div class="field act">
+          <code>{location.origin}</code>
+          <CopyButton text={location.origin}>{t().copy}</CopyButton>
+        </div>
+      </Line>
+      <Show when={signedIn()}>
+        <div class="leave">
+          <Button icon="signout" onClick={() => void leave()}>
+            {t().signOut}
+          </Button>
+        </div>
+      </Show>
+      <Loaded poll={poll}>
+        {(now) => (
+          <>
+            <dl class="facts">
+              <For each={factsOf(now().state)} keyed={({ name }) => name}>
+                {(fact) => (
+                  <div>
+                    <dt>{fact().name}</dt>
+                    <dd>{fact().value}</dd>
+                  </div>
+                )}
+              </For>
+            </dl>
+            <section class="log">
+              <header class="long">
+                <h3>{t().log}</h3>
+                <CopyButton text={now().log}>{t().copy}</CopyButton>
+              </header>
+              <pre tabindex={0} aria-label={t().log} onKeyDown={readOn}>
+                {now().log}
+              </pre>
+            </section>
+          </>
+        )}
+      </Loaded>
+    </>
   );
 }

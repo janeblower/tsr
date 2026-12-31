@@ -104,7 +104,7 @@ function Track(props: { side: SideProps }): JSX.Element {
       last={props.side.all.length - 1}
       value={placeOf(props.side.value, props.side.all)}
       text={props.side.text(props.side.value)}
-      onValue={(at) => props.side.onValue(props.side.all[at] ?? 0)}
+      onValue={(at) => props.side.onValue(props.side.all[at] || 0)}
     />
   );
 }

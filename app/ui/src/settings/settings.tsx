@@ -10,7 +10,6 @@ import type { IconName } from "../ui/icons.tsx";
 import { Icon } from "../ui/icons.tsx";
 import { notify } from "../ui/notice.tsx";
 import { ErrorNote, Loaded } from "../ui/status.tsx";
-import { About } from "./about.tsx";
 import { Buffer } from "./buffer.tsx";
 import { createForm, discard, edits, keysOf, setErrors, settle } from "./form.ts";
 import { ChoiceRow, HiddenRow, HostsRow, Line, NumberRow, TextRow, TrackersRow } from "./rows.tsx";
@@ -19,7 +18,7 @@ import { Server } from "./server.tsx";
 import "./settings.css";
 import { t } from "./text.ts";
 
-type TabName = "playback" | "network" | "downloading" | "access" | "server" | "about";
+type TabName = "playback" | "network" | "downloading" | "access" | "server";
 
 const S3 = ["s3_endpoint", "s3_bucket", "s3_region", "s3_prefix", "s3_access_key", "s3_secret_key"] as const;
 
@@ -37,7 +36,6 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "listen_tls", "cert", "key"] },
   { name: "server", icon: "pulse", keys: [] },
-  { name: "about", icon: "info", keys: [] },
 ];
 
 /** The sections. On a phone they are one line that scrolls. */
@@ -218,7 +216,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
     <div class="editor" ref={editor}>
       <Tabs now={tab()} edited={edited} onChoose={(name) => show(name)} />
       <div class="panel" role="tabpanel" aria-label={t()[tab()]} ref={panel}>
-        <Show when={!props.document.writable && tab() !== "server" && tab() !== "about"}>
+        <Show when={!props.document.writable && tab() !== "server"}>
           <p class="note warn">{(props.document.reason === "denied" ? t().denied : t().readOnly)(props.document.file)}</p>
         </Show>
         <Switch>
@@ -273,10 +271,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="key" />
           </Match>
           <Match when={tab() === "server"}>
-            <Server document={props.document} />
-          </Match>
-          <Match when={tab() === "about"}>
-            <About version={props.document.version} onSignOut={props.onSignOut} />
+            <Server onSignOut={props.onSignOut} />
           </Match>
         </Switch>
       </div>

@@ -24,7 +24,7 @@ export function readMib(text: string): number | null {
 export function placeOf(size: number, all: ReadonlyArray<number>): number {
   let best = 0;
   for (const [at, other] of all.entries()) {
-    if (Math.abs(other - size) < Math.abs((all[best] ?? 0) - size)) {
+    if (Math.abs(other - size) < Math.abs((all[best] || 0) - size)) {
       best = at;
     }
   }

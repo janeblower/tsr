@@ -49,7 +49,7 @@ const unitOf = (name: SettingKey): string | undefined =>
 
 function textOf(name: SettingKey, value: Settings[SettingKey]): string {
   if (name === "encryption" || name === "ipv6") {
-    return modes().find((mode) => mode.value === value)?.label ?? "";
+    return modes().find((mode) => mode.value === value)?.label || "";
   }
   if (value === null) {
     return { trackers: t().builtIn, download_limit: t().unlimited, upload_limit: t().unlimited }[String(name)] ?? t().unset;
@@ -296,7 +296,7 @@ export function HiddenRow(props: { form: Form; name: HiddenKey }): JSX.Element {
         label={t()[props.name]}
         describedby={wrongId(props.name)}
         placeholder={isHidden() ? t()[`${props.name}Kept`] : t()[`${props.name}Example`]}
-        value={isHidden() ? "" : (props.form.now(props.name) ?? "")}
+        value={isHidden() ? "" : props.form.now(props.name) || ""}
         onValue={(next) => {
           // Emptied after a change of mind, the field keeps the password there was.
           props.form.change(props.name, next || (props.form.saved(props.name) === HIDDEN ? HIDDEN : null));
@@ -316,7 +316,7 @@ const partsOf = (text: string, end: RegExp): Array<string> =>
 function createList(form: Form, name: "hosts" | "trackers", end: RegExp, joint: string) {
   const [typed, setTyped] = createSignal("");
   const value = (): string => {
-    const now = (form.now(name) ?? []).join(joint);
+    const now = (form.now(name) || []).join(joint);
     return partsOf(typed(), end).join(joint) === now ? typed() : now;
   };
   const change = (next: string): void => {
@@ -353,7 +353,7 @@ export function TrackersRow(props: { form: Form }): JSX.Element {
             label={t().trackers}
             options={switches()}
             value={own()}
-            onValue={(on) => props.form.change("trackers", on ? (props.form.saved("trackers") ?? []) : null)}
+            onValue={(on) => props.form.change("trackers", on ? props.form.saved("trackers") || [] : null)}
           />
         </div>
       </Row>
