@@ -330,7 +330,7 @@ dependencies = [
 
 [[package]]
 name = "tsr"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "if-addrs",
  "netlink-sys",
@@ -345,7 +345,7 @@ dependencies = [
 
 [[package]]
 name = "tsr-engine"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "ring",
  "rustls",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "tsr-utp"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "quinn-udp",
  "sha1",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "tsr-wire"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "sha1",
 ]
