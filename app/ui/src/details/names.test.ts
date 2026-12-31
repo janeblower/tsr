@@ -67,3 +67,9 @@ void test("names that do not tell files apart are left as they are", () => {
   const all = list(["A.S01E01.mkv", "A.S01E01.other.mkv", "A.S01E02.v1.mkv", "A.S01E02.v1.avi", "A.S01E03.srt", "A.mkv"]);
   assert.deepEqual([...distinct([{ path: "", files: all }], readNames(all)).keys()], [1, 2]);
 });
+
+void test("a name without end is read at once", () => {
+  const start = performance.now();
+  assert.equal(nameParts(`Show S01E02 a${" ".repeat(200_000)}b.mkv`).episode, 2);
+  assert.ok(performance.now() - start < 1000);
+});

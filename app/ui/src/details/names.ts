@@ -53,6 +53,8 @@ const SEASON: ReadonlyArray<RegExp> = [
   /\bs(\d{1,2})\b/i,
 ];
 
+/** Anybody may add a torrent with a name without end, and to read it takes time in square. */
+export const LONGEST = 500;
 export const words = (text: string): string => text.replace(/[._]+/g, " ").trim();
 const first = (text: string, patterns: ReadonlyArray<RegExp>): RegExpExecArray | undefined => {
   for (const pattern of patterns) {
@@ -85,7 +87,9 @@ const trimmed = (text: string): string => text.replace(/^[\s\-–—,)\]]+|[\s\-
 /** Reads the name of a video as those who share them write it. */
 export function nameParts(path: string): Named {
   const base = baseName(path);
-  const text = words(base.slice(0, base.length - extension(path).length - 1)).replace(/^\[(?!\d+\])[^\]]*\] ?/, "");
+  const text = words(base.slice(0, base.length - extension(path).length - 1))
+    .replace(/^\[(?!\d+\])[^\]]*\] ?/, "")
+    .slice(0, LONGEST);
   const tags = TAGS.flatMap(([pattern, tag]) => (pattern.test(text) ? [tag] : []));
   const end = technicalAt(text);
   const folder = seasonOf(

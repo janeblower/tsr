@@ -44,3 +44,12 @@ void test("titles that look the same are told apart", () => {
   assert.deepEqual(marks("Film 1080p AAC", "Film AAC 1080p"), ["Film 1080p AAC", "Film AAC 1080p"]);
   assert.deepEqual(marks("Film", "Film"), ["", ""]);
 });
+
+void test("a name without end does not hold the list up", () => {
+  const start = performance.now();
+  for (const part of [" ", "(", "( / ", "1 a ", "[ "]) {
+    const names = ["b", "c", "b c"].map((end) => `Film ${part.repeat(50_000)}${end}`);
+    assert.equal(marks(...names).length, 3);
+  }
+  assert.ok(performance.now() - start < 2000);
+});

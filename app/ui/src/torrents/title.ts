@@ -1,5 +1,5 @@
 import { kind } from "../details/media.ts";
-import { technicalAt } from "../details/names.ts";
+import { LONGEST, technicalAt } from "../details/names.ts";
 import { nameOf } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 
@@ -18,7 +18,7 @@ const TECHNICAL = word(
 const VOICES = /(^|[/|,(+] ?)(ДБ|ПМ|ПД|ЛМ|ЛД|ЛО|АП|СТ|MVO|DVO|AVO|VO|Dub)(?=[ /|,)+]|$)/;
 
 /** As words: files and scene releases have dots for spaces. */
-const spaced = (name: string): string => (/\s/.test(name) ? name : name.replace(/[._]+/g, " "));
+const spaced = (name: string): string => (/\s/.test(name) ? name : name.replace(/[._]+/g, " ")).slice(0, LONGEST);
 
 /** What a torrent is, without how it was made: the whole name is on its page. */
 export function shortTitle(name: string): string {
