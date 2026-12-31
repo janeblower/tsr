@@ -255,6 +255,8 @@ export function Video(props: VideoProps): JSX.Element {
     turn += 1;
     const mine = turn;
     if (track) {
+      // Or the line on the screen stays there for good.
+      track.track.mode = "disabled";
       track.remove();
       URL.revokeObjectURL(track.src);
       track = undefined;
