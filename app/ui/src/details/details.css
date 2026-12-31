@@ -1,3 +1,9 @@
+/* A line from the name of a file to its size must not be lost on a wide screen. */
+.page.details {
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 auto;
+}
 /* Its icon, not its unseen frame, is in line with the rest. */
 .details > .button {
   justify-self: start;
