@@ -880,6 +880,27 @@ fn seeks_do_not_wait_for_peers_too_slow_to_be_known() {
     }
 }
 
+/// At the start nobody is known, and the first to be asked may be the slowest.
+#[test]
+fn the_first_block_does_not_wait_for_a_slow_peer() {
+    let far = |round_trip| Manner {
+        rate: 1250,
+        round_trip,
+        ..FAST
+    };
+    let mut world = World::new(
+        1000,
+        16,
+        256,
+        &[far(2000 * MS), far(190 * MS), far(190 * MS)],
+    );
+    let player = world.play(0);
+    let start = world.now;
+    world.watch(player, 1, PATIENCE);
+    let first = world.now - start;
+    assert!(first <= 700 * MS, "the first block took {first:?}");
+}
+
 /// The queue of a peer grows to what its speed and distance need, and not much further.
 #[test]
 fn queues_follow_the_speed_of_a_peer() {

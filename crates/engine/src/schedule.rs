@@ -21,6 +21,8 @@ const PACED: u32 = 16;
 /// The round trip and the time for a block of a peer that has not sent any.
 /// It is not to get what is needed first while others are known to be quick.
 const UNKNOWN: (Duration, Duration) = (Duration::from_millis(300), Duration::from_millis(20));
+/// If nobody else was there to ask for that, it is late this soon.
+const GRACE: Duration = Duration::from_millis(50);
 /// A block should wait about this long in the queue of a peer: longer, and an urgent one asked of
 /// it comes late; shorter, and the peer runs dry.
 const QUEUE: Duration = Duration::from_millis(250);
@@ -267,7 +269,10 @@ impl Peer {
         let live = self.requests.iter().filter(|request| !request.cancelled);
         live.zip(1..).map(move |(request, blocks)| {
             let taken = self.taken(request.at, now);
-            let whole = self.after(blocks);
+            let whole = match self.round_trip {
+                Some(_) => self.after(blocks),
+                None => GRACE + UNKNOWN.1 * blocks,
+            };
             let left = match taken {
                 _ if taken < whole => whole - taken,
                 _ if taken < whole * 2 => taken,
