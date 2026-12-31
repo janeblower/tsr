@@ -1,9 +1,20 @@
 import "./details.css";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, flush, Show, untrack } from "solid-js";
-import { baseName, errorMessage, getTorrent, isApiError, listViewed, magnetUrl, playlistUrl, setTime, setViewed } from "../api.ts";
+import {
+  baseName,
+  errorMessage,
+  getTorrent,
+  isApiError,
+  listViewed,
+  magnetUrl,
+  playlistUrl,
+  setTime,
+  setViewed,
+  streamUrl,
+} from "../api.ts";
 import { date, size, speed } from "../format.ts";
-import { go, route, TORRENTS } from "../nav.ts";
+import { go, launch, route, TORRENTS } from "../nav.ts";
 import type { Poll } from "../state.ts";
 import { createPoll } from "../state.ts";
 import { t as common, told } from "../text.ts";
@@ -21,7 +32,7 @@ import { Poster } from "../ui/poster.tsx";
 import { ErrorNote, Loaded, Progress, Spinner } from "../ui/status.tsx";
 import { CacheMap } from "./cache.tsx";
 import { Files } from "./files.tsx";
-import { episodes, folders, upNext } from "./media.ts";
+import { chosenPlayer, episodes, folders, upNext } from "./media.ts";
 import { FileDialog } from "./player.tsx";
 import { t } from "./text.ts";
 
@@ -123,6 +134,15 @@ export function Details(props: { hash: string }): JSX.Element {
     }
   };
 
+  const open = (file: TorrentFile, play: boolean): void => {
+    const player = play ? chosenPlayer(streamUrl(props.hash, file), file.path, viewed().get(file.id)) : undefined;
+    if (player) {
+      launch(player.href);
+    } else {
+      setOpened({ file, play });
+    }
+  };
+
   /** Leaves the page: its requests would open the torrent again. */
   const gone = (): void => {
     const now = route();
@@ -181,7 +201,7 @@ export function Details(props: { hash: string }): JSX.Element {
               <div class="actions">
                 <Show when={next()}>
                   {(file) => (
-                    <Button kind="primary" icon="play" onClick={() => setOpened({ file: file(), play: true })}>
+                    <Button kind="primary" icon="play" onClick={() => open(file(), true)}>
                       <span class="cut">
                         {file() === watchable()[0] && !viewed().get(file().id) ? t().watch : t().watchNext}
                         <Show when={watchable().length > 1}>: {baseName(file().path)}</Show>
@@ -224,7 +244,7 @@ export function Details(props: { hash: string }): JSX.Element {
                   folders={tree()}
                   viewed={viewed()}
                   next={next()}
-                  onOpen={(file, play) => setOpened({ file, play })}
+                  onOpen={open}
                   onMark={(file, seen) => void mark(file.id, seen)}
                 />
               </section>

@@ -1,4 +1,6 @@
+import { createSignal } from "solid-js";
 import { baseName } from "../api.ts";
+import { forget, keep, recall } from "../storage.ts";
 import type { TorrentFile } from "../types.ts";
 
 // The types the server puts into playlists.
@@ -105,22 +107,56 @@ export function upNext(list: ReadonlyArray<TorrentFile>, times: ReadonlyMap<numb
 /** Where to go on in a film that was left at `time`: not in its last minutes, which are credits. */
 export const resumeAt = (time: number, length: number): number => (time < 10 || time > length * 0.95 ? 0 : time);
 
-export type Player = { name: "VLC" | "PotPlayer" | "app"; href: string };
+export type Player = { name: "Infuse" | "VLC" | "Outplayer" | "IINA" | "PotPlayer" | "app"; href: string };
 
-/** Links that open an address in a player of this device; `app` lets Android ask which. */
-export function players(url: string, path: string, agent: string): Array<Player> {
+/** Links that open an address in a player of this device, at `time` where the player takes it; `app` lets Android ask which. */
+export function players(url: string, path: string, agent: string, time = 0, touches = navigator.maxTouchPoints): Array<Player> {
   const type = kind(path);
   if (type === "other" || /Tizen|Web0S/.test(agent)) {
     return [];
   }
+  const place = Math.floor(time);
+  const title = encodeURIComponent(baseName(path));
   if (agent.includes("Android")) {
     const { protocol, host, pathname, search } = new URL(url);
-    const title = encodeURIComponent(baseName(path));
-    const intent = `scheme=${protocol.slice(0, -1)};action=android.intent.action.VIEW;type=${type}/*;S.title=${title};end`;
+    const start = place > 0 ? `i.position=${place * 1000};` : "";
+    const intent = `scheme=${protocol.slice(0, -1)};action=android.intent.action.VIEW;type=${type}/*;S.title=${title};${start}end`;
     return [{ name: "app", href: `intent://${host}${pathname}${search}#Intent;${intent}` }];
   }
+  const query = `url=${encodeURIComponent(url)}`;
+  const start = place > 0 ? `&position=${place}` : "";
+  const infuse: Player = { name: "Infuse", href: `infuse://x-callback-url/play?${query}${start}&filename=${title}` };
+  // An iPad says that it is a Mac, which has no touch screen.
+  if (/iPhone|iPad|iPod/.test(agent) || (agent.includes("Macintosh") && touches > 1)) {
+    return [
+      infuse,
+      { name: "VLC", href: `vlc-x-callback://x-callback-url/stream?${query}` },
+      { name: "Outplayer", href: `outplayer://x-callback-url/play?${query}${start}` },
+    ];
+  }
+  if (agent.includes("Macintosh")) {
+    return [{ name: "IINA", href: `iina://weblink?${query}` }, infuse];
+  }
   const vlc: Player = { name: "VLC", href: `vlc://${url}` };
-  return agent.includes("Windows") ? [vlc, { name: "PotPlayer", href: `potplayer://${url}` }] : [vlc];
+  // After `potplayer://` Chrome takes `http:` for a host with an empty port, and drops the colon.
+  return agent.includes("Windows") ? [{ name: "PotPlayer", href: `potplayer:${url}` }, vlc] : [vlc];
+}
+
+const CHOSEN = "tsr-player";
+const [chosen, setChosen] = createSignal(recall(CHOSEN));
+
+/** Opens this file in the player that was chosen in this browser; none if that is the browser itself. */
+export const chosenPlayer = (url: string, path: string, time?: number): Player | undefined =>
+  players(url, path, navigator.userAgent, time).find((player) => player.name === chosen());
+
+/** Makes a player the one for all files; without a name, the browser. */
+export function choosePlayer(name?: Player["name"]): void {
+  setChosen(name ?? null);
+  if (name) {
+    keep(CHOSEN, name);
+  } else {
+    forget(CHOSEN);
+  }
 }
 
 export type Grid = { cell: number; columns: number; rows: number; /** Pieces in a cell. */ share: number };

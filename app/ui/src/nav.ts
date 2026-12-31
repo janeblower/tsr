@@ -28,3 +28,9 @@ export const handOver = (): void => void (handedOver = performance.now());
 
 // Firefox fires `beforeunload` a little after the click.
 export const isHandingOver = (): boolean => performance.now() - handedOver < 1000;
+
+/** Opens a link to a player where there is none to follow. */
+export function launch(href: string): void {
+  handOver();
+  location.assign(href);
+}

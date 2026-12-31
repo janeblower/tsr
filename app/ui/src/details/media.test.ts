@@ -39,14 +39,33 @@ void test("files go by folders, and what to watch goes on after the last watched
   assert.equal(folders([{ id: 1, path: "Show/S1/e1.mkv" }])[0]?.path, "");
 });
 
+const intent = (start: string): string =>
+  `intent://tv:8090/stream/a%3B.mkv?link=1&index=1&play#Intent;scheme=http;action=android.intent.action.VIEW;type=video/*;S.title=a%3B.mkv;${start}end`;
+
 void test("a device gets links it can open", () => {
   const url = "http://tv:8090/stream/a%3B.mkv?link=1&index=1&play";
-  const links = (agent: string): Array<string> => players(url, "x/a;.mkv", agent).map((player) => player.href);
-  assert.deepEqual(links("Windows NT 10.0"), [`vlc://${url}`, `potplayer://${url}`]);
-  assert.deepEqual(links("Linux; Android 14"), [
-    "intent://tv:8090/stream/a%3B.mkv?link=1&index=1&play#Intent;scheme=http;action=android.intent.action.VIEW;type=video/*;S.title=a%3B.mkv;end",
+  const coded = "url=http%3A%2F%2Ftv%3A8090%2Fstream%2Fa%253B.mkv%3Flink%3D1%26index%3D1%26play";
+  const links = (agent: string, time = 0, touches = 0): Array<string> =>
+    players(url, "x/a;.mkv", agent, time, touches).map((player) => player.href);
+  assert.deepEqual(links("Windows NT 10.0"), [`potplayer:${url}`, `vlc://${url}`]);
+  assert.deepEqual(links("Linux; Android 14"), [intent("")]);
+  assert.deepEqual(links("Linux; Android 14", 61.5), [intent("i.position=61000;")]);
+  const phone = links("iPhone; CPU iPhone OS 18_0 like Mac OS X", 61.5);
+  assert.deepEqual(phone, [
+    `infuse://x-callback-url/play?${coded}&position=61&filename=a%3B.mkv`,
+    `vlc-x-callback://x-callback-url/stream?${coded}`,
+    `outplayer://x-callback-url/play?${coded}&position=61`,
+  ]);
+  assert.deepEqual(links("Macintosh; Intel Mac OS X 10_15_7", 61.5, 5), phone);
+  assert.deepEqual(links("Macintosh; Intel Mac OS X 10_15_7"), [
+    `iina://weblink?${coded}`,
+    `infuse://x-callback-url/play?${coded}&filename=a%3B.mkv`,
   ]);
   assert.deepEqual(links("Linux; Tizen 7"), []);
+  // What a browser hands over is the address as it writes it.
+  for (const link of links("Windows NT 10.0").slice(0, 1).concat(phone)) {
+    assert.equal(new URL(link).href, link);
+  }
 });
 
 void test("the map holds every piece and stays low", () => {

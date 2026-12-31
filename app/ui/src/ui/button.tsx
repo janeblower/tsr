@@ -70,6 +70,7 @@ type LinkButtonProps = {
   icon?: IconName;
   /** Saves what is there under this name. */
   download?: string;
+  autofocus?: boolean;
   onClick?: () => void;
   children: JSX.Element;
 };
@@ -77,7 +78,13 @@ type LinkButtonProps = {
 /** A link that looks like a button. */
 export function LinkButton(props: LinkButtonProps): JSX.Element {
   return (
-    <a class={["button", props.kind ?? "plain"]} href={props.href} download={props.download} onClick={() => props.onClick?.()}>
+    <a
+      class={["button", props.kind ?? "plain"]}
+      href={props.href}
+      download={props.download}
+      autofocus={props.autofocus}
+      onClick={() => props.onClick?.()}
+    >
       <Show when={props.icon}>{(name) => <Icon name={name()} />}</Show>
       {props.children}
     </a>

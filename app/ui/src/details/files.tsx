@@ -8,7 +8,7 @@ import { copyAndTell } from "../ui/copy.ts";
 import { focusable } from "../ui/focus.ts";
 import { Icon } from "../ui/icons.tsx";
 import type { Folder } from "./media.ts";
-import { kind, playsHere } from "./media.ts";
+import { chosenPlayer, kind, playsHere } from "./media.ts";
 import { t } from "./text.ts";
 
 const STEP = 100;
@@ -56,6 +56,8 @@ function Row(props: { file: TorrentFile; list: FilesProps }): JSX.Element {
   const type = (): string => kind(props.file.path);
   const about = (what: string): string => `${what}: ${baseName(props.file.path)}`;
   const viewed = (): boolean => props.list.viewed.has(props.file.id);
+  const url = (): string => streamUrl(props.list.hash, props.file);
+  const watchable = (): boolean => playsHere(props.file.path) || chosenPlayer(url(), props.file.path) !== undefined;
   return (
     <div class={["file", { seen: viewed(), next: props.list.next?.id === props.file.id }]}>
       <Show
@@ -75,11 +77,11 @@ function Row(props: { file: TorrentFile; list: FilesProps }): JSX.Element {
           {size(props.file.length ?? 0)}
         </span>
       </button>
-      <Show when={playsHere(props.file.path)} fallback={<span class="kind" />}>
-        <IconButton icon="play" label={about(t().watchHere)} onClick={() => props.list.onOpen(props.file, true)} />
+      <Show when={watchable()} fallback={<span class="kind" />}>
+        <IconButton icon="play" label={about(t().watch)} onClick={() => props.list.onOpen(props.file, true)} />
       </Show>
       <span class="copy">
-        <IconButton icon="copy" label={about(t().copyLink)} onClick={() => void copyAndTell(streamUrl(props.list.hash, props.file))} />
+        <IconButton icon="copy" label={about(t().copyLink)} onClick={() => void copyAndTell(url())} />
       </span>
     </div>
   );

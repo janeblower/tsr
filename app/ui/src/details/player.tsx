@@ -1,8 +1,7 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, For, onCleanup, onSettled, Show, untrack } from "solid-js";
+import { createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { baseName, errorMessage, playlistUrl, preloadFile, streamUrl } from "../api.ts";
 import { clock } from "../format.ts";
-import { handOver } from "../nav.ts";
 import { stateOf, troubleOf } from "../torrent.ts";
 import type { Torrent, TorrentFile } from "../types.ts";
 import { Button, LinkButton } from "../ui/button.tsx";
@@ -12,7 +11,8 @@ import { focusable, focusIfLost } from "../ui/focus.ts";
 import { notify, notifyError } from "../ui/notice.tsx";
 import { ErrorNote } from "../ui/status.tsx";
 import { createInside, Inside } from "./inside.tsx";
-import { extension, kind, players, playsHere, resumeAt } from "./media.ts";
+import { extension, kind, playsHere, resumeAt } from "./media.ts";
+import { Players } from "./players.tsx";
 import { t } from "./text.ts";
 
 /** How often the place is kept while a film goes on, in seconds. */
@@ -215,26 +215,17 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
         <p>{t().unplayable(extension(props.file.path).toUpperCase())}</p>
       </Show>
       <div class="actions" ref={actions}>
-        <Show when={here() && !playing()}>
-          <Button
-            kind="primary"
-            icon="play"
-            autofocus
-            onClick={() => {
-              setFailed(false);
-              setPlaying(true);
-            }}
-          >
-            {t().watchHere}
-          </Button>
-        </Show>
-        <For each={players(url(), props.file.path, navigator.userAgent)} keyed={(player) => player.name}>
-          {(player) => (
-            <LinkButton href={player().href} icon="external" onClick={handOver}>
-              {player().name === "app" ? t().openInApp : t().openIn(player().name)}
-            </LinkButton>
-          )}
-        </For>
+        <Players
+          url={url()}
+          path={props.file.path}
+          time={broken() ?? props.time}
+          playing={playing()}
+          onHere={() => {
+            setFailed(false);
+            setPlaying(true);
+          }}
+          onAway={() => setPlaying(false)}
+        />
         <CopyButton text={url()}>{t().copyLink}</CopyButton>
         <Show
           when={media()}
