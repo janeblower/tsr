@@ -76,7 +76,7 @@ impl Page {
 }
 
 /// Lets the page run the scripts in it and none that got in later, and talk to this server only.
-/// Posters are from anywhere.
+/// Posters are from anywhere, and subtitles are blobs the page has made.
 fn policy(page: &str) -> String {
     let mut scripts = String::new();
     let mut rest = page;
@@ -96,7 +96,7 @@ fn policy(page: &str) -> String {
     };
     format!(
         "default-src 'none'; script-src{scripts}; style-src 'unsafe-inline'; \
-         img-src 'self' http: https: data:; media-src 'self'; connect-src 'self'; manifest-src 'self'; \
+         img-src 'self' http: https: data:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
 }
