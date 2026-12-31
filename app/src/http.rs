@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use tokio::time::{sleep, timeout};
-use tsr_engine::Reader;
+use tsr_engine::{InfoHash, Reader};
 use tsr_wire::chunked::{Chunked, Next};
 use tsr_wire::head::{Error, Request};
 
@@ -301,11 +301,19 @@ impl Connection {
         self.write(wire.as_bytes()).await
     }
 
-    /// A response with everything `reader` has to give.
-    pub async fn stream(&mut self, mut head: Head, mut reader: Reader) -> io::Result<()> {
+    /// A response with everything `reader` has to give of a file.
+    pub async fn stream(
+        &mut self,
+        mut head: Head,
+        mut reader: Reader,
+        file: (InfoHash, usize),
+    ) -> io::Result<()> {
         head.length = reader.left();
+        self.place.set_watched(Some(file));
         self.respond_head(&head).await?;
-        send(&mut self.socket, &mut reader).await
+        send(&mut self.socket, &mut reader).await?;
+        self.place.set_watched(None);
+        Ok(())
     }
 
     /// A response with so many zeros.

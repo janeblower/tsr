@@ -107,6 +107,8 @@ pub struct State {
     pub cache: Cache,
     pub torrents: BTreeMap<TorrentId, Torrent>,
     pub quota: Quota,
+    /// Bytes that torrents forgotten since the start had received and given.
+    pub past: (u64, u64),
     last_torrent: TorrentId,
     ticks: u32,
 }
@@ -276,6 +278,7 @@ impl Shared {
                 cache,
                 torrents: BTreeMap::new(),
                 quota: Quota::new(limits.upload),
+                past: (0, 0),
                 last_torrent: 0,
                 ticks: 0,
             }),
@@ -666,10 +669,13 @@ impl Shared {
     /// Forgets a torrent. Says whether there was one.
     pub fn remove(self: &Rc<Shared>, state: &mut State, id: TorrentId) -> bool {
         self.close(state, id);
-        let torrent = state.torrents.remove(&id);
-        torrent
-            .map(|torrent| torrent.settled.notify_waiters())
-            .is_some()
+        let Some(torrent) = state.torrents.remove(&id) else {
+            return false;
+        };
+        state.past.0 += torrent.downloaded;
+        state.past.1 += torrent.uploaded;
+        torrent.settled.notify_waiters();
+        true
     }
 
     /// Peers have given the info dictionary of a magnet link, checked against its hash. The

@@ -1,4 +1,4 @@
-//! How much memory there is for the server.
+//! How much memory there is for the server, and how much it takes.
 
 /// For all but the cache: a server that may take less than both together gets killed.
 const REST: u64 = 64 << 20;
@@ -65,6 +65,28 @@ pub fn total() -> Option<u64> {
     None
 }
 
+/// What the server takes now, in bytes.
+#[cfg(target_os = "linux")]
+pub fn taken() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let taken = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))?;
+    Some(taken.trim().strip_suffix(" kB")?.parse::<u64>().ok()? << 10)
+}
+
+#[cfg(windows)]
+pub fn taken() -> Option<u64> {
+    let process = winsafe::HPROCESS::GetCurrentProcess();
+    let memory = process.GetProcessMemoryInfo().ok()?;
+    Some(memory.WorkingSetSize as u64)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+pub fn taken() -> Option<u64> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,7 +94,9 @@ mod tests {
     #[test]
     fn the_memory_is_known() {
         let known = cfg!(any(target_os = "linux", windows));
-        assert_eq!(total().is_some_and(|bytes| bytes > 0), known);
+        for bytes in [total(), taken()] {
+            assert_eq!(bytes.is_some_and(|bytes| bytes > 0), known);
+        }
     }
 
     #[cfg(target_os = "linux")]

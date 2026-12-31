@@ -148,6 +148,10 @@ fn requests_are_looked_at_in_one_order() {
             (&closed, "OPTIONS /api/settings nas", 405, "Allow: GET, PUT"),
             (&closed, "HEAD /api/settings nas", 405, "Allow: GET, PUT"),
             (&closed, "PUT /api/settings nas", 401, ""),
+            (&open, "GET /api/log evil.example", 403, ""),
+            (&closed, "GET /api/status nas", 401, ""),
+            (&closed, "GET /api/log nas", 401, ""),
+            (&closed, "PUT /api/log nas", 405, "Allow: GET"),
             (
                 &closed,
                 "OPTIONS /nothing nas",

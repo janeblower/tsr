@@ -224,6 +224,16 @@ pub struct CacheStatus {
     pub readers: Vec<(u64, Range<u64>)>,
 }
 
+/// What all torrents take together, and what has come and gone since the start.
+#[derive(Clone, Copy, Debug)]
+pub struct Usage {
+    /// Bytes of pieces in memory, and the most there may be.
+    pub held: u64,
+    pub limit: u64,
+    pub downloaded: u64,
+    pub uploaded: u64,
+}
+
 impl Engine {
     /// Starts an engine in the tasks of the current runtime.
     pub fn new(config: Config) -> Engine {
@@ -364,6 +374,23 @@ impl Engine {
         let state = self.shared.state.borrow();
         let ids = state.torrents.keys();
         ids.filter_map(|&id| status(&state, id)).collect()
+    }
+
+    /// Unlike [`Engine::cache`] keeps no torrent open.
+    pub fn usage(&self) -> Usage {
+        let state = self.shared.state.borrow();
+        let ids = state.torrents.keys();
+        let held = ids.flat_map(|&id| state.cache.pieces(id));
+        let torrents = state.torrents.values();
+        let moved = torrents.map(|torrent| (torrent.downloaded, torrent.uploaded));
+        let (downloaded, uploaded) =
+            moved.fold(state.past, |sum, one| (sum.0 + one.0, sum.1 + one.1));
+        Usage {
+            held: held.map(|piece| u64::from(piece.held)).sum::<u64>() * pool::SLOT as u64,
+            limit: state.cache.limit(),
+            downloaded,
+            uploaded,
+        }
     }
 
     /// How one torrent is doing. Asking keeps an open torrent open: players that close their

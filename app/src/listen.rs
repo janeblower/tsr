@@ -1,9 +1,9 @@
 //! The addresses connections are taken at, and the connections there are.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Arguments;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -17,6 +17,7 @@ use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
 use tokio_rustls::TlsAcceptor;
+use tsr_engine::InfoHash;
 use tsr_engine::fetch::cryptography;
 
 use crate::api::App;
@@ -128,8 +129,8 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
         }
     };
     loop {
-        let stream = match listener.accept().await {
-            Ok((stream, _)) => stream,
+        let (stream, client) = match listener.accept().await {
+            Ok(accepted) => accepted,
             Err(error) => {
                 // Mostly there are no descriptors left: some may be by then.
                 tell(format_args!("{error}"));
@@ -154,7 +155,7 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
             true => app.doors.borrow().acceptor.clone(),
             false => None,
         };
-        let place = Place::new(&app);
+        let place = Place::new(&app, client.ip());
         let id = place.id;
         let served = Rc::clone(&app);
         let task = tokio::task::spawn_local(async move {
@@ -184,6 +185,8 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
 pub struct Connections {
     next: u64,
     pub open: BTreeMap<u64, (Option<Instant>, AbortHandle)>,
+    /// Those that a file is given over: to whom, and which of what torrent.
+    watched: BTreeMap<u64, (IpAddr, InfoHash, usize)>,
 }
 
 impl Connections {
@@ -191,6 +194,11 @@ impl Connections {
         for (_, task) in self.open.values() {
             task.abort();
         }
+    }
+
+    /// A player that has several connections for one file is one viewer.
+    pub fn viewers(&self) -> usize {
+        self.watched.values().collect::<BTreeSet<_>>().len()
     }
 
     /// Sees to it that there may be one more. The one that has asked for nothing the longest makes
@@ -213,13 +221,23 @@ impl Connections {
 pub struct Place {
     pub app: Rc<App>,
     id: u64,
+    client: IpAddr,
 }
 
 impl Place {
-    fn new(app: &Rc<App>) -> Place {
+    fn new(app: &Rc<App>, client: IpAddr) -> Place {
         let id = app.connections.borrow().next;
         let app = Rc::clone(app);
-        Place { app, id }
+        Place { app, id, client }
+    }
+
+    /// Notes which file the client is given now, if any.
+    pub fn set_watched(&self, file: Option<(InfoHash, usize)>) {
+        let watched = &mut self.app.connections.borrow_mut().watched;
+        match file {
+            Some((hash, number)) => watched.insert(self.id, (self.client, hash, number)),
+            None => watched.remove(&self.id),
+        };
     }
 
     /// Says whether the client is one that has asked for nothing.
@@ -233,6 +251,7 @@ impl Place {
 
 impl Drop for Place {
     fn drop(&mut self) {
+        self.set_watched(None);
         self.app.connections.borrow_mut().open.remove(&self.id);
     }
 }

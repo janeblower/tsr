@@ -322,7 +322,7 @@ async fn give(
             if request.header("x-tsr").is_none() {
                 app.library.watched(hash, number as u32);
             }
-            to.stream(head, reader).await
+            to.stream(head, reader, (*hash, number)).await
         }
         Err(OpenError::NotFound) => error(to, 404, "torrent not found").await,
         Err(OpenError::TooLarge) => error(to, 500, &OpenError::TooLarge.to_string()).await,

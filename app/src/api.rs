@@ -2,13 +2,14 @@
 
 mod commands;
 mod play;
+mod state;
 mod torrserver;
 
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
 use tsr_engine::{Engine, Place, Rules};
@@ -36,6 +37,7 @@ const OWN: &str = "the folder for downloads is the one with the list of torrents
 const ALL: &str = "/playlistall/all.m3u";
 
 pub struct App {
+    started: Instant,
     pub library: Rc<Library>,
     pub accounts: RefCell<Accounts>,
     pub config: Config,
@@ -76,6 +78,7 @@ impl App {
             format!("cannot use the directory {}: {error}", directory.display())
         })?;
         let app = Rc::new(App {
+            started: Instant::now(),
             library: Rc::new(library),
             accounts: RefCell::default(),
             config,
@@ -195,7 +198,7 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
         return to.text(403, text).await;
     }
     if interface {
-        return interface_settings(app, to, request, path).await;
+        return for_interface(app, to, request, path).await;
     }
     // Browsers ask for leave without the password, so before it is looked at.
     if request.method == "OPTIONS" {
@@ -353,23 +356,29 @@ async fn unauthorized(to: &mut Connection) -> io::Result<()> {
     to.respond(head, b"").await
 }
 
-/// `/api/settings`, for our own page alone.
-async fn interface_settings(
+/// What is under `/api/`, for our own page alone.
+async fn for_interface(
     app: &Rc<App>,
     to: &mut Connection,
     request: &Request,
     path: &str,
 ) -> io::Result<()> {
-    if path != "/api/settings" {
-        return error(to, 404, "not found").await;
-    }
-    if !matches!(request.method.as_str(), "GET" | "PUT") {
-        return to
-            .respond(Head::new(405).header("Allow", "GET, PUT"), b"")
-            .await;
+    let allowed = match path {
+        "/api/settings" => "GET, PUT",
+        "/api/status" | "/api/log" => "GET",
+        _ => return error(to, 404, "not found").await,
+    };
+    if !allowed.split(", ").any(|method| method == request.method) {
+        let head = Head::new(405).header("Allow", allowed);
+        return to.respond(head, b"").await;
     }
     if !app.admits(to, request).await {
         return unauthorized(to).await;
+    }
+    match path {
+        "/api/status" => return json(to, 200, &state::describe(app)).await,
+        "/api/log" => return to.text(200, &tsr_engine::log::recent()).await,
+        _ => {}
     }
     if request.method == "PUT" {
         // Pages of other sites cannot send this type without asking first, and are not let.
