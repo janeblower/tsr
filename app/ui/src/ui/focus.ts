@@ -79,9 +79,7 @@ export function nearest(from: Box, boxes: ReadonlyArray<Box>, to: Direction): nu
   return best;
 }
 
-function isDirection(key: string): key is Direction {
-  return key === "ArrowUp" || key === "ArrowDown" || key === "ArrowLeft" || key === "ArrowRight";
-}
+const isDirection = (key: string): key is Direction => key.startsWith("Arrow");
 
 const isText = (element: Element): element is HTMLInputElement | HTMLTextAreaElement =>
   element.matches("textarea, input:not([type=checkbox])");
@@ -117,10 +115,11 @@ export function walkWithArrows(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !isDirection(event.key)) {
     return;
   }
+  const to = event.key;
   const active = document.activeElement;
   const root = topDialog() ?? document.body;
   const lost = !active || active === document.body || active.matches("[tabindex='-1'], dialog");
-  if (!lost && keepsArrow(active, event.key)) {
+  if (!lost && keepsArrow(active, to)) {
     return;
   }
   let next: HTMLElement | undefined;
@@ -129,8 +128,17 @@ export function walkWithArrows(event: KeyboardEvent): void {
   } else {
     const others = focusable(root).filter((element) => element !== active);
     const from = active.getBoundingClientRect();
-    const boxes = others.map((element) => element.getBoundingClientRect());
-    next = others[nearest(from, boxes, event.key)];
+    const bar = active.closest(".top");
+    const nearestOf = (elements: Array<HTMLElement>): HTMLElement | undefined =>
+      elements[
+        nearest(
+          from,
+          elements.map((element) => element.getBoundingClientRect()),
+          to,
+        )
+      ];
+    // The header stays in sight, and would be nearer than what has scrolled away under it.
+    next = nearestOf(others.filter((element) => element.closest(".top") === bar)) ?? nearestOf(others);
     const box = next?.getBoundingClientRect();
     // Over a long text the page scrolls first.
     if (box && (box.top - from.bottom > window.innerHeight || from.top - box.bottom > window.innerHeight)) {
