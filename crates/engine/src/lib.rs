@@ -665,6 +665,28 @@ impl Reader {
         .await
     }
 
+    /// Passes over so many bytes, whether they are here or not. Of what is stored, only what was read
+    /// ahead already has been read in vain.
+    pub fn skip(&mut self, bytes: u64) {
+        let bytes = bytes.min(self.left);
+        if bytes == 0 {
+            return;
+        }
+        let read = (self.read.len() - self.given) as u64;
+        if bytes <= read {
+            self.given += bytes as usize;
+        } else {
+            self.reading = None;
+            self.read.clear();
+            self.given = 0;
+        }
+        self.left -= bytes;
+        let mut state = self.shared.state.borrow_mut();
+        if state.cache.advance(self.id, bytes) {
+            state.plan(Instant::now());
+        }
+    }
+
     /// Hands what is ready to `write`, which says how much of it is done with. The memory may
     /// serve other data right after, so `write` cannot keep it.
     pub fn give(
