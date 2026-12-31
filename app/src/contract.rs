@@ -108,6 +108,25 @@ fn the_page_is_guarded_and_sent_once() {
     });
 }
 
+/// The system asks for these by itself, and has no password to give.
+#[test]
+fn the_page_can_be_put_on_the_home_screen() {
+    run(async {
+        let server = Server::new(Directory::new(), Some("me:x"));
+        for (path, kind) in [
+            ("/manifest.webmanifest", "application/manifest+json"),
+            ("/icon.png", "image/png"),
+        ] {
+            let get = format!("GET {path} HTTP/1.1\r\n\r\n");
+            let (head, _) = expect(&server, &get, 200).await;
+            let line = format!("\r\nContent-Type: {kind}\r\n");
+            assert!(head.contains(&line), "{head}");
+        }
+        let manifest = json::parse(include_bytes!("page/manifest.json")).unwrap();
+        assert!(names(&manifest).contains(&"start_url"));
+    });
+}
+
 #[test]
 fn requests_are_looked_at_in_one_order() {
     run(async {

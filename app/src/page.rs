@@ -1,4 +1,5 @@
-//! The web interface: one page that has its scripts and styles in it.
+//! The web interface: one page that has its scripts and styles in it, and what a system needs to
+//! keep it among its applications.
 
 use std::io;
 
@@ -9,26 +10,55 @@ use crate::access::base64;
 use crate::http::{Connection, Head};
 
 const PAGE: &str = include_str!("../ui/dist/index.html");
+/// Path, type and content.
+const FILES: [(&str, &str, &[u8]); 3] = [
+    ("/", "text/html; charset=utf-8", PAGE.as_bytes()),
+    (
+        "/manifest.webmanifest",
+        "application/manifest+json",
+        include_bytes!("page/manifest.json"),
+    ),
+    ("/icon.png", "image/png", include_bytes!("page/icon.png")),
+];
+
+pub struct File {
+    path: &'static str,
+    kind: &'static str,
+    bytes: &'static [u8],
+    tag: String,
+}
 
 pub struct Page {
-    text: &'static str,
-    tag: String,
+    files: [File; 3],
     policy: String,
 }
 
 impl Page {
     pub fn new() -> Page {
         Page {
-            text: PAGE,
-            tag: format!("\"{}\"", sha256(PAGE)),
+            files: FILES.map(|(path, kind, bytes)| File {
+                path,
+                kind,
+                bytes,
+                tag: format!("\"{}\"", sha256(bytes)),
+            }),
             policy: policy(PAGE),
         }
     }
 
-    pub async fn answer(&self, to: &mut Connection, request: &Request) -> io::Result<()> {
+    pub fn file(&self, path: &str) -> Option<&File> {
+        self.files.iter().find(|file| file.path == path)
+    }
+
+    pub async fn answer(
+        &self,
+        to: &mut Connection,
+        request: &Request,
+        file: &File,
+    ) -> io::Result<()> {
         let common = |status| {
             Head::new(status)
-                .header("ETag", self.tag.as_str())
+                .header("ETag", file.tag.as_str())
                 .header("Cache-Control", "no-cache")
                 .header("Content-Security-Policy", self.policy.as_str())
                 .header("X-Frame-Options", "DENY")
@@ -37,11 +67,11 @@ impl Page {
         };
         let known = request.header("if-none-match").unwrap_or_default();
         // A proxy that compresses the page makes the tag a weak one.
-        if known.strip_prefix(b"W/").unwrap_or(known) == self.tag.as_bytes() {
+        if known.strip_prefix(b"W/").unwrap_or(known) == file.tag.as_bytes() {
             return to.respond_head(&common(304)).await;
         }
-        let head = common(200).header("Content-Type", "text/html; charset=utf-8");
-        to.respond(head, self.text.as_bytes()).await
+        let head = common(200).header("Content-Type", file.kind);
+        to.respond(head, file.bytes).await
     }
 }
 
@@ -56,7 +86,7 @@ fn policy(page: &str) -> String {
     {
         // The browser takes the hash after it has done so.
         let script = script.replace("\r\n", "\n");
-        scripts.push_str(&format!(" 'sha256-{}'", sha256(&script)));
+        scripts.push_str(&format!(" 'sha256-{}'", sha256(script.as_bytes())));
         rest = after;
     }
     let scripts = if scripts.is_empty() {
@@ -66,16 +96,16 @@ fn policy(page: &str) -> String {
     };
     format!(
         "default-src 'none'; script-src{scripts}; style-src 'unsafe-inline'; \
-         img-src 'self' http: https: data:; media-src 'self'; connect-src 'self'; \
+         img-src 'self' http: https: data:; media-src 'self'; connect-src 'self'; manifest-src 'self'; \
          base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
 }
 
-fn sha256(text: &str) -> String {
+fn sha256(bytes: &[u8]) -> String {
     let rustls::SupportedCipherSuite::Tls13(suite) = TLS13_AES_128_GCM_SHA256 else {
         unreachable!("it is a suite of TLS 1.3");
     };
-    base64(suite.common.hash_provider.hash(text.as_bytes()).as_ref())
+    base64(suite.common.hash_provider.hash(bytes).as_ref())
 }
 
 #[cfg(test)]

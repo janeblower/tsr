@@ -215,7 +215,8 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
     };
     let command = match path {
         "/torrents" | "/torrent/upload" | "/settings" | "/cache" | "/viewed" => true,
-        _ if matches!(path, "/" | "/echo")
+        _ if path == "/echo"
+            || app.page.file(path).is_some()
             || under("/stream").is_some()
             || under("/play").is_some()
             || under("/playlist").is_some()
@@ -274,8 +275,8 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
         return to.text(200, VERSION).await;
     }
     // Lampa looks here to show in its settings whether there is a server.
-    if path == "/" {
-        return app.page.answer(to, request).await;
+    if let Some(file) = app.page.file(path) {
+        return app.page.answer(to, request, file).await;
     }
     // Lampa and TorrServe measure the speed by it. The size is in MiB.
     if let Some(size) = under("/download") {
