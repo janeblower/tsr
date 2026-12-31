@@ -60,7 +60,7 @@ async fn find(
     let hash = match known {
         Some(hash) => hash,
         None => {
-            let added = library.add_link(link, details, false, None).await;
+            let added = library.add_link(link, details, false, None, None).await;
             added.map_err(|error| Refusal(400, error))?
         }
     };

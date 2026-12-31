@@ -66,8 +66,13 @@ pub async fn torrents(app: &App, request: &Request, body: &Value) -> Outcome<Opt
                 save => save == Some(&Value::Bool(true)),
             };
             let place = app.place(&place).map_err(bad)?;
-            let added = library.add_link(link, details(body), save, place).await;
-            Ok(status::full(library, &added.map_err(bad)?, false))
+            // Moved from another server, torrents keep their order.
+            let since = match body.get("timestamp") {
+                Some(Value::Number(since)) => since.parse().ok().filter(|&since| since > 0),
+                _ => None,
+            };
+            let hash = library.add_link(link, details(body), save, place, since);
+            Ok(status::full(library, &hash.await.map_err(bad)?, false))
         }
         "get" => {
             let Some(hash) = named(body)? else {

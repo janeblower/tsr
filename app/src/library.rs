@@ -424,6 +424,7 @@ impl Library {
         details: Details,
         save: bool,
         place: Option<Place>,
+        since: Option<u64>,
     ) -> Result<InfoHash, String> {
         self.check(&details)?;
         let _turn = match link {
@@ -468,7 +469,7 @@ impl Library {
         if address.is_some() {
             self.with(&hash, |entry| entry.address = address);
         }
-        self.describe(hash, details, save, place).await?;
+        self.describe(hash, details, save, place, since).await?;
         Ok(hash)
     }
 
@@ -482,7 +483,7 @@ impl Library {
     ) -> Result<InfoHash, String> {
         self.check(&details)?;
         let hash = self.insert(Source::File(file))?;
-        self.describe(hash, details, save, place).await?;
+        self.describe(hash, details, save, place, None).await?;
         Ok(hash)
     }
 
@@ -499,6 +500,7 @@ impl Library {
         details: Details,
         save: bool,
         place: Option<Place>,
+        since: Option<u64>,
     ) -> Result<(), String> {
         if self.with(&hash, |entry| entry.removing) == Some(true) {
             return Err(REMOVING.to_string());
@@ -526,8 +528,9 @@ impl Library {
                     *old = new;
                 }
             }
-            let since = SystemTime::now().duration_since(UNIX_EPOCH);
-            entry.added = since.map_or(0, |since| since.as_secs());
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            let now = now.map_or(0, |now| now.as_secs());
+            entry.added = since.map_or(now, |since| since.min(now));
             entry.saved |= save;
         });
         if let Some(info) = status.and_then(|status| status.info) {
@@ -832,7 +835,9 @@ mod tests {
             let library = &server.app.library;
             let add = async |link: &str| {
                 let link = Link::parse(link).unwrap();
-                library.add_link(link, Details::default(), true, None).await
+                library
+                    .add_link(link, Details::default(), true, None, None)
+                    .await
             };
             for at in 0..20 {
                 let link = format!("magnet:?xt=urn:btih:{at:040x}&dn=Film_{at}");
