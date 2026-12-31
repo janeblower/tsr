@@ -26,6 +26,7 @@ struct Door {
 
 impl Drop for Door {
     fn drop(&mut self) {
+        tsr_engine::debug!("http {}: closed to new connections", self.address);
         self.task.abort();
     }
 }

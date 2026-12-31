@@ -15,6 +15,7 @@ use tokio::sync::{Mutex, MutexGuard, Notify, Semaphore};
 use tokio::task::{spawn_blocking, spawn_local};
 use tokio::time::{sleep, timeout};
 use tsr_engine::fetch::{self, Fetched};
+use tsr_engine::log::{Short, Size};
 use tsr_engine::{Account, Delete, Engine, InfoHash, Place, Rules, Source, Status, Storage};
 use tsr_wire::json::Value;
 use tsr_wire::link::{Link, hex};
@@ -226,7 +227,7 @@ impl Library {
                 if let Err(error) = library.wake(&hash).await
                     && let Some(storage) = storage.upgrade()
                 {
-                    storage.fail(format_args!("{}", hex(&hash)), error);
+                    storage.fail(format_args!("the torrent cannot be opened"), error);
                 }
                 library.attend(&hash).await;
                 drop(turn);
@@ -385,6 +386,7 @@ impl Library {
             match entry.saved {
                 true => entry.rest(),
                 false => {
+                    tsr_engine::debug!("torrent {}: is forgotten, as it is not saved", Short(hash));
                     entries.remove(hash);
                 }
             }
@@ -515,7 +517,8 @@ impl Library {
             let open = open.map_err(|error| format!("cannot store the torrent: {error}"))?;
             storage = Some(Rc::new(open));
         }
-        self.with(&hash, |entry| {
+        let is_news = self.with(&hash, |entry| {
+            let is_news = entry.added == 0 || save && !entry.saved;
             entry.storage = entry.storage.take().or(storage);
             let mine = &mut entry.details;
             for (old, new) in [
@@ -532,9 +535,11 @@ impl Library {
             let now = now.map_or(0, |now| now.as_secs());
             entry.added = since.map_or(now, |since| since.min(now));
             entry.saved |= save;
+            is_news
         });
         if let Some(info) = status.and_then(|status| status.info) {
             self.files(&hash, &info);
+            self.tell_added(&hash, is_news);
             if save {
                 self.store(&hash).await?;
             }
@@ -552,6 +557,7 @@ impl Library {
                 entry.details.title = heading(&name);
             }
         });
+        self.tell_added(&hash, is_news);
         if save {
             self.store(&hash).await?;
         }
@@ -559,6 +565,31 @@ impl Library {
         self.search(hash);
         self.download(hash);
         Ok(())
+    }
+
+    /// Logs that a torrent was added, if that is news.
+    fn tell_added(&self, hash: &InfoHash, is_news: Option<bool>) {
+        self.with(hash, |entry| {
+            if is_news != Some(true) {
+                return;
+            }
+            let name = if entry.name.is_empty() {
+                entry.title()
+            } else {
+                &entry.name
+            };
+            let place = match &entry.storage {
+                Some(storage) => format!("to be stored at {}", storage.location()),
+                None if entry.saved => "saved".to_string(),
+                None => "until it is closed".to_string(),
+            };
+            // Of a magnet link it is not known yet.
+            let size = match entry.length {
+                0 => String::new(),
+                length => format!(" of {}", Size(length)),
+            };
+            tsr_engine::info!("torrent {}: added {name:?}{size}, {place}", Short(hash));
+        });
     }
 
     /// Has the files of a magnet link found, and saved if it is.
@@ -584,9 +615,10 @@ impl Library {
             let wanted = library.with(&hash, |entry| std::mem::take(&mut entry.searching));
             if found == Ok(true) {
                 if let Err(error) = library.store(&hash).await {
-                    tsr_engine::warning!("{}: {error}", hex(&hash));
+                    tsr_engine::error!("torrent {}: {error}", Short(&hash));
                 }
             } else if wanted == Some(true) {
+                tsr_engine::debug!("torrent {}: nobody has given its files", Short(&hash));
                 library.rest(&hash);
             }
         });
@@ -655,7 +687,8 @@ impl Library {
     }
 
     pub async fn save(&self, hash: &InfoHash) -> Result<(), String> {
-        self.with(hash, |entry| entry.saved = true);
+        let is_news = self.with(hash, |entry| !std::mem::replace(&mut entry.saved, true));
+        self.tell_added(hash, is_news);
         self.store(hash).await
     }
 
@@ -690,7 +723,7 @@ impl Library {
                     });
                     // It may have been saved meanwhile, as one that is not stored.
                     if let Err(error) = self.store(hash).await {
-                        tsr_engine::warning!("{}: {error}", hex(hash));
+                        tsr_engine::error!("torrent {}: {error}", Short(hash));
                     }
                     // Somebody may have opened it meanwhile.
                     self.attach(hash);
@@ -701,7 +734,9 @@ impl Library {
                 storage.forget().await;
             }
             self.engine.remove(hash);
-            self.entries.borrow_mut().remove(hash);
+            if let Some(entry) = self.entries.borrow_mut().remove(hash) {
+                tsr_engine::info!("torrent {}: removed {:?}", Short(hash), entry.title());
+            }
             self.viewed.remove(hash, None);
             removed = removed.and(self.store(hash).await);
         }
@@ -721,12 +756,12 @@ impl Library {
                 let library = Rc::clone(self);
                 spawn_local(async move {
                     if let Err(error) = library.save_viewed().await {
-                        tsr_engine::warning!("{error}");
+                        tsr_engine::error!("{error}");
                     }
                 });
             }
             Ok(false) => {}
-            Err(error) => tsr_engine::warning!("{}: {error}", hex(hash)),
+            Err(error) => tsr_engine::warning!("torrent {}: {error}", Short(hash)),
         }
     }
 

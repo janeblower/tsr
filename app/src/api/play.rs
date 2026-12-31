@@ -368,10 +368,12 @@ async fn give(
     match to.wait(app.library.engine.open(hash, at, part)).await? {
         Ok(reader) => {
             // Our page looks into a file to tell what it is; its player cannot send this.
-            if request.header("x-tsr").is_none() {
+            let film = request.header("x-tsr").is_none().then_some(&*file.path);
+            if film.is_some() {
                 app.library.watched(hash, number as u32);
             }
-            to.stream(head, reader, (*hash, number), end, hidden).await
+            let file = (*hash, number);
+            to.stream(head, reader, file, film, end, hidden).await
         }
         Err(OpenError::NotFound) => error(to, 404, "torrent not found").await,
         Err(OpenError::TooLarge) => error(to, 500, &OpenError::TooLarge.to_string()).await,

@@ -12,6 +12,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
+use tsr_engine::log::{self, Level};
 use tsr_engine::{Engine, Place, Rules};
 use tsr_wire::head::Request;
 use tsr_wire::json::{self, Value};
@@ -136,7 +137,9 @@ impl App {
         };
         self.check(changes, draft.settings())?;
         let ready = apply::prepare(draft.settings(), asked, &self.doors.borrow())?;
-        let changed = self.config.adopt(draft).await?.into_iter();
+        let changed = self.config.adopt(draft).await;
+        let changed = changed.inspect_err(|Failure(_, error)| tsr_engine::error!("{error}"));
+        let changed = changed?.into_iter();
         let named = changed.map(|name| match self.config.origin(name) {
             "session" => format!("{name} until a restart"),
             _ => name.to_string(),
@@ -261,7 +264,14 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
             return unauthorized(to).await;
         }
         // Lampa sends JSON without saying so: the type is not looked at.
-        let outcome = match json::parse(&body) {
+        let body = json::parse(&body);
+        if let Ok(body) = &body
+            && log::is_on(Level::Debug)
+        {
+            let text = |name| commands::text(body, name);
+            to.wish = format!(" {:?} {:?}", text("action"), text("hash"));
+        }
+        let outcome = match body {
             Ok(body) => match path {
                 "/torrents" if commands::text(&body, "action") == "list" => {
                     let list = commands::list_torrents(&app.library, commands::is_brief(&body));
@@ -335,6 +345,7 @@ async fn error(to: &mut Connection, status: u16, text: &str) -> io::Result<()> {
 }
 
 async fn fail(to: &mut Connection, head: Head, text: &str) -> io::Result<()> {
+    tsr_engine::debug!("http {}: is told: {text}", to.client());
     let mut body = String::new();
     Value::Object(vec![("error".to_string(), text.into())]).write(&mut body);
     raw(to, head, &body).await
@@ -385,7 +396,7 @@ async fn for_interface(
         "/api/log" => {
             // With the number of lines somebody has only those that came after them.
             let known = query.strip_prefix("after=").and_then(|it| it.parse().ok());
-            let (lines, count) = tsr_engine::log::since(known.unwrap_or(0));
+            let (lines, count) = log::since(known.unwrap_or(0));
             let head = Head::new(200)
                 .header("Content-Type", "text/plain; charset=utf-8")
                 .header("X-Log-Lines", count.to_string());
@@ -424,6 +435,7 @@ async fn for_interface(
         }
         let done = app.configure(to, request, &changes, &reset).await;
         if let Err(Failure(status, Invalid { key, text })) = done {
+            tsr_engine::debug!("settings are not changed: {key}: {text}");
             if status == 401 {
                 return unauthorized(to).await;
             }

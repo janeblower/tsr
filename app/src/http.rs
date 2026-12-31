@@ -2,10 +2,12 @@
 
 use std::fmt::Write as _;
 use std::io::{self, ErrorKind, IoSlice};
+use std::net::SocketAddr;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::time::{sleep, timeout};
+use tsr_engine::log::{Size, Took};
 use tsr_engine::{InfoHash, Reader};
 use tsr_wire::chunked::{Chunked, Next};
 use tsr_wire::head::{Error, Request};
@@ -71,6 +73,35 @@ pub struct Connection {
     /// A page made it that asks its user for the password itself.
     pub has_form: bool,
     body: Unread,
+    /// The status of the last answer and how many bytes went with it.
+    answered: (u16, u64),
+    /// For the log: what the body of the current request asks for.
+    pub wish: String,
+}
+
+/// A file that is given, until dropped.
+struct Giving<'a> {
+    place: &'a Place,
+    file: (InfoHash, usize),
+    /// Somebody watches it.
+    is_film: bool,
+    reader: Reader,
+    all: u64,
+}
+
+impl Giving<'_> {
+    fn given(&self) -> u64 {
+        self.all - self.reader.left()
+    }
+}
+
+impl Drop for Giving<'_> {
+    fn drop(&mut self) {
+        if self.is_film {
+            let waited = self.reader.waited();
+            self.place.end(self.file, self.given(), waited);
+        }
+    }
 }
 
 impl Connection {
@@ -83,6 +114,8 @@ impl Connection {
             open_to_sites: true,
             has_form: false,
             body: Unread::Length(0),
+            answered: (0, 0),
+            wish: String::new(),
         }
     }
 
@@ -103,7 +136,36 @@ impl Connection {
                 break;
             }
             patience = IDLE;
-            api::answer(app, self, &request).await?;
+            let (client, begun) = (self.place.client, Instant::now());
+            // Our page asks these all the time, and would read of little else.
+            let is_often = ["/api/status", "/api/log"];
+            let is_often = is_often.iter().any(|path| request.target.starts_with(path));
+            let Request { method, target, .. } = &request;
+            // Others are answered at once, or tell what they want in the body.
+            if method == "GET" && !is_often {
+                let said = |name, before| match request.header(name) {
+                    Some(value) => format!("{before}{:?}", String::from_utf8_lossy(value)),
+                    None => String::new(),
+                };
+                tsr_engine::debug!(
+                    "http {client}: asks {method} {target}{}{}",
+                    said("range", " range "),
+                    said("user-agent", " by ")
+                );
+            }
+            self.wish.clear();
+            let done = api::answer(app, self, &request).await;
+            let ((status, sent), wish) = (self.answered, &self.wish);
+            if !is_often || status != 200 {
+                let (sent, took) = (Size(sent), Took(begun.elapsed()));
+                tsr_engine::debug!(
+                    "http {client}: {method} {target}{wish} got {status}, {sent} in {took}"
+                );
+            }
+            if let Err(error) = &done {
+                tsr_engine::debug!("http {client}: is gone: {error}");
+            }
+            done?;
             // The rest of a body nobody read would pass for the next request.
             self.keep &= self.body == Unread::Length(0);
         }
@@ -116,6 +178,10 @@ impl Connection {
         };
         let _ = timeout(LINGER, drain).await;
         Ok(())
+    }
+
+    pub fn client(&self) -> SocketAddr {
+        self.place.client
     }
 
     /// Whether the address the client came to is still open.
@@ -202,6 +268,7 @@ impl Connection {
     }
 
     async fn refuse(&mut self, status: u16, text: &str) -> io::Result<Option<Request>> {
+        tsr_engine::debug!("http {}: refused with {status}: {text}", self.place.client);
         self.keep = false;
         self.bodiless = false;
         self.text(status, text).await?;
@@ -287,6 +354,7 @@ impl Connection {
         head.length = body.len() as u64;
         self.keep &= self.body == Unread::Length(0) && self.is_welcome();
         let body = if self.bodiless { &[] } else { body };
+        self.answered = (head.status, body.len() as u64);
         let (first, rest) = body.split_at(body.len().min(PART));
         let mut wire = self.encode(&head).into_bytes();
         wire.extend_from_slice(first);
@@ -297,23 +365,39 @@ impl Connection {
     /// A response with only a head: to `HEAD`, or one that has no body.
     pub async fn respond_head(&mut self, head: &Head) -> io::Result<()> {
         self.keep &= self.body == Unread::Length(0) && self.is_welcome();
+        self.answered = (head.status, 0);
         let wire = self.encode(head);
         self.write(wire.as_bytes()).await
     }
 
-    /// A response with everything `reader` has to give of a file, up to the place `end` in it.
+    /// A response with everything `reader` has to give of a file, up to the place `end` in it. With
+    /// the path of the file it is a film that somebody watches.
     pub async fn stream(
         &mut self,
         mut head: Head,
-        mut reader: Reader,
+        reader: Reader,
         file: (InfoHash, usize),
+        film: Option<&str>,
         end: u64,
         hidden: &[u64],
     ) -> io::Result<()> {
         head.length = reader.left();
         self.place.set_watched(Some(file));
         self.respond_head(&head).await?;
-        send(&mut self.socket, &mut reader, end, hidden).await?;
+        if let Some(path) = film {
+            self.place.begin(file, path);
+        }
+        let mut giving = Giving {
+            place: &self.place,
+            file,
+            is_film: film.is_some(),
+            all: reader.left(),
+            reader,
+        };
+        let sent = send(&mut self.socket, &mut giving.reader, end, hidden).await;
+        self.answered.1 = giving.given();
+        drop(giving);
+        sent?;
         self.place.set_watched(None);
         Ok(())
     }

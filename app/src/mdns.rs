@@ -285,6 +285,7 @@ impl Link {
     }
 
     fn leave(&self) {
+        tsr_engine::debug!("mdns: takes the server back at {}", self.network.name);
         if let Some(farewell) = self.responder.farewell() {
             self.send(&farewell);
         }
@@ -329,7 +330,7 @@ impl Announcement {
             Err(error) => {
                 if self.failed.insert(0) {
                     tsr_engine::warning!(
-                        "cannot announce the server: no list of networks: {error}"
+                        "mdns: cannot announce the server: no list of networks: {error}"
                     );
                 }
                 return;
@@ -356,7 +357,9 @@ impl Announcement {
                     Err(error) => {
                         if self.failed.insert(network.index) {
                             let name = network.name;
-                            tsr_engine::warning!("cannot announce the server at {name}: {error}");
+                            tsr_engine::warning!(
+                                "mdns: cannot announce the server at {name}: {error}"
+                            );
                         }
                         continue;
                     }
@@ -373,7 +376,9 @@ impl Announcement {
             self.failed.remove(&0);
         } else if self.failed.is_empty() {
             self.failed.insert(0);
-            tsr_engine::info!("not announced: no network has an address the server answers at");
+            tsr_engine::info!(
+                "mdns: not announced: no network has an address the server answers at"
+            );
         }
     }
 
@@ -386,7 +391,7 @@ impl Announcement {
             if !was_announced && link.responder.is_announced() {
                 let name = numbered(&self.offer.name, self.number);
                 let at = &link.network.name;
-                tsr_engine::info!("announced as \"{name}\" at {at}");
+                tsr_engine::info!("mdns: announced as {name:?} at {at}");
             }
         }
     }
@@ -436,8 +441,15 @@ impl Announcement {
         let link = &mut self.links[at];
         match link.responder.receive(&message, &strange, from, now) {
             Outcome::Nothing => {}
-            Outcome::Reply(packet) => send(&link.sockets[socket].0, &packet, from),
-            Outcome::Taken => self.rename(now),
+            Outcome::Reply(packet) => {
+                tsr_engine::debug!("mdns: {from} asks for us and is answered");
+                send(&link.sockets[socket].0, &packet, from);
+            }
+            Outcome::Taken => {
+                let name = numbered(&self.offer.name, self.number);
+                tsr_engine::debug!("mdns: {from} has the name {name:?} too, so ours gets a number");
+                self.rename(now);
+            }
         }
     }
 

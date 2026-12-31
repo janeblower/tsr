@@ -4,11 +4,12 @@
 use std::cell::Cell;
 use std::ops::Range;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::task::{JoinHandle, spawn_local, yield_now};
 use tokio::time::timeout;
 use tsr_engine::InfoHash;
+use tsr_engine::log::{Short, Size, Took};
 use tsr_wire::torrent::{BLOCK, File, Info};
 
 use crate::files::Files;
@@ -83,9 +84,14 @@ pub fn start(
         }))))
     })??;
     let library = Rc::clone(library);
+    let begun = Instant::now();
+    let (path, size) = (&info.files[file].path, Size(preload.planned));
+    tsr_engine::debug!("preload {}: {size} of {path:?}", Short(&hash));
     Some(spawn_local(async move {
         let [start, end] = parts.map(|part| read(&library, &hash, file, part, &preload.given));
         tokio::join!(start, end);
+        let (size, took) = (Size(preload.given.get()), Took(begun.elapsed()));
+        tsr_engine::debug!("preload {}: {size} came in {took}", Short(&hash));
         preload.running.set(false);
     }))
 }

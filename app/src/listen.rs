@@ -19,6 +19,7 @@ use tokio::time::{Instant, sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 use tsr_engine::InfoHash;
 use tsr_engine::fetch::cryptography;
+use tsr_engine::log::{Short, Size, Took};
 
 use crate::api::App;
 use crate::file;
@@ -33,6 +34,9 @@ const AGAIN: Duration = Duration::from_secs(60);
 /// A client that has said nothing for so long is asked by the system whether it is still there,
 /// and then so often. One that waits for data would otherwise be waited on forever.
 const PROBE: (Duration, Duration) = (Duration::from_secs(60), Duration::from_secs(10));
+/// Players open a connection for every jump, and some for every few seconds of a film: one that asks
+/// again within this time goes on with it.
+const PAUSE: Duration = Duration::from_secs(20);
 /// What may wait in a socket besides what is on its way.
 #[cfg(target_os = "linux")]
 const UNSENT: u32 = 128 << 10;
@@ -160,7 +164,7 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
             true => app.doors.borrow().acceptor.clone(),
             false => None,
         };
-        let place = Place::new(&app, client.ip());
+        let place = Place::new(&app, client);
         let id = place.id;
         let served = Rc::clone(&app);
         let task = tokio::task::spawn_local(async move {
@@ -172,7 +176,11 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
                 None => Socket::plain(stream),
                 Some(tls) => match timeout(HEAD, tls.accept(stream)).await {
                     Ok(Ok(stream)) => Socket::secret(stream),
-                    _ => return,
+                    failed => {
+                        let why = failed.map(|it| it.err());
+                        tsr_engine::debug!("http {client}: no TLS: {why:?}");
+                        return;
+                    }
                 },
             };
             // The client is gone or was told what is wrong.
@@ -191,7 +199,37 @@ pub struct Connections {
     next: u64,
     pub open: BTreeMap<u64, (Option<Instant>, AbortHandle)>,
     /// Those that a file is given over: to whom, and which of what torrent.
-    watched: BTreeMap<u64, (IpAddr, InfoHash, usize)>,
+    watched: BTreeMap<u64, Watched>,
+    /// For the log: those that were begun and not ended.
+    films: BTreeMap<Watched, Film>,
+}
+
+/// To whom which file of what torrent is given.
+type Watched = (IpAddr, InfoHash, usize);
+
+struct Film {
+    path: String,
+    begun: Instant,
+    /// Until when some of it was given.
+    last: Instant,
+    /// The connections it is given over, and how many there have been.
+    now: usize,
+    all: u64,
+    given: u64,
+    waited: Duration,
+}
+
+impl Film {
+    fn tell_end(&self, (client, hash, _): &Watched) {
+        tsr_engine::info!(
+            "torrent {}: {client} has left {:?} after {}, took {} and waited {}",
+            Short(hash),
+            self.path,
+            Took(self.last - self.begun),
+            Size(self.given),
+            Took(self.waited)
+        );
+    }
 }
 
 impl Connections {
@@ -204,6 +242,13 @@ impl Connections {
     /// A player that has several connections for one file is one viewer.
     pub fn viewers(&self) -> usize {
         self.watched.values().collect::<BTreeSet<_>>().len()
+    }
+
+    /// Logs the end of the films, as that of the server comes.
+    pub fn end_films(&mut self) {
+        for (watched, film) in std::mem::take(&mut self.films) {
+            film.tell_end(&watched);
+        }
     }
 
     /// Sees to it that there may be one more. The one that has asked for nothing the longest makes
@@ -226,13 +271,15 @@ impl Connections {
 pub struct Place {
     pub app: Rc<App>,
     id: u64,
-    client: IpAddr,
+    pub client: SocketAddr,
 }
 
 impl Place {
-    fn new(app: &Rc<App>, client: IpAddr) -> Place {
+    fn new(app: &Rc<App>, client: SocketAddr) -> Place {
         let id = app.connections.borrow().next;
         let app = Rc::clone(app);
+        // At `[::]` one of IPv4 looks like one of IPv6.
+        let client = SocketAddr::new(client.ip().to_canonical(), client.port());
         Place { app, id, client }
     }
 
@@ -240,9 +287,55 @@ impl Place {
     pub fn set_watched(&self, file: Option<(InfoHash, usize)>) {
         let watched = &mut self.app.connections.borrow_mut().watched;
         match file {
-            Some((hash, number)) => watched.insert(self.id, (self.client, hash, number)),
+            Some((hash, number)) => watched.insert(self.id, (self.client.ip(), hash, number)),
             None => watched.remove(&self.id),
         };
+    }
+
+    /// A film is given over this connection. Logged if it was not before.
+    pub fn begin(&self, (hash, number): (InfoHash, usize), path: &str) {
+        let watched = (self.client.ip(), hash, number);
+        let now = Instant::now();
+        let films = &mut self.app.connections.borrow_mut().films;
+        let film = films.entry(watched).or_insert_with(|| {
+            let (hash, client) = (Short(&hash), self.client.ip());
+            tsr_engine::info!("torrent {hash}: {client} watches {path:?}");
+            Film {
+                path: path.to_string(),
+                begun: now,
+                last: now,
+                now: 0,
+                all: 0,
+                given: 0,
+                waited: Duration::ZERO,
+            }
+        });
+        (film.now, film.all) = (film.now + 1, film.all + 1);
+    }
+
+    /// So much of a film was given over this connection, which had to wait for so long.
+    pub fn end(&self, (hash, number): (InfoHash, usize), given: u64, waited: Duration) {
+        let watched = (self.client.ip(), hash, number);
+        let films = &mut self.app.connections.borrow_mut().films;
+        let Some(film) = films.get_mut(&watched) else {
+            return;
+        };
+        (film.now, film.last) = (film.now - 1, Instant::now());
+        (film.given, film.waited) = (film.given + given, film.waited + waited);
+        // As the server ends it tells of all films by itself.
+        if film.now > 0 || self.app.stopping.get() {
+            return;
+        }
+        let (app, all) = (Rc::clone(&self.app), film.all);
+        tokio::task::spawn_local(async move {
+            sleep(PAUSE).await;
+            let films = &mut app.connections.borrow_mut().films;
+            if films.get(&watched).is_some_and(|film| film.all == all)
+                && let Some(film) = films.remove(&watched)
+            {
+                film.tell_end(&watched);
+            }
+        });
     }
 
     /// Says whether the client is one that has asked for nothing.

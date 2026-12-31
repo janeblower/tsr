@@ -4,6 +4,7 @@ use std::io;
 use std::path::Path;
 use std::time::Duration;
 
+use tokio::task::yield_now;
 use tokio::time::sleep;
 
 use crate::api::App;
@@ -20,7 +21,7 @@ pub async fn serve(directory: &Path, config: Config) -> Result<(), String> {
     if let Err(error) = config::try_to_write(&directory.join("new")) {
         let whose = whose(directory).unwrap_or_default();
         let directory = directory.display();
-        tsr_engine::warning!("nothing can be kept in {directory}: {error}{whose}");
+        tsr_engine::error!("nothing can be kept in {directory}: {error}{whose}");
     }
     stop().await;
     app.stopping.set(true);
@@ -91,6 +92,8 @@ async fn finish(app: &App) {
     let _settled = tokio::join!(app.library.settle(), app.config.settle());
     // Else those who ask for a torrent again and again would open it anew.
     app.connections.borrow_mut().close();
+    yield_now().await;
+    app.connections.borrow_mut().end_films();
     app.library.stop();
     let engine = &app.library.engine;
     let torrents = engine.list();
