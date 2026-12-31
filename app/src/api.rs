@@ -382,7 +382,15 @@ async fn for_interface(
     }
     match path {
         "/api/status" => return json(to, 200, &state::describe(app)).await,
-        "/api/log" => return to.text(200, &tsr_engine::log::recent()).await,
+        "/api/log" => {
+            // With the number of lines somebody has only those that came after them.
+            let known = query.strip_prefix("after=").and_then(|it| it.parse().ok());
+            let (lines, count) = tsr_engine::log::since(known.unwrap_or(0));
+            let head = Head::new(200)
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .header("X-Log-Lines", count.to_string());
+            return to.respond(head, lines.as_bytes()).await;
+        }
         "/api/sound" => return play::sound(app, to, query).await,
         _ => {}
     }

@@ -34,6 +34,8 @@ use std::process::ExitCode;
 
 use tokio::runtime::{Builder, LocalOptions};
 
+use tsr_engine::log;
+
 use config::Config;
 use options::{Command, USAGE};
 
@@ -64,18 +66,21 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    match run(&directory, config) {
+    let code = match run(&directory, config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            say(&error);
+            tsr_engine::error!("{error}");
             ExitCode::FAILURE
         }
-    }
+    };
+    log::finish();
+    code
 }
 
 /// Unlike `eprintln!` it does not panic when nobody can be told.
 fn say(error: &str) {
-    let _ = writeln!(io::stderr(), "tsr: {error}");
+    log::finish();
+    let _ = writeln!(io::stderr(), "tsr: {}", log::mask(error));
 }
 
 fn run(directory: &Path, config: Config) -> Result<(), String> {

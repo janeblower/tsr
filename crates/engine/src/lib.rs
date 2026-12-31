@@ -5,7 +5,8 @@
 //! `peer` receives them. `keeper` takes whole pieces from the cache to `storage`. `state` has all
 //! that these share.
 //!
-//! All of it but `keystream` and `hasher` runs on one thread, in the tasks of a [`tokio::runtime::LocalRuntime`].
+//! All of it but `keystream`, `hasher` and the writing of `log` runs on one thread, in the tasks of
+//! a [`tokio::runtime::LocalRuntime`].
 
 mod address;
 mod announce;
