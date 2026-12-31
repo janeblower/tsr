@@ -137,7 +137,7 @@ function Section(props: SectionProps): JSX.Element {
     return parts.join(" · ");
   };
   return (
-    <details open={open()} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details class="fold" open={open()} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <Icon name="down" />
         <h3>{props.title}</h3>

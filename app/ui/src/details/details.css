@@ -142,7 +142,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
 }
-.details .files summary {
+.fold summary {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -154,15 +154,42 @@
   list-style: none;
   cursor: pointer;
 }
-.details .files summary::-webkit-details-marker {
+.fold summary::-webkit-details-marker {
   display: none;
 }
-.details .files summary h3 {
+.fold summary h3 {
   flex: 0 1 auto;
   min-width: 0;
 }
-.details .files details:not([open]) summary .icon {
+.fold:not([open]) summary .icon {
   transform: rotate(-90deg);
+}
+.inside {
+  display: grid;
+  gap: 0.5rem;
+}
+.tracks h4 {
+  margin: 0.7rem 0.75rem 0.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.tracks li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+.tracks bdi {
+  flex: 1;
+  min-width: 60%;
+  overflow-wrap: anywhere;
+}
+.tracks .unheard {
+  flex-basis: 100%;
+  color: var(--warn);
+  font-size: 0.85rem;
 }
 .file {
   padding-left: 3px;

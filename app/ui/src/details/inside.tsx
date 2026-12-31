@@ -1,10 +1,11 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { readBytes } from "../api.ts";
 import { clock } from "../format.ts";
 import { lang } from "../i18n.ts";
 import type { TorrentFile } from "../types.ts";
+import { Icon } from "../ui/icons.tsx";
 import { extension, plays } from "./media.ts";
 import type { AudioTrack, MediaInfo, Track } from "./media-info.ts";
 import { isKnown, missing, readMedia, resolution } from "./media-info.ts";
@@ -87,45 +88,79 @@ function summary({ video, audio, duration }: MediaInfo): string {
   return [picture, video?.codec ?? audio[0]?.codec, time].filter(Boolean).join(" · ");
 }
 
-/** Each by its language, name and codec: `Русский Дубляж AC-3 5.1`. */
-const told = (tracks: ReadonlyArray<Track | AudioTrack>): string =>
-  tracks
-    .map((track) =>
-      [
-        track.language && languageName(track.language),
-        track.name,
-        track.codec,
-        "channels" in track && t().channels(track.channels),
-        // If it is all of them, the warning says so.
-        isUnheard(track) && !tracks.every(isUnheard) && `(${t().unheard})`,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    )
-    .join(", ");
-
 const isUnheard = (track: Track): boolean => track.type !== undefined && !plays(track.type);
+
+/** `AC-3 5.1` */
+const format = (track: Track | AudioTrack): string =>
+  [track.codec, "channels" in track && t().channels(track.channels)].filter(Boolean).join(" ");
+
+type TracksProps = { title: string; tracks: ReadonlyArray<Track | AudioTrack> };
+
+/** A film may have dozens, so they are folded, and stand by language. */
+function Tracks(props: TracksProps): JSX.Element {
+  const languages = (): Array<[string, Array<Track | AudioTrack>]> => {
+    const found = new Map<string, Array<Track | AudioTrack>>();
+    for (const track of props.tracks) {
+      const name = track.language ? languageName(track.language) : "";
+      found.set(name, [...(found.get(name) ?? []), track]);
+    }
+    return [...found];
+  };
+  // If it is all of them, the warning says so.
+  const some = (): boolean => !props.tracks.every(isUnheard);
+  return (
+    <details class="fold tracks">
+      <summary>
+        <Icon name="down" />
+        <h3>
+          {props.title} <span class="muted">{props.tracks.length}</span>
+        </h3>
+        <span class="muted">
+          {languages()
+            .map(([name]) => name)
+            .filter(Boolean)
+            .join(", ")}
+        </span>
+      </summary>
+      <For each={languages()}>
+        {([language, tracks]) => (
+          <>
+            <Show when={language}>
+              <h4>{language}</h4>
+            </Show>
+            <ul>
+              <For each={tracks}>
+                {(track) => (
+                  <li>
+                    {/* A name may turn the direction of what follows it. */}
+                    <bdi>{track.name || t().unnamed}</bdi>
+                    <span class="muted">{format(track)}</span>
+                    <Show when={some() && isUnheard(track)}>
+                      <span class="unheard">{t().unheard}</span>
+                    </Show>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </>
+        )}
+      </For>
+    </details>
+  );
+}
 
 /** What is inside a file; nothing until it is known. */
 export function Inside(props: { inside: InsideOf }): JSX.Element {
   return (
     <Show when={props.inside.media()}>
       {(media) => (
-        <div class="note">
-          <p>{summary(media())}</p>
-          <Show when={told(media().audio)}>
-            {(text) => (
-              <p>
-                {t().sound}: {text()}
-              </p>
-            )}
+        <div class="inside">
+          <p class="note">{summary(media())}</p>
+          <Show when={media().audio.length > 0}>
+            <Tracks title={t().sound} tracks={media().audio} />
           </Show>
-          <Show when={told(media().subtitles)}>
-            {(text) => (
-              <p>
-                {t().subtitles}: {text()}
-              </p>
-            )}
+          <Show when={media().subtitles.length > 0}>
+            <Tracks title={t().subtitles} tracks={media().subtitles} />
           </Show>
         </div>
       )}
