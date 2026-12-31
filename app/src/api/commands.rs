@@ -486,6 +486,8 @@ mod tests {
                 )
             };
             server.ask(play("HEAD", 1)).await;
+            let look = play("GET", 1).replace("Range:", "X-TSR: 1\r\nRange:");
+            assert_eq!(server.ask(look).await.1.len(), 8);
             let none = Value::Array(Vec::new());
             assert_eq!(command(&server, "/viewed", &list).await, none);
             for _ in 0..2 {

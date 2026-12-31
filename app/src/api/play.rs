@@ -285,7 +285,10 @@ async fn give(
     }
     match to.wait(app.library.engine.open(hash, at, part)).await? {
         Ok(reader) => {
-            app.library.watched(hash, number as u32);
+            // Our page looks into a file to tell what it is; its player cannot send this.
+            if request.header("x-tsr").is_none() {
+                app.library.watched(hash, number as u32);
+            }
             to.stream(head, reader).await
         }
         Err(OpenError::NotFound) => error(to, 404, "torrent not found").await,
