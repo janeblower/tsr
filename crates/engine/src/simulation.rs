@@ -875,7 +875,7 @@ fn seeks_do_not_wait_for_peers_too_slow_to_be_known() {
         let start = world.now;
         world.watch(player, 256, PATIENCE);
         let time = world.now - start;
-        assert!(time <= 600 * MS, "4 MiB took {time:?}");
+        assert!(time <= 450 * MS, "4 MiB took {time:?}");
         world.stop(player);
     }
 }

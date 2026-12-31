@@ -4,7 +4,7 @@ use super::*;
 
 /// This much ahead of a reader is asked for before the start of the piece it has jumped into,
 /// which only the hash needs.
-const URGENT: u64 = 4 << 20;
+pub(super) const URGENT: u64 = 4 << 20;
 /// What a reader comes to within this time is urgent.
 const ZONE: Duration = Duration::from_secs(3);
 

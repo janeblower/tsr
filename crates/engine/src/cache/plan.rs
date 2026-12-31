@@ -1,5 +1,6 @@
 //! Which pieces have a place: the windows of the readers, and what goes to make room for them.
 
+use super::pick::URGENT;
 use super::reader::KNOWN;
 use super::*;
 
@@ -293,6 +294,15 @@ impl Cache {
                     let awaited = if absent { self.slots_of(key) } else { 0 };
                     self.awaited -= awaited;
                     self.make_room(key, ahead, victims);
+                    // What it comes to soon goes before what lies far ahead.
+                    let near = self.span(key).start < ahead.start + URGENT;
+                    while near
+                        && !self.room(key, ahead)
+                        && let Some(victim) = self.farthest(key, false)
+                        && self.distance(victim, false) > URGENT
+                    {
+                        self.evict(victim);
+                    }
                     if !self.room(key, ahead) {
                         self.awaited += awaited;
                         return false;
