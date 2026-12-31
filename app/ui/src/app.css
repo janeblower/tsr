@@ -1,3 +1,11 @@
+:root {
+  --side: max(1rem, env(safe-area-inset-left), env(safe-area-inset-right));
+}
+@media (max-width: 480px) {
+  :root {
+    --side: 0.75rem;
+  }
+}
 .top {
   position: sticky;
   z-index: 10;
@@ -6,7 +14,7 @@
   align-items: center;
   gap: 0.15rem;
   height: 3.25rem;
-  padding: 0 max(1rem, calc((100vw - 90rem) / 2 + 1rem));
+  padding: 0 max(var(--side), calc((100vw - 90rem) / 2 + 1rem));
   border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
@@ -50,7 +58,7 @@
 main {
   max-width: 90rem;
   margin: 0 auto;
-  padding: 1.25rem 1rem 4rem;
+  padding: 1.25rem var(--side) 4rem;
 }
 .page {
   display: grid;
@@ -78,9 +86,17 @@ main {
   max-width: none;
   margin: 0;
 }
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .top {
-    padding: 0 0.75rem;
+    height: calc(var(--target) + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+    transition: transform 0.18s;
+  }
+  .top.away {
+    transform: translateY(-100%);
+  }
+  .top:has(:focus-visible) {
+    transform: none;
   }
   .offline span {
     position: absolute;
@@ -88,6 +104,30 @@ main {
     clip-path: inset(50%);
   }
   main {
-    padding: 1rem 0.75rem 4rem;
+    padding-top: 0.6rem;
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+  .page,
+  .bones {
+    gap: 0.8rem;
+  }
+  /* The first thing to do on a page is under the thumb. */
+  .torrents > .head > .primary,
+  .details > .head > .actions > .primary {
+    position: fixed;
+    z-index: 9;
+    right: var(--side);
+    bottom: calc(1rem + env(safe-area-inset-bottom));
+    min-height: 3.25rem;
+    padding: 0.35rem 1.4rem 0.35rem 1.1rem;
+    border-radius: 1.7rem;
+    box-shadow: var(--shadow);
+  }
+  .details > .head > .actions > .primary {
+    left: var(--side);
+    max-width: none;
+  }
+  .notices {
+    bottom: calc(5.2rem + env(safe-area-inset-bottom));
   }
 }

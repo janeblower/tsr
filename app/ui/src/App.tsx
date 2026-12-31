@@ -30,6 +30,9 @@ function leaving(event: BeforeUnloadEvent): void {
 
 export function App(): JSX.Element {
   const [settings, setSettings] = createSignal(false);
+  /** Read further down, a phone needs no header; it is back as soon as the page goes up. */
+  const [away, setAway] = createSignal(false);
+  let height = 0;
   let main: HTMLElement | undefined;
 
   const moved = (): void => {
@@ -37,13 +40,23 @@ export function App(): JSX.Element {
     setSettings(false);
   };
 
+  const scrolled = (): void => {
+    const now = window.scrollY;
+    if (Math.abs(now - height) > 8) {
+      setAway(now > height && now > 60);
+      height = now;
+    }
+  };
+
   onSettled(() => {
+    window.addEventListener("scroll", scrolled, { passive: true });
     window.addEventListener("hashchange", moved);
     window.addEventListener("beforeunload", leaving);
     window.addEventListener("keydown", notePress, true);
     window.addEventListener("pointerdown", notePress, true);
     window.addEventListener("keydown", walkWithArrows);
     return () => {
+      window.removeEventListener("scroll", scrolled);
       window.removeEventListener("hashchange", moved);
       window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("keydown", notePress, true);
@@ -88,7 +101,7 @@ export function App(): JSX.Element {
 
   return (
     <>
-      <header class="top">
+      <header class={["top", { away: away() }]}>
         <a class="brand" href={TORRENTS}>
           <Icon name="play" />
           TSR
