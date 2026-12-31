@@ -258,9 +258,11 @@ export function Details(props: { hash: string }): JSX.Element {
                 <FileDialog
                   torrent={torrent()}
                   file={shown.file}
+                  files={files() ?? []}
+                  episodes={watchable()}
                   play={shown.play}
-                  time={viewed().get(shown.file.id) ?? 0}
-                  onTime={(seconds, parting) => void left(shown.file.id, seconds, parting)}
+                  times={viewed()}
+                  onTime={(file, seconds, parting) => void left(file.id, seconds, parting)}
                   onPreload={() => void poll.refresh()}
                   onClose={() => {
                     setOpened(undefined);

@@ -13,7 +13,7 @@ export const letsGo = (pulled: number, height: number, ms: number): boolean => p
 
 /** Whether the finger is free to pull: what lies under it is not scrolled, and has no use for the movement. */
 function isFree(target: Element, sheet: Element): boolean {
-  if (target.closest("dialog") !== sheet || document.fullscreenElement || target.closest("video, input[type=range]")) {
+  if (target.closest("dialog") !== sheet || document.fullscreenElement || target.closest(".player, input[type=range]")) {
     return false;
   }
   if (target.closest(".sheet > header")) {

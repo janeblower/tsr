@@ -624,3 +624,7 @@ textarea.input {
     background: HighlightText !important;
   }
 }
+/* It is there to be read aloud from, but without words it takes no place. */
+.note:empty {
+  position: absolute;
+}

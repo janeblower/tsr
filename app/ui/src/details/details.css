@@ -181,18 +181,6 @@
   background: var(--swatch);
 }
 
-.details .dialog:has(.player) {
-  width: min(70rem, calc(100vw - 1.5rem));
-}
-.details .player {
-  display: block;
-  width: 100%;
-  /* The buttons under it stay in sight, unless that leaves too little of the film. */
-  max-height: calc(100vh - 17rem);
-  max-height: max(100vh - 17rem, 65vh);
-  background: #000;
-}
-
 /* As high while it is not known yet, so that the buttons under it stay where they are. */
 .inside > p,
 .inside summary {

@@ -4,7 +4,7 @@ import { handOver, launch } from "../nav.ts";
 import { Button, LinkButton } from "../ui/button.tsx";
 import { Menu } from "../ui/menu.tsx";
 import type { Player } from "./media.ts";
-import { chosenPlayer, choosePlayer, players, playsHere } from "./media.ts";
+import { chosenPlayer, choosePlayer, players } from "./media.ts";
 import { t } from "./text.ts";
 
 const opens = (name: Player["name"]): string => (name === "app" ? t().openInApp : t().openIn(name));
@@ -14,77 +14,82 @@ type PlayersProps = {
   path: string;
   /** Where it was left, in seconds. */
   time: number;
-  /** Whether it is played here already. */
-  playing: boolean;
+  /** Whether this browser may play it. */
+  here: boolean;
+  /** Whether it does so already. */
+  playing?: boolean;
+  /** Whether it would do better in a player. */
+  elsewhere?: boolean;
   onHere: () => void;
   /** A player gets it. */
-  onAway: () => void;
+  onAway?: () => void;
+  /** What the button says, if not where it opens. */
+  children?: JSX.Element;
 };
 
 /** One button to watch a file, and a menu of the other ways: the one taken there is on the button from then on. */
 export function Players(props: PlayersProps): JSX.Element {
-  const here = (): boolean => playsHere(props.path);
   const all = (): Array<Player> => players(props.url, props.path, navigator.userAgent, props.time);
   const chosen = (): Player | undefined => chosenPlayer(props.url, props.path, props.time);
-  /** None if the browser is to play it, or if there are several and none was chosen. */
-  const main = (): Player | undefined => chosen() ?? (!here() && all().length === 1 ? all()[0] : undefined);
+  /** None if the browser is to play it. */
+  const main = (): Player | undefined => chosen() ?? (!props.here || props.playing || props.elsewhere ? all()[0] : undefined);
+  const mayStart = (): boolean => props.here && !props.playing;
   return (
-    <>
-      <Show
-        when={main()}
-        fallback={
-          <Show when={here() && !props.playing}>
+    <Show when={main() ?? mayStart()}>
+      <div class="split">
+        <Show
+          when={main()}
+          fallback={
             <Button kind="primary" icon="play" autofocus onClick={() => props.onHere()}>
-              {t().watchHere}
+              {props.children ?? t().watchHere}
             </Button>
-          </Show>
-        }
-      >
-        {(player) => (
-          <LinkButton
-            kind="primary"
-            icon="external"
-            autofocus
-            href={player().href}
-            onClick={() => {
-              handOver();
-              props.onAway();
-            }}
-          >
-            {opens(player().name)}
-          </LinkButton>
-        )}
-      </Show>
-      <Show when={all().length + (here() ? 1 : 0) > 1}>
-        <Menu
-          icon="external"
-          label={t().choosePlayer}
-          text={main() ? t().otherPlayer : t().openInPlayer}
-          items={[
-            ...all().map((player) => ({
-              label: opens(player.name),
-              checked: player.name === main()?.name,
-              onSelect: () => {
-                choosePlayer(player.name);
-                props.onAway();
-                launch(player.href);
-              },
-            })),
-            ...(here()
-              ? [
-                  {
-                    label: t().watchHere,
-                    checked: main() === undefined,
-                    onSelect: () => {
-                      choosePlayer();
-                      props.onHere();
+          }
+        >
+          {(player) => (
+            <LinkButton
+              kind={props.playing && !props.elsewhere ? "plain" : "primary"}
+              icon="external"
+              autofocus
+              href={player().href}
+              onClick={() => {
+                handOver();
+                props.onAway?.();
+              }}
+            >
+              {props.children ?? opens(player().name)}
+            </LinkButton>
+          )}
+        </Show>
+        <Show when={all().length + (mayStart() ? 1 : 0) > 1}>
+          <Menu
+            icon="down"
+            label={t().where}
+            items={[
+              ...(mayStart()
+                ? [
+                    {
+                      label: t().watchHere,
+                      checked: !main(),
+                      onSelect: () => {
+                        choosePlayer();
+                        props.onHere();
+                      },
                     },
-                  },
-                ]
-              : []),
-          ]}
-        />
-      </Show>
-    </>
+                  ]
+                : []),
+              ...all().map((player) => ({
+                label: opens(player.name),
+                checked: player.name === main()?.name,
+                onSelect: () => {
+                  choosePlayer(player.name);
+                  props.onAway?.();
+                  launch(player.href);
+                },
+              })),
+            ]}
+          />
+        </Show>
+      </div>
+    </Show>
   );
 }

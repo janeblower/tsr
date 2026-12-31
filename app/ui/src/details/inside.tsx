@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { readBytes } from "../api.ts";
 import { clock } from "../format.ts";
 import { lang } from "../i18n.ts";
@@ -26,32 +26,35 @@ export type InsideOf = {
   sure: Accessor<boolean>;
 };
 
-/** Looks into a file while the component lives. */
-export function createInside(hash: string, file: TorrentFile): InsideOf {
-  const key = `${hash}/${file.id}`;
-  const size = file.length ?? 0;
-  const [media, setMedia] = createSignal(known.get(key));
-  const [asking, setAsking] = createSignal(!known.has(key) && size > 0 && READABLE.test(extension(file.path)));
-  const look = async (signal: AbortSignal): Promise<void> => {
-    let found: MediaInfo | undefined;
+/** Looks into each file that `file` gives, while the component lives. */
+export function createInside(hash: string, file: Accessor<TorrentFile>): InsideOf {
+  const keyOf = (one: TorrentFile): string => `${hash}/${one.id}`;
+  const isWorth = (one: TorrentFile): boolean => !known.has(keyOf(one)) && (one.length ?? 0) > 0 && READABLE.test(extension(one.path));
+  /** The last one that was looked into, or given up. */
+  const [done, setDone] = createSignal<string | undefined>();
+  const media = (): MediaInfo | undefined => {
+    done();
+    return known.get(keyOf(file()));
+  };
+  const asking = (): boolean => done() !== keyOf(file()) && isWorth(file());
+  const look = async (one: TorrentFile, signal: AbortSignal): Promise<void> => {
     try {
-      found = await readMedia((from, to) => readBytes(hash, file, from, to, signal), size);
+      const found = await readMedia((from, to) => readBytes(hash, one, from, to, signal), one.length ?? 0);
+      if (found) {
+        known.set(keyOf(one), found);
+      }
     } catch {
       // No peers yet, or a broken file. It plays or fails without this.
     }
-    if (found) {
-      known.set(key, found);
-      setMedia(found);
-    }
-    setAsking(false);
+    setDone(keyOf(one));
   };
-  onSettled(() => {
-    if (!asking()) {
+  createEffect(file, (one) => {
+    if (!isWorth(one)) {
       return undefined;
     }
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), PATIENCE_MS);
-    void look(abort.signal);
+    void look(one, abort.signal);
     return () => {
       clearTimeout(timer);
       abort.abort();

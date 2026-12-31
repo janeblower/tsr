@@ -22,7 +22,7 @@
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   color-scheme: light;
 }
-:root[data-theme="dark"] {
+[data-theme="dark"] {
   --bg: #161210;
   --surface: #1f1a17;
   --sunk: #0e0b0a;

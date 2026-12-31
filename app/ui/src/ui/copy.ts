@@ -26,11 +26,11 @@ export async function copyText(text: string): Promise<boolean> {
   return copied;
 }
 
-/** Copies a text and says so. */
-export async function copyAndTell(text: string): Promise<void> {
+/** Copies a text and says so; under an open dialog a notice is not seen, so it may take the words itself. */
+export async function copyAndTell(text: string, tell?: (words: string) => void): Promise<void> {
   if (await copyText(text)) {
-    notify(t().copied);
+    (tell ?? notify)(t().copied);
   } else {
-    notifyError(`${t().notCopied}: ${text}`);
+    (tell ?? notifyError)(`${t().notCopied}: ${text}`);
   }
 }

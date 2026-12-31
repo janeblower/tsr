@@ -1,0 +1,283 @@
+.dialog.film {
+  width: min(70rem, calc(100vw - 1.5rem));
+}
+.player {
+  position: relative;
+  overflow: hidden;
+  /* From edge to edge of the dialog. */
+  width: calc(100% + 2.4rem);
+  margin: 0 -1.2rem;
+  height: 50vh;
+  color: var(--ink);
+  background: #000;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@supports (aspect-ratio: 1) {
+  .player {
+    height: auto;
+    aspect-ratio: 16 / 9;
+    /* The buttons under it stay in sight, unless that leaves too little of the film. */
+    max-height: max(100vh - 17rem, 65vh);
+  }
+}
+.player.sound {
+  height: 9rem;
+  aspect-ratio: auto;
+}
+.player:fullscreen {
+  width: 100%;
+  margin: 0;
+  max-height: none;
+}
+.player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: manipulation;
+}
+.player video:focus-visible {
+  outline-offset: -3px;
+}
+/* Subtitles make room for the controls. */
+.player:not(.asleep) video::-webkit-media-text-track-container {
+  transform: translateY(-5.5rem);
+}
+.player.asleep {
+  cursor: none;
+}
+.player.asleep video:focus-visible {
+  outline: none;
+}
+
+.player .about,
+.player .state,
+.player .offer {
+  z-index: 1;
+}
+.player .about,
+.player .controls {
+  position: absolute;
+  right: 0;
+  left: 0;
+  transition: opacity 0.2s;
+}
+.player .about {
+  top: 0;
+  display: block;
+  min-height: 3rem;
+  padding: 0.5rem 1rem 1.5rem;
+  background: linear-gradient(#000c, #0000);
+  font-size: 0.9rem;
+  pointer-events: none;
+}
+.player .title {
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+.player .controls {
+  bottom: 0;
+  padding: 1.5rem 0.5rem 0.25rem;
+  background: linear-gradient(#0000, #000c 60%);
+}
+.player.asleep .about,
+.player.asleep .controls {
+  opacity: 0;
+  pointer-events: none;
+}
+.player .buttons,
+.player .main,
+.player .volume {
+  display: flex;
+  align-items: center;
+}
+.player .button.square {
+  width: 2.95rem;
+  height: 2.95rem;
+}
+.player .button.quiet[aria-pressed="true"] {
+  background: transparent;
+}
+@media (hover: hover) {
+  .player .button.quiet:hover:enabled {
+    background: #fff3;
+  }
+}
+.player .time {
+  flex: 1;
+  padding: 0 0.5rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.player .volume .slider {
+  width: 6rem;
+  margin-right: 0.5rem;
+}
+.player .slider {
+  --passed: var(--accent);
+}
+.player .slider::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  box-shadow: none;
+}
+.player .slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  box-shadow: none;
+}
+.player .volume .slider {
+  background: linear-gradient(to right, var(--ink) calc(8px + (100% - 16px) * var(--at)), #fff4 0) center / 100% 0.25rem no-repeat;
+}
+
+.player .seek {
+  position: relative;
+  margin: 0 0.5rem;
+  cursor: pointer;
+  /* A finger moves the time, not the page. */
+  touch-action: none;
+}
+.player .seek .slider {
+  height: 2.95rem;
+  background: linear-gradient(
+      to right,
+      var(--accent) calc(8px + (100% - 16px) * var(--at)),
+      #fff9 0 calc(8px + (100% - 16px) * var(--loaded)),
+      #fff4 0
+    )
+    center / 100% 0.3rem no-repeat;
+  pointer-events: none;
+}
+.player .pointed {
+  position: absolute;
+  bottom: 2.4rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 0.9rem;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.player .state {
+  position: absolute;
+  top: calc(50% - 3.4rem);
+  right: 0;
+  left: 0;
+  display: grid;
+  justify-items: center;
+  gap: 0.4rem;
+  padding: 0 1rem;
+  text-align: center;
+  pointer-events: none;
+}
+.player .state > * {
+  /* A short wait is not worth a word. */
+  animation: appear 0.3s 0.4s both;
+}
+.player .state > :last-child {
+  padding: 0.1rem 0.6rem;
+  border-radius: var(--radius);
+  background: #000a;
+}
+.player .state .ring {
+  width: 3.5rem;
+  height: 3.5rem;
+  border-width: 3px;
+  border-color: var(--accent) #fff6 #fff6;
+  background: #0006;
+  animation:
+    turn 0.9s linear infinite,
+    appear 0.3s 0.4s both;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .player .state .ring {
+    animation-duration: 4s, 0s;
+  }
+}
+
+.player .offer {
+  position: absolute;
+  right: 1rem;
+  bottom: 7rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: calc(100% - 2rem);
+}
+.player .offer > span {
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius);
+  background: #000a;
+}
+.player .offer .button.quiet {
+  background: #000a;
+}
+.player .offer .button {
+  min-height: 2.95rem;
+  min-width: 0;
+}
+.player.asleep .offer {
+  bottom: 1rem;
+}
+
+/* A remote has the volume, and so has a phone. */
+:root[data-tv] .player .volume {
+  display: none;
+}
+@media (hover: none) {
+  .player .volume {
+    display: none;
+  }
+  /* Under the thumbs, in the middle of the picture. */
+  :root:not([data-tv]) .player .controls {
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    background: linear-gradient(#0006 40%, #000c);
+    pointer-events: none;
+  }
+  :root:not([data-tv]) .player:not(.asleep) .controls > * {
+    pointer-events: auto;
+  }
+  :root:not([data-tv]) .player .main {
+    position: absolute;
+    top: calc(50% - 2.4rem);
+    left: 50%;
+    gap: 1.5rem;
+    transform: translate(-50%, -50%);
+  }
+  :root:not([data-tv]) .player .main > :nth-child(2) {
+    order: -1;
+  }
+  :root:not([data-tv]) .player .main .icon {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+  :root:not([data-tv]) .player .state {
+    top: calc(50% - 4.15rem);
+    font-size: 0.85rem;
+  }
+  /* The middle is taken, and there is no room for words. */
+  :root:not([data-tv]) .player .offer {
+    top: 0.4rem;
+    right: 0.5rem;
+    bottom: auto;
+  }
+  :root:not([data-tv]) .player .offer > span {
+    display: none;
+  }
+}
+
+/* At the edge it would be narrower than its words. */
+.player .popup {
+  width: max-content;
+}

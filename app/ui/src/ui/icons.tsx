@@ -27,6 +27,11 @@ const PATHS = {
   more: "M12 4.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zM12 11.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1zM12 18.5a.5.5 0 1 0 0 1 .5.5 0 0 0 0-1z",
   music: "M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z",
   peers: "M9 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM2.5 20a6.5 6.5 0 0 1 13 0M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5a6.5 6.5 0 0 1 3.5 5.5",
+  mute: "M3.5 9.5v5H7l5 4.5V5L7 9.5zM16 9.5l5 5M21 9.5l-5 5",
+  narrow: "M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5",
+  next: "M6 5v14l9-7zM18.5 5v14",
+  pause: "M8 5v14M16 5v14",
+  picture: "M3 5h18v14H3zM12.5 12h5v3.5h-5z",
   play: "M7 4.5v15l12-7.5z",
   reset: "M4 12a8 8 0 1 0 2.4-5.7M4 3v5h5",
   rewind: "M11 6l-6 6 6 6M19 6l-6 6 6 6",
@@ -34,10 +39,13 @@ const PATHS = {
   search: "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM15.5 15.5 20 20",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
   signout: "M10 4H4v16h6M9 12h11M16 8l4 4-4 4",
+  sound: "M3.5 9.5v5H7l5 4.5V5L7 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11",
   stop: "M12 3v9M6.5 6.5a8 8 0 1 0 11 0",
+  subtitles: "M3 5h18v14H3zM6.5 11h3.5M13.5 11h4M6.5 15h6M16 15h1.5",
   system: "M3 5h18v11H3zM8 20h8M12 16v4",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   upload: "M12 16V5M7 9.5l5-5 5 5M5 20h14",
+  wide: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
 };
 
 export type IconName = keyof typeof PATHS;

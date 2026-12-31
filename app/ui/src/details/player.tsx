@@ -1,137 +1,50 @@
 import type { JSX } from "@solidjs/web";
-import { createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js";
-import { baseName, errorMessage, playlistUrl, preloadFile, streamUrl } from "../api.ts";
-import { clock } from "../format.ts";
+import { createSignal, flush, onCleanup, Show, untrack } from "solid-js";
+import { baseName, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../api.ts";
 import { stateOf, troubleOf } from "../torrent.ts";
 import type { Torrent, TorrentFile } from "../types.ts";
-import { Button, LinkButton } from "../ui/button.tsx";
-import { CopyButton } from "../ui/copy-button.tsx";
+import { LinkButton } from "../ui/button.tsx";
+import { copyAndTell } from "../ui/copy.ts";
 import { Dialog } from "../ui/dialog.tsx";
 import { focusable, focusIfLost } from "../ui/focus.ts";
+import type { MenuItem } from "../ui/menu.tsx";
+import { Menu } from "../ui/menu.tsx";
 import { notify, notifyError } from "../ui/notice.tsx";
+import { save } from "../ui/save.ts";
 import { ErrorNote } from "../ui/status.tsx";
 import { createInside, Inside } from "./inside.tsx";
-import { extension, kind, playsHere, resumeAt } from "./media.ts";
+import { extension, kind, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
 import { t } from "./text.ts";
+import type { Lack } from "./video.tsx";
+import { Video } from "./video.tsx";
 
-/** How often the place is kept while a film goes on, in seconds. */
-const KEEP = 15;
-
-type VideoProps = {
-  src: string;
-  /** Where it was left. */
-  time: number;
-  onTime: (seconds: number, parting: boolean) => void;
-  /** Tells where it broke off, or nothing if it never began. */
-  onError: (seconds?: number) => void;
-  onBelow: () => void;
-};
-
-function Video(props: VideoProps): JSX.Element {
-  let video: HTMLVideoElement | undefined;
-  // Where it was left when it was opened: `time` follows what is kept.
-  const start = untrack(() => props.time);
-  const [resumed, setResumed] = createSignal(0);
-  /** The place kept last; none until the film is where it was left. */
-  let kept: number | undefined;
-  const keep = (parting = false): void => {
-    if (video === undefined || kept === undefined) {
-      return;
-    }
-    const place = resumeAt(video.currentTime, video.duration);
-    // The server may have been away, and there is no next time.
-    if (Math.abs(place - kept) >= 1 || (parting && kept !== start)) {
-      kept = place;
-      props.onTime(place, parting);
-    }
-  };
-  const leave = (): void => keep(true);
-  onSettled(() => {
-    const shown = video;
-    shown?.focus();
-    window.addEventListener("pagehide", leave);
-    return () => {
-      window.removeEventListener("pagehide", leave);
-      leave();
-      // Without its film the player goes back to 0 and says so.
-      kept = undefined;
-      // Taken off the page it would go on loading, and the server would keep reading for it.
-      shown?.removeAttribute("src");
-      shown?.load();
-    };
-  });
-  return (
-    <>
-      <video
-        ref={video}
-        class="player"
-        src={props.src}
-        controls
-        autoplay
-        playsinline
-        onLoadedMetadata={() => {
-          if (video && kept === undefined) {
-            const place = resumeAt(start, video.duration);
-            if (place > 0) {
-              video.currentTime = place;
-              setResumed(place);
-            }
-            kept = start;
-          }
-        }}
-        onTimeUpdate={() => {
-          if (video && kept !== undefined && Math.abs(video.currentTime - kept) >= KEEP) {
-            keep();
-          }
-        }}
-        onPause={() => keep()}
-        onEnded={() => keep()}
-        onError={() => {
-          if (video?.hasAttribute("src")) {
-            // If it has played, the format is known, and the server is to blame unless decoding failed.
-            props.onError(kept !== undefined && video.error?.code !== MediaError.MEDIA_ERR_DECODE ? video.currentTime : undefined);
-          }
-        }}
-        onKeyDown={(event) => {
-          // The player keeps the arrows, and a remote has nothing else to leave it with.
-          if (event.key === "ArrowDown" && document.documentElement.dataset.tv !== undefined) {
-            event.preventDefault();
-            props.onBelow();
-          }
-        }}
-      />
-      <Show when={resumed()}>
-        {(place) => (
-          <p class="note">
-            {t().resumed(clock(place()))}{" "}
-            <Button
-              kind="quiet"
-              onClick={() => {
-                setResumed(0);
-                if (video) {
-                  video.currentTime = 0;
-                  video.focus();
-                }
-              }}
-            >
-              {t().startOver}
-            </Button>
-          </p>
-        )}
-      </Show>
-    </>
-  );
+/** Whether the server has the file and its start: then a browser that fails does not know the format. */
+async function isServed(hash: string, file: TorrentFile): Promise<boolean> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 5000);
+  try {
+    return (await readBytes(hash, file, 0, 1, abort.signal)).length > 0;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 type FileDialogProps = {
   torrent: Torrent;
+  /** The one to begin with. */
   file: TorrentFile;
+  /** All of the torrent. */
+  files: ReadonlyArray<TorrentFile>;
+  /** What to watch, in order. */
+  episodes: ReadonlyArray<TorrentFile>;
   /** Whether to start at once. */
   play: boolean;
-  /** Where it was left, in seconds. */
-  time: number;
-  onTime: (seconds: number, parting: boolean) => void;
+  /** Where the files were left, in seconds, by their ids. */
+  times: ReadonlyMap<number, number>;
+  onTime: (file: TorrentFile, seconds: number, parting: boolean) => void;
   /** The preload has begun, and the torrent tells how far it is. */
   onPreload: () => void;
   onClose: () => void;
@@ -139,112 +52,161 @@ type FileDialogProps = {
 
 /** Everything to do with a file: play it here, or hand it to a player. */
 export function FileDialog(props: FileDialogProps): JSX.Element {
-  const url = (): string => streamUrl(props.torrent.hash, props.file);
-  const name = (): string => baseName(props.file.path);
-  const here = (): boolean => playsHere(props.file.path);
-  const media = (): boolean => kind(props.file.path) !== "other";
-  // Only how it starts: a new file is a new dialog.
+  const [file, setFile] = createSignal(untrack(() => props.file));
+  const url = (): string => streamUrl(props.torrent.hash, file());
+  const name = (): string => baseName(file().path);
+  const here = (): boolean => playsHere(file().path);
+  const media = (): boolean => kind(file().path) !== "other";
+  // Only how it starts.
   const [playing, setPlaying] = createSignal(untrack(() => props.play && here()));
-  const [failed, setFailed] = createSignal(false);
+  /** Why it could not be played. */
+  const [failure, setFailure] = createSignal<"wrongFormat" | "noFile" | "broken" | undefined>();
+  const inside = untrack(() => createInside(props.torrent.hash, file));
+  /** What the player did not see or hear. */
+  const [guess, setGuess] = createSignal<Lack | undefined>();
+  /** A TV set may deny a sound that it plays, so what is known of the codecs is trusted more. */
+  const lack = (): Lack | undefined => (guess() === "sound" && inside.sure() ? undefined : guess());
+  /** Whether only another player will do. */
+  const elsewhere = (): boolean => failure() === "wrongFormat" || (playing() && (lack() !== undefined || inside.lacks() !== ""));
   /** Where the film broke off: the server may not know of it. */
   const [broken, setBroken] = createSignal<number | undefined>();
-  /** Why the preload failed; empty when it is done. */
-  const [answer, setAnswer] = createSignal<string | undefined>();
+  /** What came of the last thing asked for here: a notice would be under the dialog. */
+  const [answer, setAnswer] = createSignal<{ text: string; bad: boolean } | undefined>();
   const preloading = (): boolean => props.torrent.stat === 2;
-  const inside = untrack(() => createInside(props.torrent.hash, props.file));
   let actions: HTMLDivElement | undefined;
 
   let shown = true;
   onCleanup(() => {
     shown = false;
   });
-  // Answered here, for a notice would be under the dialog.
   const preload = async (): Promise<void> => {
     const done = t().preloaded(name());
     setAnswer(undefined);
     try {
-      const loading = preloadFile(props.torrent.hash, props.file.id);
+      const loading = preloadFile(props.torrent.hash, file().id);
       props.onPreload();
       await loading;
       if (shown) {
-        setAnswer("");
+        setAnswer({ text: t().preloadedHere, bad: false });
       } else {
         notify(done);
       }
     } catch (error) {
       if (shown) {
-        setAnswer(errorMessage(error));
+        setAnswer({ text: errorMessage(error), bad: true });
       } else {
         notifyError(errorMessage(error));
       }
     }
   };
+  const more = (): Array<MenuItem> => {
+    const { hash } = props.torrent;
+    const from = file();
+    const items: Array<MenuItem> = [
+      { label: t().copyLink, icon: "link", onSelect: () => void copyAndTell(url(), (said) => setAnswer({ text: said, bad: false })) },
+    ];
+    if (media()) {
+      items.push({ label: t().fromHere, icon: "list", onSelect: () => save(playlistUrl(hash, name(), from.id), `${name()}.m3u`) });
+      if (!playing()) {
+        items.push({ label: t().preload, icon: "download", disabled: preloading(), onSelect: () => void preload() });
+      }
+    }
+    return items;
+  };
+
+  /** What went wrong, in words, unless the codecs told it already. */
+  const text = (): string => {
+    const why = playing() ? lack() && (lack() === "picture" ? "noPicture" : "noSound") : failure();
+    return !why || (inside.lacks() && why !== "noFile" && why !== "broken") ? "" : t()[why];
+  };
+  const next = (): TorrentFile | undefined => {
+    const after = props.episodes[props.episodes.findIndex((one) => one.id === file().id) + 1];
+    return after && playsHere(after.path) ? after : undefined;
+  };
+  const goOn = (to: TorrentFile): void => {
+    setFile(to);
+    setBroken(undefined);
+    setGuess(undefined);
+    setAnswer(undefined);
+  };
+  const stop = async (seconds?: number): Promise<void> => {
+    // A retry that fails at once has no time of its own: keep the one before.
+    setBroken((before) => seconds ?? before);
+    flush();
+    const why = broken() !== undefined ? "broken" : (await isServed(props.torrent.hash, file())) ? "wrongFormat" : "noFile";
+    if (!shown) {
+      return;
+    }
+    setPlaying(false);
+    setFailure(why);
+    // The film had the focus.
+    flush();
+    focusIfLost(actions);
+  };
 
   return (
-    <Dialog title={name()} onClose={() => props.onClose()}>
+    <Dialog title={name()} class={playing() ? "film" : undefined} onClose={() => props.onClose()}>
       <Show when={playing()}>
         <Video
-          src={url()}
-          time={broken() ?? props.time}
+          torrent={props.torrent}
+          file={file()}
+          files={props.files}
+          next={next()}
+          time={broken() ?? props.times.get(file().id) ?? 0}
           onTime={(seconds, parting) => {
             // `parting` also comes from a video removed after an error, and then the place is still needed.
             if (!parting) {
               setBroken(undefined);
             }
-            props.onTime(seconds, parting);
+            props.onTime(file(), seconds, parting);
           }}
-          onError={(seconds) => {
-            // A retry that fails at once has no time of its own: keep the one before.
-            setBroken((before) => seconds ?? before);
-            setPlaying(false);
-            setFailed(true);
-            // The film had the focus.
-            flush();
-            focusIfLost(actions);
+          onError={(seconds) => void stop(seconds)}
+          onLack={setGuess}
+          onNext={() => {
+            const to = next();
+            if (to) {
+              goOn(to);
+            }
           }}
           onBelow={() => actions && focusable(actions)[0]?.focus()}
         />
-        <Show when={kind(props.file.path) === "video" && !props.torrent.trouble && !inside.sure()}>
-          <p class="note">{t().codecs}</p>
-        </Show>
+      </Show>
+      <Show when={!playing()}>
+        <ErrorNote text={troubleOf(props.torrent)} />
       </Show>
       <Inside inside={inside} warn={here()} />
-      <ErrorNote text={troubleOf(props.torrent) || (!failed() || inside.lacks() ? "" : broken() === undefined ? t().failed : t().broken)} />
-      <ErrorNote text={answer() ?? ""} />
+      <ErrorNote text={text()} />
       <Show when={media() && !here()}>
-        <p>{t().unplayable(extension(props.file.path).toUpperCase())}</p>
+        <p>{t().unplayable(extension(file().path).toUpperCase())}</p>
       </Show>
+      <ErrorNote text={answer()?.bad ? (answer()?.text ?? "") : ""} />
+      <p class="note" role="status">
+        {preloading() && !playing() ? stateOf(props.torrent) : answer()?.bad ? "" : answer()?.text}
+      </p>
       <div class="actions" ref={actions}>
-        <Players
-          url={url()}
-          path={props.file.path}
-          time={broken() ?? props.time}
-          playing={playing()}
-          onHere={() => {
-            setFailed(false);
-            setPlaying(true);
-          }}
-          onAway={() => setPlaying(false)}
-        />
-        <CopyButton text={url()}>{t().copyLink}</CopyButton>
         <Show
           when={media()}
           fallback={
-            <LinkButton href={url()} icon="download" download={name()}>
+            <LinkButton kind="primary" href={url()} icon="download" download={name()}>
               {t().save}
             </LinkButton>
           }
         >
-          <LinkButton href={playlistUrl(props.torrent.hash, name(), props.file.id)} icon="list" download={`${name()}.m3u`}>
-            {t().fromHere}
-          </LinkButton>
-          <Button icon={!preloading() && answer() === "" ? "check" : "download"} busy={preloading()} onClick={() => void preload()}>
-            {preloading() ? stateOf(props.torrent) : answer() === "" ? t().preloadedHere : t().preload}
-          </Button>
-          <span class="unseen" role="status">
-            {!preloading() && answer() === "" ? t().preloadedHere : ""}
-          </span>
+          <Players
+            url={url()}
+            path={file().path}
+            time={broken() ?? props.times.get(file().id) ?? 0}
+            here={here() && failure() !== "wrongFormat"}
+            playing={playing()}
+            elsewhere={elsewhere()}
+            onHere={() => {
+              setFailure(undefined);
+              setPlaying(true);
+            }}
+            onAway={() => setPlaying(false)}
+          />
         </Show>
+        <Menu label={t().other} items={more()} />
       </div>
     </Dialog>
   );
