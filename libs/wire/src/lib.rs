@@ -4,6 +4,7 @@
 pub mod authority;
 pub mod bencode;
 pub mod chunked;
+pub mod dns;
 pub mod extension;
 pub mod head;
 pub mod holepunch;

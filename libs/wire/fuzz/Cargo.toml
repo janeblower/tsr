@@ -30,6 +30,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "dns"
+path = "fuzz_targets/dns.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "extension"
 path = "fuzz_targets/extension.rs"
 test = false
