@@ -241,6 +241,10 @@
 }
 
 @media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+  /* Nor under what is fixed at the bottom. */
+  html {
+    scroll-padding-bottom: 6rem;
+  }
   .details {
     padding-bottom: 4rem;
   }
