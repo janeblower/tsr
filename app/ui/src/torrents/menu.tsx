@@ -6,6 +6,7 @@ import { isDownload, isHalfInS3, nameOf } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 import { copyAndTell } from "../ui/copy.ts";
 import { confirm } from "../ui/dialog.tsx";
+import type { MenuItem } from "../ui/menu.tsx";
 import { Menu } from "../ui/menu.tsx";
 import { notifyError } from "../ui/notice.tsx";
 import { dismiss, forget, isDeleting, whileDeleting } from "./listed.ts";
@@ -14,6 +15,8 @@ import { t } from "./text.ts";
 
 type TorrentMenuProps = {
   torrent: Torrent;
+  /** What else there is to do, before the rest. */
+  more?: ReadonlyArray<MenuItem>;
   onEdit: () => void;
   /** It is closed now, or not there any more. */
   onGone: () => void | Promise<void>;
@@ -68,6 +71,7 @@ export function TorrentMenu(props: TorrentMenuProps): JSX.Element {
       label={deleting() ? `${t().deleting}: ${name()}` : t().actions(name())}
       title={name()}
       items={[
+        ...(props.more ?? []),
         { label: t().edit, icon: "edit", disabled: deleting(), onSelect: () => props.onEdit() },
         { label: common().copyMagnet, icon: "link", onSelect: () => void copyAndTell(magnetUrl(props.torrent.hash, name())) },
         {

@@ -288,6 +288,8 @@ textarea.input {
   position: fixed;
   z-index: 20;
   display: grid;
+  /* Else as wide as the room beside its button. */
+  width: max-content;
   max-width: calc(100vw - 8px);
   padding: 0.3rem;
   overflow: auto;

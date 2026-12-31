@@ -11,6 +11,7 @@ const PATHS = {
   down: "M6 9l6 6 6-6",
   download: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
   edit: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+  expand: "M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7",
   external: "M14 4h6v6M20 4l-9 9M18 14v6H4V6h6",
   forward: "M5 6l6 6-6 6M13 6l6 6-6 6",
   file: "M6 3h8l4 4v14H6zM14 3v4h4",
