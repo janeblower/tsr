@@ -30,6 +30,14 @@ impl Hash {
     }
 }
 
+#[cfg(test)]
+impl Hasher {
+    /// Waits for the thread.
+    pub fn rest(&mut self) {
+        self.settle(self.ordered);
+    }
+}
+
 #[derive(Default)]
 struct Batch {
     bytes: Vec<u8>,

@@ -232,6 +232,8 @@ impl World {
         }
         self.ticks += 1;
         if self.ticks.is_multiple_of(100) {
+            // Its time is real, and here a second may pass in less than one hash takes.
+            self.cache.hasher.rest();
             if self.cache.crowded() {
                 self.plan();
             }
