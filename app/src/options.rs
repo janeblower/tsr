@@ -65,8 +65,10 @@ Usage: tsr [OPTIONS]
                              processes
   --dir PATH                 folder for the list of torrents; ./torrents by default
   --config FILE              file with settings; config.json in --dir by default
-  --log warn|info|debug      warn logs only problems, info also what the server does, debug also
-                             failures of trackers and corrupt pieces; info by default
+  --log error|warn|info|debug
+                             error logs only what does not work until you act, warn also other
+                             problems, info also what the server does, debug almost everything, to
+                             find the reason of a trouble; info by default
   --allow-loopback           let peers and trackers be on this machine, for tests
   --version                  print the version
   --help                     print this help

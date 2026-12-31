@@ -58,7 +58,7 @@ enum Kind {
     Switch,
     /// `off`, `auto` or `on`.
     Mode,
-    /// `warn`, `info` or `debug`.
+    /// `error`, `warn`, `info` or `debug`.
     Level,
     Folder,
     Endpoint,
@@ -261,7 +261,7 @@ impl Key {
             (Kind::Mode, Value::String(text)) if mode(text).is_some() => return Ok(()),
             (Kind::Mode, _) => "off, auto or on".to_string(),
             (Kind::Level, Value::String(text)) if level(text).is_some() => return Ok(()),
-            (Kind::Level, _) => "warn, info or debug".to_string(),
+            (Kind::Level, _) => "error, warn, info or debug".to_string(),
             (Kind::Number(min, max), Value::Number(text))
                 if text
                     .parse::<u64>()
@@ -298,7 +298,8 @@ fn mode(text: &str) -> Option<Mode> {
 
 fn level(text: &str) -> Option<Level> {
     match text {
-        "warn" => Some(Level::Warn),
+        "error" => Some(Level::Error),
+        "warn" | "warning" => Some(Level::Warn),
         "info" => Some(Level::Info),
         "debug" => Some(Level::Debug),
         _ => None,
