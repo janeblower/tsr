@@ -14,6 +14,7 @@ use super::{App, Outcome, Refusal, error, fail, json, refuse, tell, unauthorized
 use crate::files::{self, Files};
 use crate::http::{Connection, Head};
 use crate::library::{Details, Library};
+use crate::sound::{self, Place};
 use crate::{playlist, preload, status};
 
 /// The value of a parameter of a query; it may be there without one.
@@ -185,6 +186,43 @@ pub async fn play(
     match number {
         Ok(number) => give(app, to, request, &hash, &files, number, &[]).await,
         Err(_) => error(to, 400, "file \"index\" is wrong").await,
+    }
+}
+
+/// `/api/sound`: the frames of one track of a file, from an element of it on.
+pub async fn sound(app: &App, to: &mut Connection, query: &str) -> io::Result<()> {
+    let hash = parse_hash(parameter(query, "hash").unwrap_or_default());
+    let number = |name| parameter(query, name).and_then(|text| text.parse::<u64>().ok());
+    let (Some(hash), Some(index), Some(track), Some(at), Some(until)) = (
+        hash,
+        number("index"),
+        number("track"),
+        number("at"),
+        number("until"),
+    ) else {
+        return error(to, 400, "a parameter is missing or wrong").await;
+    };
+    let work = async {
+        let (_, files) = ready(&app.library, hash).await?;
+        let file = files.position(index as usize);
+        let file = file.map(|file| (file, files.info.files[file].length));
+        let Some((file, length)) = file.filter(|&(_, length)| at <= length) else {
+            return refuse(404, "no such place in the torrent");
+        };
+        let reader = app.library.engine.open(&hash, file, at..length).await;
+        let mut reader = reader.map_err(|error| Refusal(503, error.to_string()))?;
+        let cluster = number("cluster").unwrap_or(0);
+        let frames = sound::cut(&mut reader, track, Place { at, cluster }, until).await;
+        frames.map_err(|error| Refusal(503, error.to_string()))
+    };
+    match to.wait(work).await? {
+        Ok(frames) => {
+            let head = Head::new(200)
+                .header("Content-Type", "application/octet-stream")
+                .header("Cache-Control", "no-store");
+            to.respond(head, &frames).await
+        }
+        Err(refusal) => tell(to, refusal).await,
     }
 }
 
@@ -483,6 +521,61 @@ mod tests {
             assert_eq!(server.engine.list().len(), 1);
             let play = format!("GET /play/{}/1 HTTP/1.1\r\n\r\n", hex(&hash));
             assert!(server.ask(&play).await.0.starts_with("HTTP/1.1 404"));
+        });
+    }
+
+    #[test]
+    fn a_reader_passes_over_what_nobody_wants() {
+        run(async {
+            let (server, link) = start().await;
+            let hash = parse_hash(&link["link=".len()..]).unwrap();
+            for stored in [false, true] {
+                if stored {
+                    server.ask(form(&[("storage", "folder")], &show())).await;
+                    let is_whole = |entry: &mut crate::library::Entry| {
+                        let storage = entry.storage.as_ref();
+                        storage.is_some_and(|storage| storage.is_whole())
+                    };
+                    while server.app.library.with(&hash, is_whole) != Some(true) {
+                        sleep(Duration::from_millis(10)).await;
+                    }
+                }
+                let mut reader = server.engine.open(&hash, 0, 0..100_000).await.unwrap();
+                let mut at = 0;
+                for step in [0, 4, 40_000, 3, 50_000] {
+                    reader.skip(step);
+                    at += step;
+                    let mut part = Vec::new();
+                    let taken = sound::Source::take(&mut reader, 4, &mut part);
+                    taken.await.unwrap();
+                    assert_eq!(part, crate::stand::film()[at as usize..][..4], "{at}");
+                    at += 4;
+                }
+                reader.skip(u64::MAX);
+                assert_eq!(reader.left(), 0);
+                assert!(reader.ready().await.is_ok());
+            }
+        });
+    }
+
+    #[test]
+    fn a_sound_is_for_those_who_have_the_password() {
+        run(async {
+            let server = Server::new(Directory::new(), Some("me:x"));
+            let ask = async |query: &str, known: &str| {
+                let request = format!("GET /api/sound?{query} HTTP/1.1\r\n{known}\r\n");
+                server.ask(request).await.0
+            };
+            let known = "Authorization: Basic bWU6eA==\r\n";
+            let query = format!("hash={}&index=1&track=2&at=0&until=9", "ab".repeat(20));
+            for (query, known, status) in [
+                (&*query, "", "401"),
+                (&*query, known, "404"),
+                (&query[..query.len() - 8], known, "400"),
+            ] {
+                let head = ask(query, known).await;
+                assert!(head.starts_with(&format!("HTTP/1.1 {status}")), "{head}");
+            }
         });
     }
 

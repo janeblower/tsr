@@ -22,6 +22,7 @@ mod preload;
 mod server;
 mod settings;
 mod socket;
+mod sound;
 #[cfg(test)]
 mod stand;
 mod status;

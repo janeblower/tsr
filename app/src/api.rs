@@ -202,7 +202,7 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
         return to.text(403, text).await;
     }
     if interface {
-        return for_interface(app, to, request, path).await;
+        return for_interface(app, to, request, path, query).await;
     }
     // Browsers ask for leave without the password, so before it is looked at.
     if request.method == "OPTIONS" {
@@ -366,10 +366,11 @@ async fn for_interface(
     to: &mut Connection,
     request: &Request,
     path: &str,
+    query: &str,
 ) -> io::Result<()> {
     let allowed = match path {
         "/api/settings" => "GET, PUT",
-        "/api/status" | "/api/log" => "GET",
+        "/api/status" | "/api/log" | "/api/sound" => "GET",
         _ => return error(to, 404, "not found").await,
     };
     if !allowed.split(", ").any(|method| method == request.method) {
@@ -382,6 +383,7 @@ async fn for_interface(
     match path {
         "/api/status" => return json(to, 200, &state::describe(app)).await,
         "/api/log" => return to.text(200, &tsr_engine::log::recent()).await,
+        "/api/sound" => return play::sound(app, to, query).await,
         _ => {}
     }
     if request.method == "PUT" {
