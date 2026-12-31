@@ -92,6 +92,11 @@ export const t = dictionary(
     no_authHint: "Нет — в сети нужен пароль.\nДа — раздачи и настройки сможет менять любой, кто достанет до сервера.",
     hosts: "Имена сервера",
     hostsHint: "Нужны, если пароля нет: на чужие имена сервер тогда не отвечает.\nIP и имена вида nas.local работают и так. Через запятую.",
+    mdns: "Объявлять в домашней сети",
+    mdnsHint:
+      "Нет — адрес сервера вводят в приложении сами.\nДа — приложения, которые ищут TorrServer в сети, найдут его (Bonjour, mDNS).\nВ Docker работает только с сетью host.",
+    mdns_name: "Имя в сети",
+    mdns_nameHint: "Под ним сервер видят другие устройства. Пусто — TSR и имя компьютера.",
     listen_tls: "Адрес HTTPS",
     listen_tlsHint: "Порт — не как у адреса сервера. Нужны ещё сертификат и ключ.",
     cert: "Сертификат",
@@ -270,6 +275,11 @@ export const t = dictionary(
     hosts: "Server names",
     hostsHint:
       "Needed without a password: the server then ignores unknown names.\nIP addresses and names like nas.local work anyway. Separated by commas.",
+    mdns: "Announce in the home network",
+    mdnsHint:
+      "Off: the address of the server is typed into apps by hand.\nOn: apps that look for TorrServer in the network find it (Bonjour, mDNS).\nIn Docker this needs the host network.",
+    mdns_name: "Name in the network",
+    mdns_nameHint: "Other devices see the server under it. Empty: TSR and the name of the computer.",
     listen_tls: "HTTPS address",
     listen_tlsHint: "Needs a port other than that of the server address, and also a certificate and a key.",
     cert: "Certificate",

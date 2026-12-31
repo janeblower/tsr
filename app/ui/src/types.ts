@@ -97,6 +97,8 @@ export type Settings = {
   auth: string | null;
   no_auth: boolean;
   hosts: Array<string>;
+  mdns: boolean;
+  mdns_name: string;
   /** MiB. */
   cache: number;
   /** The percentage of the cache for what is not watched yet. */

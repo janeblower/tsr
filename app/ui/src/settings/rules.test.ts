@@ -13,6 +13,8 @@ const DEFAULTS: Settings = {
   auth: null,
   no_auth: false,
   hosts: [],
+  mdns: true,
+  mdns_name: "TSR nas",
   cache: 64,
   read_ahead: 75,
   by_time: false,

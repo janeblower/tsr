@@ -12,13 +12,14 @@ import { errors, HIDDEN, isFixed, sourceAtStart } from "./form.ts";
 import { t } from "./text.ts";
 
 type NumberKey = "cache" | "preload" | "connections" | "disconnect_timeout" | "download_limit" | "upload_limit";
-type SwitchKey = "no_auth" | "dht" | "pex" | "utp" | "encryption_thread";
+type SwitchKey = "no_auth" | "mdns" | "dht" | "pex" | "utp" | "encryption_thread";
 type ModeKey = "encryption" | "ipv6";
 type TextKey =
   | "listen"
   | "listen_tls"
   | "cert"
   | "key"
+  | "mdns_name"
   | "downloads"
   | "s3_endpoint"
   | "s3_bucket"

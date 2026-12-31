@@ -34,7 +34,7 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
     keys: ["download_limit", "upload_limit", "connections", "dht", "pex", "utp", "ipv6", "encryption", "encryption_thread", "trackers"],
   },
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
-  { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "listen_tls", "cert", "key"] },
+  { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
   { name: "server", icon: "pulse", keys: [] },
 ];
 
@@ -266,6 +266,10 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <HiddenRow form={form} name="auth" />
             <ChoiceRow form={form} name="no_auth" />
             <HostsRow form={form} />
+            <ChoiceRow form={form} name="mdns" />
+            <Show when={form.now("mdns")}>
+              <TextRow form={form} name="mdns_name" />
+            </Show>
             <TextRow form={form} name="listen_tls" />
             <TextRow form={form} name="cert" />
             <TextRow form={form} name="key" />
