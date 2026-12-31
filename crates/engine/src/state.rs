@@ -24,6 +24,7 @@ use crate::address::{Host, Rules};
 use crate::cache::{Cache, Filled, PeerId, Shift, TorrentId};
 use crate::connect::{Met, Way};
 use crate::dht::{Dht, Udp};
+use crate::incoming::Door;
 use crate::keystream::Maker;
 use crate::log::{Level, Short, Size, Took, is_on};
 use crate::metadata::Metadata;
@@ -107,6 +108,8 @@ pub struct Shared {
     pub maker: Rc<Maker>,
     /// Its sockets for IPv4 and IPv6, while a torrent is open.
     utp: RefCell<[Option<Rc<Endpoint>>; 2]>,
+    /// The same over TCP, if a port was set by hand, each with the task that takes connections.
+    tcp: RefCell<[Option<Door>; 2]>,
     /// A torrent was opened: the clock has to run.
     opened: Notify,
 }
@@ -207,6 +210,8 @@ pub struct Tracker {
 
 pub struct Link {
     pub address: SocketAddr,
+    /// By which the peer is known whatever port it comes from.
+    peer_id: [u8; 20],
     pub transport: Rc<Transport>,
     /// Messages not sent yet.
     pub out: Vec<u8>,
@@ -245,6 +250,8 @@ pub struct Address {
     next: Instant,
     /// It is ours: trackers tell everybody of everybody.
     own: bool,
+    /// The peer has called us over TCP, from a port where nobody can call it.
+    caller: bool,
 }
 
 impl Address {
@@ -261,6 +268,7 @@ impl Address {
             ended: now,
             next: now,
             own: false,
+            caller: false,
         }
     }
 
@@ -288,6 +296,7 @@ impl Shared {
         let udp = Rc::<Udp>::default();
         let limits = config.limits;
         udp.ipv6.set(limits.ipv6);
+        udp.choose(limits.port);
         let maker = Rc::<Maker>::default();
         maker.turn(limits.encryption_thread);
         let mut cache = Cache::new(limits.cache);
@@ -313,6 +322,7 @@ impl Shared {
             udp,
             maker,
             utp: RefCell::default(),
+            tcp: RefCell::default(),
             opened: Notify::new(),
         })
     }
@@ -333,7 +343,29 @@ impl Shared {
     }
 
     /// Takes connections of peers.
-    fn listen(self: &Rc<Shared>) {
+    fn listen(self: &Rc<Shared>, utp: bool) {
+        let by_hand = self.udp.chosen() != 0;
+        for (v6, door) in [false, true].into_iter().zip(&mut *self.tcp.borrow_mut()) {
+            if door.is_none()
+                && let Some(listener) = self.udp.listen(v6)
+            {
+                *door = Some(Door::open(self, listener));
+            }
+        }
+        if utp {
+            self.listen_utp();
+        }
+        let port = self.udp.chosen();
+        if by_hand && port == 0 {
+            // Another program has a part of it, and peers would not know which.
+            self.tcp.take();
+        }
+        if port != 0 {
+            self.udp.tcp.set(Some(port));
+        }
+    }
+
+    fn listen_utp(self: &Rc<Shared>) {
         for v6 in [false, true] {
             match self.utp(v6) {
                 Ok(socket) if !socket.is_listening() => {
@@ -349,7 +381,9 @@ impl Shared {
 
     /// The port at which peers can connect to us, if any.
     pub fn port(&self) -> Option<u16> {
-        self.utp.borrow()[0].as_ref()?;
+        if self.udp.tcp.get().is_none() {
+            self.utp.borrow()[0].as_ref()?;
+        }
         self.udp.port(false)
     }
 
@@ -384,18 +418,25 @@ impl Shared {
         self.maker.turn(limits.encryption_thread);
         self.udp.ipv6.set(limits.ipv6);
         let v6 = self.udp.v6();
+        let moved = limits.port != old.port;
+        if moved {
+            self.udp.choose(limits.port);
+            self.close_tcp();
+        } else if !v6 {
+            self.tcp.borrow_mut()[1] = None;
+        }
         for (at, socket) in self.utp.borrow_mut().iter_mut().enumerate() {
-            if (!limits.utp || at == 1 && !v6)
+            if (moved || !limits.utp || at == 1 && !v6)
                 && let Some(socket) = socket.take()
             {
                 // The DHT may go on using it.
                 socket.stop_listening();
             }
         }
-        if limits.utp && state.torrents.values().any(|torrent| torrent.joined) {
-            self.listen();
+        if state.torrents.values().any(|torrent| torrent.joined) {
+            self.listen(limits.utp);
         }
-        if limits.utp && !old.utp {
+        if moved || limits.utp && !old.utp {
             // Trackers know no port of ours, or that of a socket closed since.
             self.udp.changed.notify_waiters();
         }
@@ -413,7 +454,10 @@ impl Shared {
             }
             if !limits.utp {
                 torrent.leave_utp(&mut state.cache, now);
-            } else if !old.utp {
+            } else if moved {
+                torrent.move_utp(&mut state.cache, now);
+            }
+            if moved || limits.utp && !old.utp {
                 // The DHT was not told of us either: the new search does that at once.
                 torrent.search = None;
             }
@@ -667,9 +711,7 @@ impl Shared {
         if !torrent.open || std::mem::replace(&mut torrent.joined, true) {
             return;
         }
-        if state.limits.utp {
-            self.listen();
-        }
+        self.listen(state.limits.utp);
         for tracker in &mut torrent.trackers {
             tracker.start(self, id);
         }
@@ -751,6 +793,7 @@ impl Shared {
             address.failures = 0;
             address.next = Instant::now();
         }
+        torrent.addresses.retain(|_, address| !address.caller);
         let announce = torrent.announce(self, &state.cache);
         for tracker in &mut torrent.trackers {
             tracker.stop(self, announce);
@@ -758,7 +801,13 @@ impl Shared {
         if !state.torrents.values().any(|torrent| torrent.joined) {
             crate::debug!("udp: closed for peers");
             self.utp.take();
+            self.close_tcp();
         }
+    }
+
+    fn close_tcp(&self) {
+        self.tcp.take();
+        self.udp.tcp.take();
     }
 
     /// Forgets a torrent. Says whether there was one.
@@ -892,8 +941,13 @@ impl Shared {
             return;
         }
         let ports = Ports::of(torrent.addresses.keys());
+        // Those that are here by a call of their own would only hang up.
+        let callers = torrent.addresses.iter().filter(|(_, it)| it.caller);
+        let callers: BTreeSet<_> = callers.map(|(peer, _)| Host::of(peer)).collect();
         let idle = torrent.addresses.iter();
-        let idle = idle.filter(|(_, address)| address.is_due(hurry, now));
+        let idle = idle.filter(|(peer, address)| {
+            address.is_due(hurry, now) && !callers.contains(&Host::of(peer))
+        });
         let mut idle: Vec<_> = idle
             .map(|(&peer, address)| (address.rank(&peer, &ports), peer, address.way))
             .collect();
@@ -936,9 +990,10 @@ impl Shared {
     }
 
     /// We have called ourselves at this address.
-    pub fn met_ourselves(&self, id: TorrentId, peer: SocketAddr) {
+    pub fn met_ourselves(&self, hash: &InfoHash, peer: SocketAddr) {
         let mut state = self.state.borrow_mut();
-        let torrent = state.torrents.get_mut(&id);
+        let mut torrents = state.torrents.values_mut();
+        let torrent = torrents.find(|torrent| torrent.hash == *hash);
         if let Some(address) = torrent.and_then(|torrent| torrent.addresses.get_mut(&peer)) {
             address.own = true;
         }
@@ -946,11 +1001,29 @@ impl Shared {
 
     /// Whether to refuse an incoming connection: the peer is connected already, or our own call
     /// to it wins. When calls cross, both sides have to keep the same one.
-    pub fn keeps_own(&self, id: TorrentId, peer: SocketAddr, theirs: &[u8; 20]) -> bool {
+    pub fn keeps_own(&self, id: TorrentId, peer: SocketAddr, theirs: &[u8; 20], utp: bool) -> bool {
         let state = self.state.borrow();
         let Some(torrent) = state.torrents.get(&id) else {
             return false;
         };
+        let wins = |port: u16| {
+            if theirs.starts_with(CLIENT) {
+                return self.peer_id > *theirs;
+            }
+            // The rule of libtorrent, but routers may change the ports that one side sees.
+            let ours = self.udp.port(peer.is_ipv6());
+            ours.is_some_and(|ours| ours < port)
+        };
+        if !utp {
+            // Its port tells nothing: any call of ours to its host may be the one that crosses.
+            let host = Host::of(&peer);
+            let calls = torrent.addresses.iter().filter(|(at, address)| {
+                let is_call = address.task.is_some() && address.reached && !address.caller;
+                is_call && !torrent.links.contains_key(&address.id) && Host::of(at) == host
+            });
+            return torrent.links.values().any(|link| link.peer_id == *theirs)
+                || calls.map(|(at, _)| at.port()).any(wins);
+        }
         let Some(address) = torrent.addresses.get(&peer) else {
             return false;
         };
@@ -961,12 +1034,7 @@ impl Shared {
         if address.task.is_none() || !address.reached {
             return false;
         }
-        if theirs.starts_with(CLIENT) {
-            return self.peer_id > *theirs;
-        }
-        // The rule of libtorrent, but routers may change the ports that one side sees.
-        let ours = self.udp.port(peer.is_ipv6());
-        ours.is_some_and(|port| port < peer.port())
+        wins(peer.port())
     }
 
     /// Takes in a peer that has connected to us.
@@ -991,6 +1059,9 @@ impl Shared {
                 return;
             }
             torrent.remember(peer, Source::Pex, now);
+            if let Some(address) = torrent.addresses.get_mut(&peer) {
+                address.caller = !met.way.utp;
+            }
         }
         let Some(address) = torrent.addresses.get_mut(&peer) else {
             return;
@@ -1185,10 +1256,17 @@ impl State {
         &mut self,
         id: TorrentId,
         address: SocketAddr,
+        peer_id: [u8; 20],
         way: Way,
         link: Rc<Transport>,
     ) -> Option<PeerId> {
         let torrent = self.torrents.get_mut(&id)?;
+        // The same peer under the port it calls from, and under the one it is called at.
+        let callers = torrent.addresses.values().filter(|it| it.caller);
+        let mut callers = callers.filter_map(|it| torrent.links.get(&it.id));
+        if callers.any(|link| link.peer_id == peer_id) {
+            return None;
+        }
         // The limits may have changed while it was called.
         if !torrent.joined
             || torrent.peers.len() >= self.limits.connections
@@ -1203,6 +1281,7 @@ impl State {
         torrent.peers.insert(peer, Default::default());
         let link = Link {
             address,
+            peer_id,
             transport: link,
             out: Vec::new(),
             sealed: 0,
@@ -1245,9 +1324,13 @@ impl State {
             entry.failures += 1;
             (entry.way, entry.worked) = (None, false);
         }
+        let caller = entry.caller;
         if let Some(peer) = peer.filter(|peer| torrent.links.remove(peer).is_some()) {
             torrent.metadata.leave(peer, now);
             torrent.swarm(&mut self.cache, now).leave(peer);
+        }
+        if caller {
+            torrent.addresses.remove(&address);
         }
     }
 }
@@ -1562,6 +1645,29 @@ impl Torrent {
         }
         for peer in peers {
             self.disconnect(peer, cache, now, "uTP is off");
+        }
+    }
+
+    /// Leaves the peers connected over uTP, for its sockets are to close, and calls them again at once.
+    fn move_utp(&mut self, cache: &mut Cache, now: Instant) {
+        let links = &self.links;
+        let moves = |(&peer, address): (&SocketAddr, &Address)| {
+            let is_called = !links.contains_key(&address.id);
+            let utp = is_called || address.way.is_some_and(|way| way.utp);
+            let utp = utp && address.task.is_some() && !address.caller;
+            utp.then_some((peer, address.id))
+        };
+        let moved: Vec<_> = self.addresses.iter().filter_map(moves).collect();
+        for (peer, id) in moved {
+            let worked = self.addresses.get(&peer).is_some_and(|it| it.worked);
+            self.disconnect(id, cache, now, "our port is another one");
+            if let Some(address) = self.addresses.get_mut(&peer) {
+                address.task = None;
+                // The task ends later, and is not to say then when the next call is due.
+                address.attempt = 0;
+                (address.failures, address.worked) = (0, worked);
+                address.next = now;
+            }
         }
     }
 
@@ -1904,7 +2010,7 @@ pub mod tests {
         let keeps = |peer: SocketAddr, begin: &[u8], rest: u8| {
             let mut theirs = [rest; 20];
             theirs[..begin.len()].copy_from_slice(begin);
-            shared.keeps_own(id, peer, &theirs)
+            shared.keeps_own(id, peer, &theirs, true)
         };
         assert!(!keeps(high, b"-qB", 0) && !keeps(high, b"-TS0", 0));
         shared.reached(&[0; 20], low);
@@ -1939,6 +2045,42 @@ pub mod tests {
         assert!(!incoming.is_listening());
         drop(incoming);
         assert_eq!(shared.udp.port(false), None);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn a_port_set_by_hand_is_open_while_peers_are_looked_for() {
+        let (shared, id) = torrent();
+        // The system gives none of these to those who ask for any.
+        let mut ports = 10_000 + (std::process::id() % 10_000) as u16..20_000;
+        let port = ports.find(|port| shared.udp.is_free(*port).is_ok());
+        let port = port.unwrap();
+        let limits = |port, utp| Limits {
+            port,
+            utp,
+            dht: false,
+            ..Limits::default()
+        };
+        let is_free = || shared.udp.is_free(port).is_ok();
+        shared.configure(limits(port, false));
+        assert!(is_free() && shared.port().is_none());
+        // One torrent goes and another comes before any task gets to run.
+        for _ in 0..3 {
+            shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
+            assert_eq!((shared.port(), is_free()), (Some(port), false));
+            shared.configure(limits(port, true));
+            let socket = shared.udp.open(false).unwrap();
+            assert_eq!(socket.socket().local_addr().unwrap().port(), port);
+            drop(socket);
+            shared.close(&mut shared.state.borrow_mut(), id);
+            assert_eq!(shared.port(), None);
+        }
+        // Whatever nodes of the DHT see, routers are set up for this one.
+        shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
+        (0..100).for_each(|_| shared.udp.seen(false, 7));
+        assert_eq!(shared.port(), Some(port));
+        shared.configure(limits(0, true));
+        assert!(shared.port().is_some_and(|other| other != port));
+        assert!(shared.tcp.borrow().iter().all(Option::is_none));
     }
 
     #[tokio::test(flavor = "local")]

@@ -1221,6 +1221,108 @@ fn peers_connect_to_the_port_trackers_are_told() {
     });
 }
 
+/// A connection of a peer to us over TCP. `None` if it is not answered.
+async fn call(us: SocketAddr, hash: InfoHash, id: u8) -> Option<TcpStream> {
+    let mut stream = TcpStream::connect(us).await.ok()?;
+    let hello = Handshake::new(hash, [id; 20]).encode();
+    stream.write_all(&hello).await.ok()?;
+    let mut answer = [0; Handshake::LEN];
+    stream.read_exact(&mut answer).await.ok()?;
+    Some(stream)
+}
+
+#[test]
+fn peers_connect_over_tcp_to_a_port_set_by_hand() {
+    run(async {
+        let film = film();
+        // The system gives none of these to those who ask for any.
+        let mut ports = 20_000 + (std::process::id() % 10_000) as u16..32_000;
+        let mut free = async || {
+            let (tcp, _udp) = fronts::port_of(Ipv4Addr::UNSPECIFIED, &mut ports).await;
+            tcp.local_addr().unwrap().port()
+        };
+        let limits = |port, utp| Limits {
+            cache: 64 * PIECE,
+            port,
+            utp,
+            ..Limits::default()
+        };
+        for utp in [true, false] {
+            let engine = engine(64 * PIECE);
+            engine.configure(limits(free().await, utp));
+            let (hash, us) = at_tracker(&engine, &film).await;
+            assert!(call(us, [1; 20], 1).await.is_none(), "another torrent");
+            let seed = call(us, hash, 1).await.unwrap();
+            let theirs = Rc::clone(&film);
+            let seed = spawn_local(async move { serve(seed, &theirs, Manner::default()).await });
+            let mut reader = open(&engine, &hash, 0..LENGTH).await;
+            read(&mut reader, &film, 0, LENGTH).await.unwrap();
+            assert!(call(us, hash, 1).await.is_none(), "it is here already");
+
+            let mut leech = Leech::greet(call(us, hash, 2).await.unwrap());
+            assert!(matches!(leech.told(&film).await, Told::Pieces(_)));
+            leech.say(&[Message::Interested]);
+            assert_eq!(leech.told(&film).await, Told::Unchoke);
+            let block = leech.ask(39, 16000, 16384);
+            assert_eq!(leech.told(&film).await, Told::Block(block));
+
+            // Those that say nothing keep nobody out.
+            let mut silent = Vec::new();
+            for _ in 0..40 {
+                silent.push(TcpStream::connect(us).await.unwrap());
+            }
+            let start = Instant::now();
+            assert!(call(us, hash, 4).await.is_some());
+            assert!(start.elapsed() < Duration::from_secs(1));
+
+            // Nobody can be called at the port it came from.
+            seed.abort();
+            let peers = || engine.status(&hash).unwrap().peers;
+            while peers().known > 1 {
+                sleep(Duration::from_millis(5)).await;
+            }
+            // Those that came over TCP stay when the port changes.
+            let other = free().await;
+            engine.configure(limits(other, utp));
+            assert!(TcpStream::connect(us).await.is_err());
+            let us = SocketAddr::from((us.ip(), other));
+            let _third = call(us, hash, 3).await.unwrap();
+            assert_eq!(peers().connected, 2);
+            engine.close(&hash);
+            assert!(TcpStream::connect(us).await.is_err());
+        }
+    });
+}
+
+#[test]
+fn a_port_that_is_taken_gives_way_to_another() {
+    run(async {
+        let film = film();
+        for over_tcp in [false, true] {
+            let (tcp, udp) = fronts::port(Ipv4Addr::UNSPECIFIED).await;
+            let port = tcp.local_addr().unwrap().port();
+            let _taken = match over_tcp {
+                true => (Some(tcp.listen(1).unwrap()), None),
+                false => (None, Some(udp)),
+            };
+            let engine = engine(8 * PIECE);
+            assert!(engine.try_port(port).is_err());
+            engine.configure(Limits {
+                port,
+                ..Limits::default()
+            });
+            let (hash, us) = at_tracker(&engine, &film).await;
+            assert_ne!(us.port(), port);
+            assert!(TcpStream::connect(us).await.is_err());
+            let (peer, _) = seed(&film, Manner::default()).await;
+            fronts::calls(us, peer, hash, false).await;
+            while engine.status(&hash).unwrap().peers.connected == 0 {
+                sleep(Duration::from_millis(5)).await;
+            }
+        }
+    });
+}
+
 #[test]
 fn a_peer_waits_for_those_that_say_nothing() {
     run(async {

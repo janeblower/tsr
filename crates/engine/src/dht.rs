@@ -81,11 +81,9 @@ impl Dht {
     pub fn search(&self, info_hash: Id) -> io::Result<Search> {
         let shared = &self.0;
         if !shared.running.get() {
-            let v4 = shared.udp.open(false)?;
-            let v6 = shared.udp.open(true).ok();
-            shared.core.borrow_mut().v6 = v6.is_some();
+            let sockets = shared.sockets()?;
             shared.running.set(true);
-            spawn_local(run(Stop(Rc::clone(shared)), [Some(v4), v6]));
+            spawn_local(run(Stop(Rc::clone(shared)), sockets));
         }
         let (out, peers) = mpsc::unbounded_channel();
         let key = shared.core.borrow_mut().start(info_hash, out);
@@ -95,6 +93,17 @@ impl Dht {
             shared: Rc::clone(shared),
             peers,
         })
+    }
+}
+
+type Sockets = [Option<Rc<Endpoint>>; 2];
+
+impl Shared {
+    fn sockets(&self) -> io::Result<Sockets> {
+        let v4 = self.udp.open(false)?;
+        let v6 = self.udp.open(true).ok();
+        self.core.borrow_mut().v6 = v6.is_some();
+        Ok([Some(v4), v6])
     }
 }
 
@@ -132,13 +141,23 @@ impl Drop for Stop {
     }
 }
 
-async fn run(stop: Stop, sockets: [Option<Rc<Endpoint>>; 2]) {
+async fn run(stop: Stop, mut sockets: Sockets) {
     let shared = &stop.0;
     let (sender, mut packets) = mpsc::channel(WAITING);
-    for socket in sockets.iter().flatten() {
-        socket.pass_others(sender.clone());
-    }
+    let mut moves = None;
     loop {
+        if moves != Some(shared.udp.moves.get()) {
+            if moves.is_some() {
+                sockets = match shared.sockets() {
+                    Ok(sockets) => sockets,
+                    Err(_) => return,
+                };
+            }
+            moves = Some(shared.udp.moves.get());
+            for socket in sockets.iter().flatten() {
+                socket.pass_others(sender.clone());
+            }
+        }
         for socket in sockets.iter().flatten() {
             // Before the first event of the socket tokio takes it for one that would block.
             if socket.socket().writable().await.is_err() {
@@ -148,9 +167,11 @@ async fn run(stop: Stop, sockets: [Option<Rc<Endpoint>>; 2]) {
         let deadline = {
             let mut core = shared.core.borrow_mut();
             // It is of no use to call peers to a port where nobody takes connections.
+            let tcp = shared.udp.tcp.get().is_some();
+            core.seen = !tcp;
             core.ports = std::array::from_fn(|v6| {
                 let socket = sockets[v6].as_ref();
-                let open = socket.is_some_and(|socket| socket.is_listening());
+                let open = tcp || socket.is_some_and(|socket| socket.is_listening());
                 open.then(|| shared.udp.port(v6 == 1)).flatten()
             });
             core.poll(Instant::now(), |to, packet| {

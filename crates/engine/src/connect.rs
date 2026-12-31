@@ -28,7 +28,7 @@ const CONNECT: Duration = Duration::from_secs(1);
 const RECONNECT: Duration = Duration::from_secs(2);
 const HANDSHAKE: Duration = Duration::from_secs(5);
 /// Requests wait behind the blocks that are in the socket already. The system doubles this.
-const SEND_BUFFER: u32 = 64 << 10;
+pub const SEND_BUFFER: u32 = 64 << 10;
 
 /// A way to reach a peer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +116,7 @@ async fn persuade(
 ) -> io::Result<Met> {
     let stream = connect(shared, peer, ours, way.utp, patience).await?;
     let _turn = turn.lock().await;
-    match greet(shared, stream, ours, way).await {
+    match greet(shared, stream, peer, ours, way).await {
         Err(error)
             if way.encrypted
                 && encryption == Mode::Auto
@@ -126,7 +126,7 @@ async fn persuade(
             crate::debug!("peer {hash} {peer}: takes no encryption: {error}, called without");
             let stream = connect(shared, peer, ours, way.utp, patience).await?;
             let encrypted = false;
-            greet(shared, stream, ours, Way { encrypted, ..way }).await
+            greet(shared, stream, peer, ours, Way { encrypted, ..way }).await
         }
         met => met,
     }
@@ -163,10 +163,16 @@ async fn connect(
 }
 
 /// The data is invalid only if the peer has understood us and is not one for us.
-async fn greet(shared: &Shared, stream: Stream, ours: &Handshake, way: Way) -> io::Result<Met> {
+async fn greet(
+    shared: &Shared,
+    stream: Stream,
+    peer: SocketAddr,
+    ours: &Handshake,
+    way: Way,
+) -> io::Result<Met> {
     timeout(
         HANDSHAKE,
-        shake_hands(shared, Transport::new(stream), ours, way),
+        shake_hands(shared, Transport::new(stream), peer, ours, way),
     )
     .await?
 }
@@ -174,6 +180,7 @@ async fn greet(shared: &Shared, stream: Stream, ours: &Handshake, way: Way) -> i
 async fn shake_hands(
     shared: &Shared,
     mut transport: Transport,
+    peer: SocketAddr,
     ours: &Handshake,
     way: Way,
 ) -> io::Result<Met> {
@@ -193,6 +200,7 @@ async fn shake_hands(
         return Err(invalid("another torrent"));
     }
     if theirs.peer_id == ours.peer_id {
+        shared.met_ourselves(&ours.info_hash, peer);
         return Err(invalid("connected to ourselves"));
     }
     Ok(Met {
@@ -204,10 +212,14 @@ async fn shake_hands(
 }
 
 /// Shakes hands with a peer that has connected to us, and tells which torrent it is for.
-pub async fn answer(shared: &Shared, stream: tsr_utp::Stream) -> io::Result<(TorrentId, Met)> {
+pub async fn answer(
+    shared: &Shared,
+    stream: Stream,
+    peer: SocketAddr,
+) -> io::Result<(TorrentId, Met)> {
     timeout(HANDSHAKE, async {
-        let peer = stream.peer_addr();
-        let mut transport = Transport::new(Stream::Utp(stream));
+        let utp = matches!(stream, Stream::Utp(_));
+        let mut transport = Transport::new(stream);
         let mut input = Vec::new();
         while input.len() < Handshake::LEN {
             transport.read_more(&mut input, KEY).await?;
@@ -235,21 +247,23 @@ pub async fn answer(shared: &Shared, stream: tsr_utp::Stream) -> io::Result<(Tor
             let torrent = torrents.find(ours);
             *torrent.ok_or_else(|| invalid("another torrent"))?.0
         };
-        if theirs.peer_id == shared.peer_id {
-            shared.met_ourselves(id, peer);
+        let ourselves = theirs.peer_id == shared.peer_id;
+        if ourselves && utp {
+            shared.met_ourselves(&theirs.info_hash, peer);
             return Err(invalid("connected to ourselves"));
         }
         // Once we have answered, the peer drops its side of ours.
-        if shared.keeps_own(id, peer, &theirs.peer_id) {
+        if shared.keeps_own(id, peer, &theirs.peer_id, utp) {
             return Err(invalid("a call that crosses ours"));
         }
         let mut ours = Handshake::new(theirs.info_hash, shared.peer_id).encode();
         transport.seal(&mut ours);
         transport.write_all(&ours).await?;
-        let way = Way {
-            utp: true,
-            encrypted,
-        };
+        if ourselves {
+            // Only the other end knows the address that it has called.
+            return Err(invalid("connected to ourselves"));
+        }
+        let way = Way { utp, encrypted };
         let met = Met {
             transport,
             theirs,

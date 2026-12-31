@@ -96,7 +96,13 @@ async fn talk(member: &mut Member, met: Met) -> io::Result<()> {
     let mut connection = {
         let mut state = shared.state.borrow_mut();
         let link = Rc::clone(&transport);
-        let Some(peer) = state.join(member.torrent, member.address, met.way, link) else {
+        let Some(peer) = state.join(
+            member.torrent,
+            member.address,
+            theirs.peer_id,
+            met.way,
+            link,
+        ) else {
             crate::debug!("peer {}: there is no place for it", member.address);
             return Ok(());
         };

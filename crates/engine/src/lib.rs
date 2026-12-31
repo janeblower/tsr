@@ -105,6 +105,8 @@ pub struct Limits {
     pub encryption_thread: bool,
     /// For peers, the DHT and trackers. By itself: if there is a way to the Internet over it.
     pub ipv6: Mode,
+    /// Where peers can connect to us, over TCP too. With 0 it is any port, and only over uTP.
+    pub port: u16,
 }
 
 /// Seconds of a film, at the pace its player takes it.
@@ -147,6 +149,7 @@ impl Default for Limits {
             encryption: Mode::Auto,
             encryption_thread: false,
             ipv6: Mode::Auto,
+            port: 0,
         }
     }
 }
@@ -252,6 +255,11 @@ impl Engine {
     /// closed.
     pub fn configure(&self, limits: Limits) {
         self.shared.configure(limits);
+    }
+
+    /// Whether [`Limits::port`] can be this one, or why not.
+    pub fn try_port(&self, port: u16) -> io::Result<()> {
+        self.shared.udp.is_free(port)
     }
 
     /// Changes the trackers asked about every torrent that is not private, besides its own.

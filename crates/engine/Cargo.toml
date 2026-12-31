@@ -11,6 +11,7 @@ publish.workspace = true
 ring.workspace = true
 rustls.workspace = true
 sha1.workspace = true
+socket2 = "0.6"
 tokio.workspace = true
 tokio-rustls.workspace = true
 tsr-utp.workspace = true

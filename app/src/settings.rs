@@ -484,6 +484,7 @@ impl Settings {
                 encryption: mode("encryption"),
                 encryption_thread: is("encryption_thread"),
                 ipv6: mode("ipv6"),
+                port: 0,
             },
             // More would push out what was fetched first.
             preload: (count("preload") << 20).min(cache),
