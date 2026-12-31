@@ -56,6 +56,9 @@ export type Details = {
 export type CachePiece = {
   Id: number;
   Completed: boolean;
+  /** Bytes: of a whole piece, and those there. */
+  Length?: number;
+  Size?: number;
 };
 
 /** Piece numbers: the window a reader keeps, and where it is. */
