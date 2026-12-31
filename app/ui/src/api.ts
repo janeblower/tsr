@@ -160,9 +160,12 @@ export type Keeping = {
   storage?: Storage;
 };
 
-/** Adds by a magnet link, the address of a torrent file or a hash. */
-export const addTorrent = (link: string, details: Details, { save, storage }: Keeping): Promise<Torrent> =>
-  ask("/torrents", { json: { action: "add", link, save_to_db: save, ...(storage && { storage }), ...details }, slow: true });
+/** Adds by a magnet link, the address of a torrent file or a hash; with a time as if it was added then. */
+export const addTorrent = (link: string, details: Details, { save, storage }: Keeping, timestamp = 0): Promise<Torrent> =>
+  ask("/torrents", {
+    json: { action: "add", link, save_to_db: save, ...(storage && { storage }), ...(timestamp && { timestamp }), ...details },
+    slow: true,
+  });
 
 export function uploadTorrent(file: File, details: Details, { save, storage }: Keeping): Promise<Torrent> {
   const form = new FormData();
@@ -266,5 +269,8 @@ export const playlistUrl = (hash: string, name: string, from?: number | "last"):
   absolute(
     `/playlist/${encodeURIComponent(name)}.m3u?hash=${hash}${from === undefined ? "" : from === "last" ? "&fromlast" : `&index=${from}`}`,
   );
+
+/** The address of a playlist of all torrents. This one does need the password. */
+export const playlistOfAllUrl = (): string => absolute("/playlistall/all.m3u");
 
 export const magnetUrl = (hash: string, name: string): string => `magnet:?xt=urn:btih:${hash}&dn=${encodeURIComponent(name)}`;

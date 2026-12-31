@@ -22,6 +22,7 @@ import { changes, dismiss, isDeleting, lastList, lastStarted, loadList, loadStar
 import { RemoveFiles } from "./remove-files.tsx";
 import { categoryName, categoryOptions, t } from "./text.ts";
 import { labels } from "./title.ts";
+import { ExportDialog, ImportHost, openImport } from "./transfer.tsx";
 import "./torrents.css";
 
 const SORT_KEY = "tsr-sort";
@@ -51,6 +52,7 @@ export function Torrents(): JSX.Element {
   const [picked, setPicked] = createSignal<ReadonlySet<string> | undefined>();
   const [progress, setProgress] = createSignal<{ label: string; value: number } | undefined>();
   const started = createPoll(loadStarted, { every: 15_000, initial: lastStarted() });
+  const [exporting, setExporting] = createSignal(false);
 
   const all = (): Array<Torrent> => data() ?? [];
   const categories = createMemo(() => [...new Set(all().map((torrent) => torrent.category))].sort());
@@ -198,6 +200,8 @@ export function Torrents(): JSX.Element {
                     onSelect: () => chooseView(rows() ? "grid" : "rows"),
                   },
                   { label: t().pickMany, icon: "check", disabled: busy() || found().length === 0, onSelect: () => pickOne() },
+                  { label: t().export, icon: "download", onSelect: () => setExporting(true) },
+                  { label: t().import, icon: "upload", onSelect: openImport },
                   {
                     label: t().removeAll,
                     icon: "trash",
@@ -243,6 +247,9 @@ export function Torrents(): JSX.Element {
                 <p>{t().emptyText}</p>
                 <Button kind="primary" icon="add" onClick={openAdd}>
                   {t().emptyAction}
+                </Button>
+                <Button kind="quiet" icon="upload" onClick={openImport}>
+                  {t().import}
                 </Button>
               </Empty>
             }
@@ -301,6 +308,10 @@ export function Torrents(): JSX.Element {
           </Show>
         )}
       </Loaded>
+      <ImportHost />
+      <Show when={exporting()}>
+        <ExportDialog onClose={() => setExporting(false)} />
+      </Show>
       <Show when={editing()} keyed>
         {(torrent) => <EditDialog torrent={torrent} onClose={() => setEditing(undefined)} onSaved={() => void refresh()} />}
       </Show>

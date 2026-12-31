@@ -15,9 +15,10 @@ import { expect, isListed, setChanges } from "./listed.ts";
 import { t } from "./text.ts";
 import "./torrents.css";
 
-const AT_ONCE = 3;
+/** How many requests to add are under way at most. */
+export const AT_ONCE = 3;
 
-type Problem = { label: string; text: string };
+export type Problem = { label: string; text: string };
 
 // The form outlives its dialog: closed by accident, or by a server that wants a password, it opens again as it was left.
 const BLANK: Description = { title: "", category: "", poster: "" };
@@ -127,12 +128,35 @@ async function add(): Promise<void> {
   }
 }
 
+/** What could not be added, and why. */
+export function Problems(props: { items: ReadonlyArray<Problem> }): JSX.Element {
+  let report: HTMLDivElement | undefined;
+  // It makes the form longer, and may end up below the window.
+  createEffect(
+    () => props.items,
+    () => report?.scrollIntoView({ block: "nearest" }),
+  );
+  return (
+    <Show when={props.items.length > 0}>
+      <div class="problems" role="alert" ref={report}>
+        <strong>{t().failedCount(props.items.length)}</strong>
+        <ul>
+          <For each={props.items}>
+            {(problem) => (
+              <li>
+                <span class="source">{problem.label}</span>
+                <span class="bad">{problem.text}</span>
+              </li>
+            )}
+          </For>
+        </ul>
+      </div>
+    </Show>
+  );
+}
+
 function AddDialog(): JSX.Element {
   let picker: HTMLInputElement | undefined;
-  let report: HTMLDivElement | undefined;
-
-  // It makes the form longer, and may end up below the window.
-  createEffect(problems, () => report?.scrollIntoView({ block: "nearest" }));
   onSettled(() => void askPlaces());
 
   return (
@@ -212,21 +236,7 @@ function AddDialog(): JSX.Element {
         <Show when={!download()}>
           <Switch label={t().save} hint={t().saveHint} checked={save()} onChange={setSave} disabled={busy()} />
         </Show>
-        <Show when={problems().length > 0}>
-          <div class="problems" role="alert" ref={report}>
-            <strong>{t().failedCount(problems().length)}</strong>
-            <ul>
-              <For each={problems()}>
-                {(problem) => (
-                  <li>
-                    <span class="source">{problem.label}</span>
-                    <span class="bad">{problem.text}</span>
-                  </li>
-                )}
-              </For>
-            </ul>
-          </div>
-        </Show>
+        <Problems items={problems()} />
         <Show when={progress()}>
           {(now) => (
             <div class="adding">
