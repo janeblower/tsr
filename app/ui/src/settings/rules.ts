@@ -43,6 +43,10 @@ export function mistakes(now: Read): Mistakes {
   if (now("connections") < 5 || now("connections") > 200) {
     found.connections = t().between(5, 200);
   }
+  const port = now("peer_port");
+  if (port !== 0 && (port < 1024 || port > 65_535)) {
+    found.peer_port = t().portForm;
+  }
   if (now("disconnect_timeout") < 5 || now("disconnect_timeout") > 3600) {
     found.disconnect_timeout = t().between(5, 3600);
   }

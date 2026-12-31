@@ -31,7 +31,19 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
   {
     name: "network",
     icon: "peers",
-    keys: ["download_limit", "upload_limit", "connections", "dht", "pex", "utp", "ipv6", "encryption", "encryption_thread", "trackers"],
+    keys: [
+      "download_limit",
+      "upload_limit",
+      "connections",
+      "peer_port",
+      "dht",
+      "pex",
+      "utp",
+      "ipv6",
+      "encryption",
+      "encryption_thread",
+      "trackers",
+    ],
   },
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
@@ -192,6 +204,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
           // Less is said by the page itself, and the server leaves this much for all else.
           cache: memory === undefined ? undefined : t().between(16, memory - 64),
           hosts: t().hostsForm,
+          peer_port: t().portTaken,
           trackers: t().trackersForm,
           s3_bucket: t().s3_bucketForm,
         };
@@ -232,6 +245,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <NumberRow form={form} name="download_limit" />
             <NumberRow form={form} name="upload_limit" />
             <NumberRow form={form} name="connections" />
+            <NumberRow form={form} name="peer_port" />
             <ChoiceRow form={form} name="dht" />
             <ChoiceRow form={form} name="pex" />
             <ChoiceRow form={form} name="utp" />

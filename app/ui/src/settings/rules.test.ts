@@ -22,6 +22,7 @@ const DEFAULTS: Settings = {
   seconds_behind: 15,
   preload: 32,
   connections: 50,
+  peer_port: 0,
   disconnect_timeout: 30,
   download_limit: null,
   upload_limit: null,
@@ -52,6 +53,10 @@ const keys = (change: Partial<Settings>): Array<string> => Object.keys(mistakes(
 void test("what the server would refuse is found at its field", () => {
   assert.deepEqual(keys({}), []);
   assert.deepEqual(keys({ cache: 15, connections: 201, disconnect_timeout: 4 }), ["cache", "connections", "disconnect_timeout"]);
+  assert.deepEqual(
+    [1, 1023, 1024, 65_535, 65_536].filter((port) => keys({ peer_port: port }).length > 0),
+    [1, 1023, 65_536],
+  );
   assert.deepEqual(keys({ cache: 32 }), []);
   assert.deepEqual(keys({ cache: 32, preload: 32, download_limit: 0 }), ["download_limit"]);
   assert.deepEqual(keys({ auth: "me" }), ["auth"]);

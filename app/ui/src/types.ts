@@ -112,6 +112,7 @@ export type Settings = {
   /** MiB. */
   preload: number;
   connections: number;
+  peer_port: number;
   /** Seconds. */
   disconnect_timeout: number;
   /** KiB/s. */

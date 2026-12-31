@@ -20,6 +20,7 @@ const given = (writable: boolean): SettingsDocument => ({
     auth: { value: "***", default: null, source: "session", config: { source: "env" } },
     s3_secret_key: { value: "***", default: null, source: "session", config: { source: "default" } },
     connections: plain(50),
+    peer_port: plain(0),
     listen: plain("127.0.0.1:8090"),
     listen_tls: plain(null),
     cert: plain(null),
