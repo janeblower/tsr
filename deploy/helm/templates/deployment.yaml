@@ -61,12 +61,23 @@ spec:
               value: {{ concat (ternary $config.hosts nil $mounted | default list) .Values.httpRoute.hostnames | join "," | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.peers.port }}
+            - name: TSR_PEER_PORT
+              value: {{ . | quote }}
+            {{- end }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
           ports:
             - name: http
               containerPort: 8090
+            {{- with .Values.peers.port }}
+            - name: peers-tcp
+              containerPort: {{ . }}
+            - name: peers-udp
+              containerPort: {{ . }}
+              protocol: UDP
+            {{- end }}
           livenessProbe:
             httpGet:
               path: /healthz

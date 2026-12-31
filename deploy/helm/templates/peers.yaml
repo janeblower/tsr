@@ -1,0 +1,31 @@
+{{- with .Values.peers }}
+{{- if .port }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-peers
+  labels:
+    {{- include "tsr.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: LoadBalancer
+  # The server takes no peers from private addresses, and else they would all come from one of the cluster.
+  externalTrafficPolicy: Local
+  {{- with .loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
+  selector:
+    {{- include "tsr.selectorLabels" $ | nindent 4 }}
+  ports:
+    - name: tcp
+      port: {{ .port }}
+      targetPort: peers-tcp
+    - name: udp
+      port: {{ .port }}
+      targetPort: peers-udp
+      protocol: UDP
+{{- end }}
+{{- end }}

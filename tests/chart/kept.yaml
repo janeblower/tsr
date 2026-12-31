@@ -6,3 +6,4 @@ httpRoute:
   enabled: true
   parentRefs: [{ name: gateway }]
   hostnames: [tsr.example.com]
+peers: { port: 51413, annotations: { a: b }, loadBalancerClass: lb }

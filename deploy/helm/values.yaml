@@ -44,6 +44,13 @@ service:
   annotations: {}
   loadBalancerClass: ""
 
+# A port at which peers call the server, over TCP and UDP: from 1024 to 65535, and the router has to send
+# it here. Films play without it; it helps with rare torrents. 0: none.
+peers:
+  port: 0
+  annotations: {}
+  loadBalancerClass: ""
+
 # HTTPRoute of the Gateway API, to a Gateway that is already there.
 httpRoute:
   enabled: false

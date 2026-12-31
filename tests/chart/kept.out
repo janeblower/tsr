@@ -18,6 +18,35 @@ spec:
     requests:
       storage: 1Gi
 ---
+# Source: tsr/templates/peers.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: tsr-peers
+  labels:
+    app.kubernetes.io/name: tsr
+    app.kubernetes.io/instance: tsr
+    app.kubernetes.io/version: "t"
+    app.kubernetes.io/managed-by: Helm
+  annotations:
+    a: b
+spec:
+  type: LoadBalancer
+  # The server takes no peers from private addresses, and else they would all come from one of the cluster.
+  externalTrafficPolicy: Local
+  loadBalancerClass: lb
+  selector:
+    app.kubernetes.io/name: tsr
+    app.kubernetes.io/instance: tsr
+  ports:
+    - name: tcp
+      port: 51413
+      targetPort: peers-tcp
+    - name: udp
+      port: 51413
+      targetPort: peers-udp
+      protocol: UDP
+---
 # Source: tsr/templates/service.yaml
 apiVersion: v1
 kind: Service
@@ -87,9 +116,16 @@ spec:
             # Without a password the server answers only to names it knows.
             - name: TSR_HOSTS
               value: "tsr.example.com"
+            - name: TSR_PEER_PORT
+              value: "51413"
           ports:
             - name: http
               containerPort: 8090
+            - name: peers-tcp
+              containerPort: 51413
+            - name: peers-udp
+              containerPort: 51413
+              protocol: UDP
           livenessProbe:
             httpGet:
               path: /healthz
