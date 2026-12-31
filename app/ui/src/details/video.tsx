@@ -391,7 +391,7 @@ export function Video(props: VideoProps): JSX.Element {
     if (within) {
       wake();
     }
-    if ((lost || (byPointer && within)) && (arrow || command !== undefined)) {
+    if (lost || (byPointer && within && (arrow || command !== undefined))) {
       byPointer = false;
       video.focus({ preventScroll: true });
     }
@@ -512,6 +512,16 @@ export function Video(props: VideoProps): JSX.Element {
       const { title, artist, poster } = about;
       media.metadata = new MediaMetadata({ title, artist, artwork: poster ? [{ src: poster }] : [] });
       handle("nexttrack", about.next ? next : null);
+    },
+  );
+
+  // What was offered goes by itself, and the focus with it.
+  createEffect(
+    () => (ending() ? -1 : resumed()),
+    () => {
+      if (document.activeElement === document.body) {
+        video?.focus({ preventScroll: true });
+      }
     },
   );
 
