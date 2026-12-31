@@ -255,6 +255,7 @@ export function Select<T extends string>(props: SelectProps<T>): JSX.Element {
       <Menu
         id={id}
         label={`${props.label}: ${chosen()}`}
+        title={props.label}
         text={chosen()}
         disabled={props.disabled}
         items={props.options.map((option) => ({

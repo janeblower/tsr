@@ -3,6 +3,7 @@ import { createSignal, createUniqueId, onCleanup, onSettled, Show, untrack } fro
 import { Button, IconButton } from "./button.tsx";
 import { focusable, focusOn, isBack, topDialog } from "./focus.ts";
 import { Lines } from "./lines.tsx";
+import { leavingTime, swipeAway } from "./sheet.ts";
 import { t } from "./text.ts";
 
 type DialogProps = {
@@ -18,8 +19,8 @@ type DialogProps = {
 };
 
 /**
- * Shown while it is mounted. Esc, the backdrop and the cross call `onClose`, and the parent then
- * takes the dialog away. The focus goes to `autofocus` or to the first field, and back afterwards.
+ * Shown while it is mounted. Esc, the backdrop, the cross and, on a phone, a swipe down call `onClose`,
+ * and the parent then takes the dialog away. The focus goes to `autofocus` or to the first field, and back afterwards.
  */
 export function Dialog(props: DialogProps): JSX.Element {
   const id = createUniqueId();
@@ -27,6 +28,27 @@ export function Dialog(props: DialogProps): JSX.Element {
   let dialog: HTMLDialogElement | undefined;
   let body: HTMLDivElement | undefined;
   let pressedOutside = false;
+  let leaving: ReturnType<typeof setTimeout> | undefined;
+  /** Goes down first where it came from the bottom. */
+  const leave = (): void => {
+    const time = leavingTime();
+    if (!dialog || !props.onClose || time === 0) {
+      props.onClose?.();
+      return;
+    }
+    if (leaving !== undefined) {
+      return;
+    }
+    const shown = dialog;
+    shown.dataset.leaving = "";
+    leaving = setTimeout(() => {
+      // The parent may keep it.
+      leaving = undefined;
+      delete shown.dataset.leaving;
+      shown.style.transform = "";
+      props.onClose?.();
+    }, time);
+  };
   onSettled(() => {
     if (!dialog || !body) {
       return undefined;
@@ -39,11 +61,14 @@ export function Dialog(props: DialogProps): JSX.Element {
       // Told not to by `cancel`, browsers still close a dialog at the next Esc, and the one under it too.
       if (!event.defaultPrevented && (isBack(event) || (!props.onClose && event.key === "Escape")) && topDialog() === shown) {
         event.preventDefault();
-        props.onClose?.();
+        leave();
       }
     };
     window.addEventListener("keydown", back);
+    const keep = props.onClose && swipeAway(shown, leave);
     return () => {
+      clearTimeout(leaving);
+      keep?.();
       window.removeEventListener("keydown", back);
       // The page takes no focus while the dialog is open.
       shown.close();
@@ -60,7 +85,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       closedby={props.onClose ? undefined : "none"}
       onCancel={(event) => {
         event.preventDefault();
-        props.onClose?.();
+        leave();
       }}
       onClose={() => {
         // The back gesture of a phone is no key.
@@ -74,7 +99,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       onClick={(event) => {
         // Selecting a text may end outside.
         if (pressedOutside && event.target === dialog) {
-          props.onClose?.();
+          leave();
         }
       }}
     >
@@ -82,7 +107,8 @@ export function Dialog(props: DialogProps): JSX.Element {
         <header>
           <h2 id={id}>{props.title}</h2>
           <Show when={props.onClose}>
-            <IconButton icon="close" label={t().close} onClick={() => props.onClose?.()} />
+            <span class="grip" />
+            <IconButton icon="close" label={t().close} onClick={leave} />
           </Show>
         </header>
         <div id={`${id}-content`} class="content" ref={body}>

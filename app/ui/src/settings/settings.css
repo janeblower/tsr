@@ -336,8 +336,15 @@
 
 @media (max-width: 640px), (pointer: coarse) {
   .setting .button.square {
+    position: relative;
     width: 2.3rem;
     min-height: 2.3rem;
+  }
+  /* A finger needs more room than there is to show. */
+  .setting .button.square::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
   }
   .setting .input {
     min-height: 2.65rem;
@@ -351,11 +358,7 @@
 
 @media (max-width: 640px) {
   .dialog.settings {
-    width: 100vw;
-    height: 100dvh;
-    max-height: none;
-    border: 0;
-    border-radius: 0;
+    height: 100vh;
   }
   /* What was saved is told in its place. */
   .settings footer .plain:disabled {

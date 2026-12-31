@@ -1,8 +1,10 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, flush, For, Show } from "solid-js";
+import { Dialog } from "./dialog.tsx";
 import { focusable, isBack } from "./focus.ts";
 import type { IconName } from "./icons.tsx";
 import { Icon } from "./icons.tsx";
+import { onPhone } from "./sheet.ts";
 
 export type MenuItem = {
   label: string;
@@ -17,6 +19,8 @@ export type MenuItem = {
 type MenuProps = {
   id?: string;
   label: string;
+  /** Stands over the items on a phone, instead of the label. */
+  title?: string;
   items: ReadonlyArray<MenuItem>;
   icon?: IconName;
   /** Shown on the button instead of an icon alone. */
@@ -31,6 +35,8 @@ function place(menu: HTMLElement, button: HTMLElement): void {
   const at = button.getBoundingClientRect();
   const below = window.innerHeight - at.bottom;
   const under = below >= Math.min(menu.scrollHeight + 2 * GAP, at.top);
+  // Near the edge of the window, it would be measured with less room than it gets.
+  menu.style.left = "0";
   menu.style.minWidth = `${at.width}px`;
   menu.style.maxHeight = `${(under ? below : at.top) - 3 * GAP}px`;
   menu.style[under ? "top" : "bottom"] = `${(under ? at.bottom : window.innerHeight - at.top) + GAP}px`;
@@ -38,26 +44,29 @@ function place(menu: HTMLElement, button: HTMLElement): void {
   menu.style.left = `${Math.max(GAP, left)}px`;
 }
 
+/** Opens beside its button, and on a phone from the bottom. */
 export function Menu(props: MenuProps): JSX.Element {
-  const [open, setOpen] = createSignal(false);
+  const [open, setOpen] = createSignal<"beside" | "sheet" | undefined>();
   let box: HTMLDivElement | undefined;
   let button: HTMLButtonElement | undefined;
   let menu: HTMLDivElement | undefined;
 
   const close = (): void => {
+    setOpen(undefined);
+    // An open sheet lets nothing else have the focus.
+    flush();
     button?.focus({ preventScroll: true });
-    setOpen(false);
   };
 
   const outside = (event: Event): void => {
     const within = event.type === "pointerdown" ? box : menu;
     if (within && !event.composedPath().includes(within)) {
-      setOpen(false);
+      setOpen(undefined);
     }
   };
 
   createEffect(open, (shown) => {
-    if (!shown || !menu || !button) {
+    if (shown !== "beside" || !menu || !button) {
       return undefined;
     }
     place(menu, button);
@@ -73,7 +82,7 @@ export function Menu(props: MenuProps): JSX.Element {
   });
 
   const onKeyDown = (event: KeyboardEvent): void => {
-    if (!open() || !menu) {
+    if (open() !== "beside" || !menu) {
       return;
     }
     const items = focusable(menu);
@@ -89,6 +98,30 @@ export function Menu(props: MenuProps): JSX.Element {
     event.preventDefault();
   };
 
+  // They are made anew with every answer of the server, and must not lose the focus.
+  const items = (): JSX.Element => (
+    <For each={props.items} keyed={(item) => item.label}>
+      {(item) => (
+        <button
+          type="button"
+          role={item().checked === undefined ? "menuitem" : "menuitemradio"}
+          aria-checked={item().checked === undefined ? undefined : item().checked ? "true" : "false"}
+          class={{ bad: item().danger, pictured: Boolean(item().icon) }}
+          disabled={item().disabled}
+          autofocus={item().checked}
+          onClick={() => {
+            const { onSelect } = item();
+            close();
+            onSelect();
+          }}
+        >
+          <Show when={item().icon ?? (item().checked === undefined ? undefined : "check")}>{(name) => <Icon name={name()} />}</Show>
+          {item().label}
+        </button>
+      )}
+    </For>
+  );
+
   return (
     <div class="menu" ref={box} onKeyDown={onKeyDown}>
       <button
@@ -101,7 +134,7 @@ export function Menu(props: MenuProps): JSX.Element {
         aria-haspopup="menu"
         aria-expanded={open() ? "true" : "false"}
         disabled={props.disabled}
-        onClick={() => setOpen(!open())}
+        onClick={() => setOpen(open() ? undefined : onPhone() ? "sheet" : "beside")}
       >
         <Show when={props.icon ?? (props.text === undefined ? "more" : undefined)}>{(name) => <Icon name={name()} />}</Show>
         <Show when={props.text !== undefined}>
@@ -109,28 +142,17 @@ export function Menu(props: MenuProps): JSX.Element {
           <Icon name="down" />
         </Show>
       </button>
-      <Show when={open()}>
-        <div class="popup" role="menu" aria-label={props.label} ref={menu}>
-          {/* The items are made anew with every answer of the server, and must not lose the focus. */}
-          <For each={props.items} keyed={(item) => item.label}>
-            {(item) => (
-              <button
-                type="button"
-                role={item().checked === undefined ? "menuitem" : "menuitemradio"}
-                aria-checked={item().checked === undefined ? undefined : item().checked ? "true" : "false"}
-                class={{ bad: item().danger, pictured: Boolean(item().icon) }}
-                disabled={item().disabled}
-                onClick={() => {
-                  close();
-                  item().onSelect();
-                }}
-              >
-                <Show when={item().icon ?? (item().checked === undefined ? undefined : "check")}>{(name) => <Icon name={name()} />}</Show>
-                {item().label}
-              </button>
-            )}
-          </For>
+      <Show when={open() === "beside"}>
+        <div class="popup options" role="menu" aria-label={props.label} ref={menu}>
+          {items()}
         </div>
+      </Show>
+      <Show when={open() === "sheet"}>
+        <Dialog class="picker" title={props.title ?? props.label} onClose={close}>
+          <div class="options" role="menu" aria-label={props.label}>
+            {items()}
+          </div>
+        </Dialog>
       </Show>
     </div>
   );

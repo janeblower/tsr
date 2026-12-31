@@ -14,11 +14,13 @@ export function Preferences(): JSX.Element {
       <Menu
         icon="globe"
         label={`${t().language}: ${NAMES[lang()]}`}
+        title={t().language}
         items={LANGS.map((value) => ({ label: NAMES[value], checked: value === lang(), onSelect: () => setLang(value) }))}
       />
       <Menu
         icon={theme()}
         label={`${t().theme}: ${t()[theme()]}`}
+        title={t().theme}
         items={THEMES.map((value) => ({ label: t()[value], icon: value, checked: value === theme(), onSelect: () => setTheme(value) }))}
       />
     </>

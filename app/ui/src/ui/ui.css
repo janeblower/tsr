@@ -14,7 +14,7 @@
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  min-height: 2.5rem;
+  min-height: var(--target);
   padding: 0.35rem 0.9rem;
   border: 1px solid transparent;
   border-radius: var(--radius);
@@ -26,10 +26,13 @@
   text-decoration: none;
   cursor: pointer;
   touch-action: manipulation;
+  transition:
+    background-color 0.12s,
+    opacity 0.12s;
 }
 .button.square {
   flex: none;
-  width: 2.5rem;
+  width: var(--target);
   padding: 0;
 }
 .button.plain {
@@ -47,6 +50,9 @@
 .button.quiet[aria-pressed="true"] {
   color: var(--accent);
   background: var(--accent-soft);
+}
+.button:active {
+  opacity: 0.7;
 }
 .button:disabled {
   opacity: 0.5;
@@ -97,7 +103,7 @@
 .input {
   width: 100%;
   min-width: 0;
-  min-height: 2.5rem;
+  min-height: var(--target);
   padding: 0.35rem 0.7rem;
   border: 1px solid var(--edge);
   border-radius: var(--radius);
@@ -144,7 +150,7 @@ textarea.input {
   display: block;
   width: 100%;
   min-width: 0;
-  height: 2.75rem;
+  height: max(2.75rem, var(--target));
   margin: 0;
   border-radius: var(--radius);
   outline-offset: 0;
@@ -180,7 +186,7 @@ textarea.input {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  min-height: 2.5rem;
+  min-height: var(--target);
   cursor: pointer;
 }
 .switch input {
@@ -253,7 +259,7 @@ textarea.input {
 @media (max-width: 640px), (pointer: coarse) {
   .choices button {
     width: 3.1rem;
-    height: 2.25rem;
+    height: calc(var(--target) - 6px);
   }
 }
 
@@ -285,12 +291,13 @@ textarea.input {
   max-width: calc(100vw - 8px);
   padding: 0.3rem;
   overflow: auto;
+  animation: appear 0.1s;
 }
-.popup button {
+.options button {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  min-height: 2.5rem;
+  min-height: var(--target);
   padding: 0.35rem 0.8rem;
   border: 0;
   border-radius: var(--radius);
@@ -298,27 +305,27 @@ textarea.input {
   text-align: left;
   cursor: pointer;
 }
-.popup button.bad {
+.options button.bad {
   color: var(--bad);
 }
-.popup button:focus {
+.options button:focus {
   background: var(--sunk);
 }
-.popup button:focus-visible {
+.options button:focus-visible {
   outline-offset: -3px;
 }
-.popup button:disabled {
+.options button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.popup [aria-checked="false"]:not(.pictured) .icon {
+.options [aria-checked="false"]:not(.pictured) .icon {
   visibility: hidden;
 }
-.popup .pictured[aria-checked="true"] {
+.options .pictured[aria-checked="true"] {
   color: var(--accent);
 }
 @media (hover: hover) {
-  .popup button:hover:enabled {
+  .options button:hover:enabled {
     background: var(--sunk);
   }
 }
@@ -331,9 +338,20 @@ textarea.input {
   scroll-padding-bottom: 4rem;
   overflow: auto;
   color: var(--ink);
+  animation: rise 0.15s ease-out;
 }
 .dialog::backdrop {
   background: #0009;
+  animation: appear 0.15s;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.6rem);
+  }
+}
+.grip {
+  display: none;
 }
 .sheet > header {
   display: flex;
@@ -356,6 +374,89 @@ textarea.input {
   padding: 0 1.2rem 1.2rem;
 }
 
+/* On a phone, what opens comes from the bottom, to the thumb. */
+@media (max-width: 640px) {
+  .dialog {
+    min-width: 100%;
+    max-height: calc(100vh - 3rem);
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top));
+    margin: auto 0 0;
+    border: 0;
+    border-radius: 1rem 1rem 0 0;
+    overflow: hidden;
+    animation: come 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  @keyframes come {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  .dialog[data-leaving],
+  .dialog[data-leaving]::backdrop {
+    transition:
+      transform 0.15s ease-in,
+      opacity 0.15s;
+  }
+  .dialog[data-leaving] {
+    transform: translateY(100%) !important;
+  }
+  .dialog[data-leaving]::backdrop {
+    opacity: 0;
+  }
+  .sheet {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .sheet > header {
+    position: relative;
+    padding-top: 1rem;
+  }
+  .grip {
+    position: absolute;
+    top: 0.4rem;
+    left: calc(50% - 1.1rem);
+    display: block;
+    width: 2.2rem;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--line);
+  }
+  .sheet > .content {
+    overflow: auto;
+    overscroll-behavior: none;
+  }
+  .sheet > footer .button {
+    flex: 1;
+  }
+  .picker h2 {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-size: 1rem;
+  }
+  .picker .content {
+    padding: 0 0.4rem 0.6rem;
+  }
+  .picker .options {
+    display: grid;
+  }
+  .picker .options button {
+    min-height: 3.2rem;
+    font-size: 1.07rem;
+  }
+  /* Under a finger, the focus has nothing to show. */
+  .picker .options button:focus:not(:focus-visible) {
+    background: transparent;
+  }
+}
+
 .notices {
   position: fixed;
   z-index: 30;
@@ -374,6 +475,7 @@ textarea.input {
   padding: 0.35rem 0.4rem 0.35rem 1rem;
   overflow-wrap: anywhere;
   pointer-events: auto;
+  animation: rise 0.15s ease-out;
 }
 .notice.bad {
   border-color: var(--bad);
@@ -404,6 +506,8 @@ textarea.input {
   gap: 0.7rem;
   padding: 2rem;
   color: var(--muted);
+  /* What comes at once needs no word of it. */
+  animation: appear 0.2s 0.2s backwards;
 }
 .ring {
   width: 1.25rem;
@@ -421,6 +525,31 @@ textarea.input {
 @media (prefers-reduced-motion: reduce) {
   .ring {
     animation-duration: 4s;
+  }
+}
+
+.bones {
+  display: grid;
+  gap: 1.25rem;
+  animation: appear 0.2s 0.2s backwards;
+}
+.bone {
+  display: block;
+  height: 1rem;
+  border-radius: var(--radius);
+  background: var(--line);
+  animation: breathe 0.9s ease-in-out infinite alternate;
+}
+.bone.short {
+  width: 60%;
+}
+.bone.input {
+  height: var(--target);
+  border: 0;
+}
+@keyframes breathe {
+  to {
+    opacity: 0.5;
   }
 }
 
@@ -469,6 +598,10 @@ textarea.input {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  transition: opacity 0.18s;
+}
+.poster .coming {
+  opacity: 0;
 }
 
 /* There the browser takes away the backgrounds, which are all that tells one state from another. */

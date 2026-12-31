@@ -66,6 +66,7 @@ export function TorrentMenu(props: TorrentMenuProps): JSX.Element {
     <Menu
       // Not disabled itself: it has the focus.
       label={deleting() ? `${t().deleting}: ${name()}` : t().actions(name())}
+      title={name()}
       items={[
         { label: t().edit, icon: "edit", disabled: deleting(), onSelect: () => props.onEdit() },
         { label: common().copyMagnet, icon: "link", onSelect: () => void copyAndTell(magnetUrl(props.torrent.hash, name())) },

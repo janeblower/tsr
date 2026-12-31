@@ -17,6 +17,8 @@
   --shadow: 0 6px 24px #1d19162e;
   --radius: 6px;
   --radius-large: 10px;
+  /* The least a control measures. */
+  --target: 2.5rem;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   color-scheme: light;
 }
@@ -40,6 +42,12 @@
   color-scheme: dark;
 }
 
+@media (pointer: coarse) {
+  :root {
+    --target: max(2.5rem, 44px);
+  }
+}
+
 *,
 ::before,
 ::after {
@@ -51,6 +59,7 @@ html {
   /* The focus must not stop under the header. */
   scroll-padding: 4.5rem 0 1.5rem;
   -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
 }
 :root[data-tv] {
   font-size: 137.5%;
@@ -140,11 +149,23 @@ main:focus {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
-  ::after {
+  ::after,
+  ::backdrop {
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+  :not(.ring),
+  ::before,
+  ::after,
+  ::backdrop {
+    animation: none !important;
   }
 }
