@@ -25,6 +25,8 @@ services:
       TSR_SECONDS_BEHIND:
       TSR_PRELOAD:
       TSR_CONNECTIONS:
+      # Needs lines in "ports" too: README.md
+      TSR_PEER_PORT:
       TSR_DISCONNECT_TIMEOUT:
       TSR_DOWNLOAD_LIMIT:
       TSR_UPLOAD_LIMIT:
