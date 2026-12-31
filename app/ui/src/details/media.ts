@@ -134,7 +134,8 @@ export function players(url: string, path: string, agent: string, time = 0, touc
   if (agent.includes("Macintosh")) {
     return [{ name: "IINA", href: `iina://weblink?${query}` }, infuse];
   }
-  const vlc: Player = { name: "VLC", href: `vlc://${url}` };
+  // Here it takes no links, but opens playlists: this one goes from the file on.
+  const vlc: Player = { name: "VLC", href: `${url}&m3u` };
   // After `potplayer://` Chrome takes `http:` for a host with an empty port, and drops the colon.
   return agent.includes("Windows") ? [{ name: "PotPlayer", href: `potplayer:${url}` }, vlc] : [vlc];
 }

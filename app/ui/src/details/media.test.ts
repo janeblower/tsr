@@ -47,7 +47,7 @@ void test("a device gets links it can open", () => {
   const coded = "url=http%3A%2F%2Ftv%3A8090%2Fstream%2Fa%253B.mkv%3Flink%3D1%26index%3D1%26play";
   const links = (agent: string, time = 0, touches = 0): Array<string> =>
     players(url, "x/a;.mkv", agent, time, touches).map((player) => player.href);
-  assert.deepEqual(links("Windows NT 10.0"), [`potplayer:${url}`, `vlc://${url}`]);
+  assert.deepEqual(links("Windows NT 10.0"), [`potplayer:${url}`, `${url}&m3u`]);
   assert.deepEqual(links("Linux; Android 14"), [intent("")]);
   assert.deepEqual(links("Linux; Android 14", 61.5), [intent("i.position=61000;")]);
   const phone = links("iPhone; CPU iPhone OS 18_0 like Mac OS X", 61.5);
