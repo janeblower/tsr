@@ -190,3 +190,22 @@ void test("what is not subtitles is refused in words", async () => {
   }
   await assert.rejects(load("1\n00:00:01,000 --> 00:00:02,000\nA", 404), /^Error: Could not/);
 });
+
+void test("a file made to take forever is read at once", async () => {
+  const srt = "1\n00:00:01,000 --> 00:00:02,000\nA\n\n2\n00:00:03,000 --> 00:00:04,000\nB";
+  const start = performance.now();
+  for (const [end, blank] of [
+    ["\r", "\r"],
+    ["\r\n", "\r\n"],
+    ["\n", "\n"],
+    ["\n", " \t"],
+  ] as const) {
+    const file = srt
+      .split("\n")
+      .join(end)
+      .replace("A", `A${end}${blank.repeat(1 << 19)}`);
+    assert.match(await cues(file), /^00:00:01.000 --> 00:00:02.000\nA\n\n00:00:03.000 --> 00:00:04.000\nB$/);
+  }
+  await assert.rejects(load(`[Events]\nFormat: ${"a,".repeat(1 << 18)}Text\n${"x\n".repeat(1 << 18)}`));
+  assert.ok(performance.now() - start < 5000);
+});

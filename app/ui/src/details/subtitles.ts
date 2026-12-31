@@ -281,8 +281,8 @@ function fromScript(text: string): Array<Cue> {
     const [, key = "", rest = ""] = /^\s*(\w+):(.*)$/.exec(line) || [];
     const values = rest.split(",").map((value) => value.trim());
     const value = (name: string): string => values[format.indexOf(name)] || "";
-    // Styles have a format too, but no text in it.
-    if (/^format$/i.test(key) && /text/i.test(rest)) {
+    // Styles have a format too, but no text in it. It is looked through at every line, so not one without end.
+    if (/^format$/i.test(key) && /text/i.test(rest) && values.length < 99) {
       format = values.map((name) => name.toLowerCase());
     }
     // The text is the only one with commas of its own, and the last.
@@ -292,8 +292,9 @@ function fromScript(text: string): Array<Cue> {
 }
 
 function toWebVtt(bytes: Uint8Array): string {
-  const text = decode(bytes).replace(/\r+\n|\r/g, "\n");
-  const cues = /^\s*\[(?:script info|events)\]/im.test(text) ? fromScript(text) : fromTimed(text);
+  // A file may be nothing but empty lines, so no pattern may begin anew at each of them.
+  const text = decode(bytes).replace(/\r+(\n?)/g, (ends, end: string) => end || "\n".repeat(ends.length));
+  const cues = /^[ \t]*\[(?:script info|events)\]/im.test(text) ? fromScript(text) : fromTimed(text);
   if (cues.length === 0) {
     throw new Error("no subtitles");
   }
