@@ -4,8 +4,8 @@ use tsr_engine::Mode;
 use tsr_wire::json::Value;
 
 use crate::settings::{
-    AHEAD, CONNECTIONS, DISCONNECT, ENCRYPTION, Invalid, MAX_CACHE, MAX_KIB, MIN_CACHE, Settings,
-    encryption,
+    AHEAD, CONNECTIONS, DISCONNECT, ENCRYPTION, Invalid, MAX_CACHE, MAX_KIB, MIN_CACHE, PORT,
+    Settings, encryption,
 };
 use crate::status::member;
 
@@ -24,7 +24,7 @@ pub fn settings(settings: &Settings) -> Value {
         member("ConnectionsLimit", limits.connections as u64),
         member("DownloadRateLimit", kib(limits.download)),
         member("UploadRateLimit", kib(limits.upload)),
-        member("PeersListenPort", 0),
+        member("PeersListenPort", u64::from(limits.port)),
         member("TorrentsSavePath", ""),
         member("FriendlyName", settings.mdns_name.as_str()),
     ];
@@ -56,11 +56,12 @@ pub fn settings(settings: &Settings) -> Value {
 }
 
 /// The settings TorrServer has too, but for its lists of trackers.
-pub const SETTINGS: [&str; 14] = [
+pub const SETTINGS: [&str; 15] = [
     "cache",
     "read_ahead",
     "preload",
     "connections",
+    "peer_port",
     "disconnect_timeout",
     "download_limit",
     "upload_limit",
@@ -120,6 +121,13 @@ pub fn changes(
         if changed(theirs) {
             change(name, number(theirs)?.clamp(min, max).into());
         }
+    }
+    if changed("PeersListenPort") {
+        let port = match number("PeersListenPort")? {
+            0 => 0,
+            port => port.clamp(PORT.0, PORT.1),
+        };
+        change("peer_port", port.into());
     }
     if changed("DownloadRateLimit") {
         change("download_limit", limit(number("DownloadRateLimit")?));

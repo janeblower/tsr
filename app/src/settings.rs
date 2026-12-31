@@ -24,6 +24,7 @@ pub const MAX_KIB: u64 = u64::MAX >> 10;
 pub const AHEAD: (u64, u64) = (5, 100);
 pub const CONNECTIONS: (u64, u64) = (5, 200);
 pub const DISCONNECT: (u64, u64) = (5, 3600);
+pub const PORT: (u64, u64) = (1024, 65535);
 
 /// Asked about every torrent that is not private: the public trackers that answered at the end of
 /// 2026, and the one some providers run for their own networks.
@@ -68,6 +69,8 @@ enum Kind {
     Secret,
     /// From, to.
     Number(u64, u64),
+    /// One that needs no rights, or 0.
+    Port,
     Names,
     Trackers,
 }
@@ -76,7 +79,7 @@ const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 34] = [
+pub const KEYS: [Key; 35] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -93,6 +96,7 @@ pub const KEYS: [Key; 34] = [
     key("seconds_behind", Kind::Number(0, 3600)),
     key("preload", Kind::Number(0, MAX_CACHE)),
     key("connections", Kind::Number(CONNECTIONS.0, CONNECTIONS.1)),
+    key("peer_port", Kind::Port),
     key(
         "disconnect_timeout",
         Kind::Number(DISCONNECT.0, DISCONNECT.1),
@@ -167,6 +171,7 @@ impl Key {
             // As TorrServer does.
             "preload" => (number(values, "cache").unwrap_or(0) / 2).into(),
             "connections" => 50.into(),
+            "peer_port" => 0.into(),
             "disconnect_timeout" => 30.into(),
             "no_auth" | "by_time" | "encryption_thread" => Value::Bool(false),
             "encryption" | "ipv6" => "auto".into(),
@@ -193,7 +198,7 @@ impl Key {
         }
         let value = match self.kind {
             Kind::Switch => Value::Bool(switch(text)?),
-            Kind::Number(..) => match text.parse::<u64>() {
+            Kind::Number(..) | Kind::Port => match text.parse::<u64>() {
                 Ok(number) => number.into(),
                 Err(_) => text.into(),
             },
@@ -262,6 +267,14 @@ impl Key {
             (Kind::Mode, _) => "off, auto or on".to_string(),
             (Kind::Level, Value::String(text)) if level(text).is_some() => return Ok(()),
             (Kind::Level, _) => "error, warn, info or debug".to_string(),
+            (Kind::Port, Value::Number(text))
+                if text
+                    .parse::<u64>()
+                    .is_ok_and(|port| port == 0 || (PORT.0..=PORT.1).contains(&port)) =>
+            {
+                return Ok(());
+            }
+            (Kind::Port, _) => format!("a port from {} to {}, or 0 for any", PORT.0, PORT.1),
             (Kind::Number(min, max), Value::Number(text))
                 if text
                     .parse::<u64>()
@@ -484,7 +497,7 @@ impl Settings {
                 encryption: mode("encryption"),
                 encryption_thread: is("encryption_thread"),
                 ipv6: mode("ipv6"),
-                port: 0,
+                port: count("peer_port") as u16,
             },
             // More would push out what was fetched first.
             preload: (count("preload") << 20).min(cache),

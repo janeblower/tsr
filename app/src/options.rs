@@ -36,6 +36,8 @@ Usage: tsr [OPTIONS]
   --preload MIB              how much to load before the start when a client asks to preload;
                              half of --cache by default, all of it at most
   --connections NUMBER       peers per torrent, from 5 to 200; 50 by default
+  --peer-port PORT           take peers at this port, over TCP and uTP, for a router to let them in;
+                             from 1024 to 65535; any port and only uTP with 0, the default
   --disconnect-timeout SECONDS
                              close a torrent after so long without viewers, from 5 to 3600;
                              30 by default
@@ -452,6 +454,11 @@ mod tests {
             ("--cache -1", "--cache"),
             ("--cache 99999999999999999", "--cache"),
             ("--connections 201", "--connections"),
+            (
+                "--peer-port 1023",
+                "--peer-port: 1023 is not a port from 1024",
+            ),
+            ("--peer-port 65536", "--peer-port"),
             ("--hosts http://a", "--hosts"),
             ("--upload-limit -1", "--upload-limit"),
             ("--ipv6 true", "--ipv6"),

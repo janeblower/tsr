@@ -162,6 +162,13 @@ impl App {
             let text = format!("there is memory for {} MiB at most", most >> 20);
             return Err(Invalid::new("cache", text));
         }
+        let port = new.limits.port;
+        if is_changed("peer_port") && port != self.config.settings().limits.port && port != 0 {
+            let taken = self.library.engine.try_port(port);
+            taken.map_err(|error| {
+                Invalid::new("peer_port", format!("port {port} cannot be taken: {error}"))
+            })?;
+        }
         if is_changed("downloads") && self.library.is_own(&new.downloads) {
             return Err(Invalid::new("downloads", OWN));
         }
@@ -777,6 +784,20 @@ mod tests {
             command(&server, "/settings", body).await;
             assert!(!server.app.config.settings().mdns);
             assert_eq!(server.app.config.origin("mdns_name"), "default");
+            for (theirs, ours) in [(80, 1024), (70_000, 65535), (0, 0)] {
+                let body = format!(r#"{{"action":"set","sets":{{"PeersListenPort":{theirs}}}}}"#);
+                command(&server, "/settings", &body).await;
+                let settings = server.app.config.settings();
+                assert_eq!(settings.limits.port, ours);
+                let now = torrserver::settings(&settings);
+                assert_eq!(number(&now, "PeersListenPort"), ours.into());
+            }
+            let holder = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+            let port = holder.local_addr().unwrap().port();
+            let (head, body) = server.ask(put(&format!(r#"{{"peer_port":{port}}}"#))).await;
+            assert!(head.starts_with("HTTP/1.1 400 "), "{head}");
+            assert_eq!(field(&json::parse(&body).unwrap(), "key"), "peer_port");
+            assert_eq!(server.app.config.settings().limits.port, 0);
             let body = r#"{"action":"set","sets":{"PreloadCache":100}}"#;
             command(&server, "/settings", body).await;
             let settings = server.app.config.settings();
