@@ -15,12 +15,18 @@ import { t } from "./text.ts";
 const STEP = 100;
 
 /** A torrent may have thousands of files, so they are shown in parts. */
-function Parts<T>(props: { items: ReadonlyArray<T>; children: (item: T) => JSX.Element }): JSX.Element {
-  const [shown, setShown] = createSignal(STEP);
+function Parts<T>(props: {
+  items: ReadonlyArray<T>;
+  /** The place of the one that must be there from the start, or -1. */
+  to: number;
+  children: (item: T) => JSX.Element;
+}): JSX.Element {
+  const [asked, setAsked] = createSignal(STEP);
+  const shown = (): number => Math.max(asked(), Math.ceil((props.to + 1) / STEP) * STEP);
   let list: HTMLUListElement | undefined;
   const more = (): void => {
     const first = shown();
-    setShown(first + STEP);
+    setAsked(first + STEP);
     flush();
     // The button may be gone, and the focus with it.
     const row = list?.children[first];
@@ -114,11 +120,14 @@ function Row(props: RowProps): JSX.Element {
   );
 }
 
+/** The place of the file to go on with, or -1. */
+const nextIn = (files: ReadonlyArray<TorrentFile>, list: FilesProps): number => files.findIndex((file) => file.id === list.next?.id);
+
 type SectionProps = { title: string; files: ReadonlyArray<TorrentFile>; list: FilesProps; children: (file: TorrentFile) => JSX.Element };
 
 function Section(props: SectionProps): JSX.Element {
   // Only how it starts: it must not close by itself when a season is over.
-  const [open, setOpen] = createSignal(untrack(() => props.files.some((file) => file.id === props.list.next?.id)));
+  const [open, setOpen] = createSignal(untrack(() => nextIn(props.files, props.list) >= 0));
   const viewed = (): number => props.files.filter((file) => props.list.viewed.has(file.id)).length;
   const about = (): string => {
     const parts = [t().count(props.files.length), size(props.files.reduce((sum, file) => sum + (file.length || 0), 0))];
@@ -135,7 +144,9 @@ function Section(props: SectionProps): JSX.Element {
         <span class="muted">{about()}</span>
       </summary>
       <Show when={open()}>
-        <Parts items={props.files}>{(file) => props.children(file)}</Parts>
+        <Parts items={props.files} to={nextIn(props.files, props.list)}>
+          {(file) => props.children(file)}
+        </Parts>
       </Show>
     </details>
   );
@@ -169,9 +180,16 @@ export function Files(props: FilesProps): JSX.Element {
         </Show>
       </div>
       <div class="files">
-        <Parts items={groups()}>
+        <Parts items={groups()} to={groups().findIndex((group) => nextIn(group.files, props) >= 0)}>
           {(group) => (
-            <Show when={groups().length > 1 && heading(group)} fallback={<Parts items={group.files}>{(file) => row(file)}</Parts>}>
+            <Show
+              when={groups().length > 1 && heading(group)}
+              fallback={
+                <Parts items={group.files} to={nextIn(group.files, props)}>
+                  {(file) => row(file)}
+                </Parts>
+              }
+            >
               {(title) => (
                 <Section title={title()} files={group.files} list={props}>
                   {(file) => row(file)}
