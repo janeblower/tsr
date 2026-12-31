@@ -847,6 +847,39 @@ fn many_seeks_are_all_quick() {
     }
 }
 
+/// Nor for peers so slow that every seek comes before their first block, and that send what was
+/// cancelled all the same.
+#[test]
+fn seeks_do_not_wait_for_peers_too_slow_to_be_known() {
+    let good = Manner {
+        rate: 1250,
+        round_trip: 50 * MS,
+        ..FAST
+    };
+    let slow = Manner {
+        rate: 60,
+        round_trip: 300 * MS,
+        deaf: true,
+        ..FAST
+    };
+    let mut manners = [good; 20];
+    manners[..5].fill(slow);
+    let mut world = World::new(16384, 16, 4096, &manners);
+    let mut random = Random(7);
+    let player = world.play(0);
+    world.watch(player, 1024, PATIENCE);
+    world.stop(player);
+    for _ in 0..20 {
+        world.run(300 * MS);
+        let player = world.play(random.below(15000) * B);
+        let start = world.now;
+        world.watch(player, 256, PATIENCE);
+        let time = world.now - start;
+        assert!(time <= 600 * MS, "4 MiB took {time:?}");
+        world.stop(player);
+    }
+}
+
 /// The queue of a peer grows to what its speed and distance need, and not much further.
 #[test]
 fn queues_follow_the_speed_of_a_peer() {

@@ -322,6 +322,15 @@ impl Cache {
         }
     }
 
+    /// Peers send so many bytes per second: a reader that never had enough yet takes them all.
+    pub fn expect(&mut self, torrent: TorrentId, rate: u64) {
+        for reader in &mut self.readers {
+            if reader.torrent == torrent && reader.pace.is_none() {
+                reader.rate = reader.rate.max(rate);
+            }
+        }
+    }
+
     fn reader(&self, id: ReaderId) -> Option<&Reader> {
         self.readers.iter().find(|reader| reader.id == id)
     }
