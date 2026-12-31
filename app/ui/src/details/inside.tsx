@@ -3,7 +3,7 @@ import type { Accessor } from "solid-js";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { readBytes } from "../api.ts";
 import { clock } from "../format.ts";
-import type { TorrentFile } from "../types.ts";
+import type { Torrent, TorrentFile } from "../types.ts";
 import { Icon } from "../ui/icons.tsx";
 import { isReadable } from "./embedded.ts";
 import { extension, plays } from "./media.ts";
@@ -27,6 +27,7 @@ const [liked, setLiked] = createSignal<{ voice?: AudioTrack; subtitles?: Subtitl
 /** Whether the browser itself does not know it. */
 const isForeign = (track: Track): boolean => track.type !== undefined && !plays(track.type);
 const isSound = (track: Track): track is AudioTrack => "channels" in track;
+const alike = (one: AudioTrack, track: AudioTrack): boolean => track.language === one.language && track.name === one.name;
 /** The films whose sound our decoder could not play either. */
 const [deaf, setDeaf] = createSignal<ReadonlyArray<MediaInfo>>([]);
 
@@ -38,8 +39,10 @@ export type InsideOf = {
   sure: Accessor<boolean>;
   /** The sounds that can be played here. */
   heard: Accessor<ReadonlyArray<AudioTrack>>;
-  /** The one that was chosen, or that plays by itself. */
+  /** The one that sounds. */
   voice: Accessor<AudioTrack | undefined>;
+  /** The one that was chosen though it cannot sound here; the same voice in another codec does. */
+  replaced: Accessor<AudioTrack | undefined>;
   /** The same if the browser does not know its codec, and it is to be decoded here. */
   decoded: Accessor<AudioTrack | undefined>;
   /** It cannot be. */
@@ -57,7 +60,11 @@ export type InsideOf = {
 };
 
 /** Looks into each file that `file` gives, while the component lives. */
-export function createInside(hash: string, file: Accessor<TorrentFile>, files: Accessor<ReadonlyArray<TorrentFile>>): InsideOf {
+export function createInside(
+  { hash, storage }: Pick<Torrent, "hash" | "storage">,
+  file: Accessor<TorrentFile>,
+  files: Accessor<ReadonlyArray<TorrentFile>>,
+): InsideOf {
   const keyOf = (one: TorrentFile): string => `${hash}/${one.id}`;
   const isWorth = (one: TorrentFile): boolean => !known.has(keyOf(one)) && (one.length ?? 0) > 0 && READABLE.test(extension(one.path));
   /** The last one that was looked into, or given up. */
@@ -92,19 +99,28 @@ export function createInside(hash: string, file: Accessor<TorrentFile>, files: A
   const audio = (): ReadonlyArray<AudioTrack> => media()?.audio ?? [];
   const isOurs = (track: AudioTrack): boolean => {
     const found = media();
-    return found !== undefined && !deaf().includes(found) && isForeign(track) && canDecode(track, found);
+    // From S3 the server would have to read the film once more for it.
+    return found !== undefined && storage !== "s3" && !deaf().includes(found) && isForeign(track) && canDecode(track, found);
   };
   const isUnheard = (track: Track): boolean => isForeign(track) && !(isSound(track) && isOurs(track));
   const chosen = (): AudioTrack | undefined => likest(audio(), liked().voice);
   const heard = (): ReadonlyArray<AudioTrack> => audio().filter((track) => !isUnheard(track));
-  const voice = (): AudioTrack | undefined => chosen() ?? heard()[0];
+  /** What sounds here: of what was chosen, if it can; else what the browser plays itself goes before what we decode, in the first language. */
+  const voice = (): AudioTrack | undefined => {
+    const one = chosen();
+    if (one) {
+      return isUnheard(one) ? (heard().find((track) => alike(one, track)) ?? one) : one;
+    }
+    const [first] = heard();
+    return heard().find((track) => !isOurs(track) && track.language === first?.language) ?? first;
+  };
   const decoded = createMemo((): AudioTrack | undefined => {
     const one = voice();
     return one && isOurs(one) ? one : undefined;
   });
   const lacks = (): string => {
     const found = media();
-    const one = chosen();
+    const one = chosen() && voice();
     const { picture, sound } = found ? missing(one ? { ...found, audio: [one] } : found, isUnheard) : {};
     return picture || sound ? t().lacks(picture, sound) : "";
   };
@@ -137,6 +153,10 @@ export function createInside(hash: string, file: Accessor<TorrentFile>, files: A
     sure,
     heard,
     voice,
+    replaced: () => {
+      const one = chosen();
+      return one === voice() ? undefined : one;
+    },
     decoded,
     giveUp: () => {
       const found = media();
@@ -147,8 +167,16 @@ export function createInside(hash: string, file: Accessor<TorrentFile>, files: A
     isUnheard,
     chooseVoice: (voice) => setLiked((before) => ({ ...before, voice })),
     hidden: () => hiding(audio(), chosen()),
-    // What the browser cannot play is silent as it is: until a voice is chosen, the film goes on without a new address.
-    hiddenHere: () => hiding(chosen() ? audio() : audio().filter((track) => track === voice() || !isOurs(track)), decoded() ?? chosen()),
+    // Until a voice is chosen, the film goes on without a new address if the right one sounds as it is.
+    hiddenHere: () => {
+      const one = voice();
+      const own = audio().filter((track) => !isForeign(track));
+      const others = chosen() ? audio() : own.length > 0 && own[0] !== one ? [one, ...own] : [];
+      return hiding(
+        others.filter((track) => track !== undefined),
+        one,
+      );
+    },
     subtitles,
     shown,
     show: (one) => setLiked((before) => ({ ...before, subtitles: one })),
@@ -267,10 +295,13 @@ export function Inside(props: { inside: InsideOf; /** Whether this browser plays
             <Tracks
               title={t().sound}
               tracks={media().audio}
-              chosen={props.inside.voice()}
+              chosen={props.inside.replaced() ?? props.inside.voice()}
               isUnheard={props.inside.isUnheard}
               choose={(track) => (media().audio.length > 1 && track.at !== undefined ? () => props.inside.chooseVoice(track) : undefined)}
             />
+          </Show>
+          <Show when={props.inside.replaced()}>
+            {(one) => <p class="note">{t().instead(one().codec, format(props.inside.voice() ?? one()))}</p>}
           </Show>
           <Show when={media().subtitles.length > 0}>
             <Tracks

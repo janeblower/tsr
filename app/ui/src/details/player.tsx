@@ -62,7 +62,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
   const [playing, setPlaying] = createSignal(untrack(() => props.play && here()));
   /** Why it could not be played. */
   const [failure, setFailure] = createSignal<"wrongFormat" | "noFile" | "broken" | undefined>();
-  const inside = untrack(() => createInside(props.torrent.hash, file, () => props.files));
+  const inside = untrack(() => createInside(props.torrent, file, () => props.files));
   /** With the voice that was chosen as the only one: players of a device get it so too. */
   const url = (): string => streamUrl(props.torrent.hash, file()) + inside.hidden();
   /** What the player did not see or hear. */
