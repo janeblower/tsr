@@ -15,10 +15,9 @@ import { expect, isListed, setChanges } from "./listed.ts";
 import { t } from "./text.ts";
 import "./torrents.css";
 
-/** How many requests to add are under way at most. */
-export const AT_ONCE = 3;
+const AT_ONCE = 3;
 
-export type Problem = { label: string; text: string };
+type Problem = { label: string; text: string };
 
 // The form outlives its dialog: closed by accident, or by a server that wants a password, it opens again as it was left.
 const BLANK: Description = { title: "", category: "", poster: "" };
@@ -111,7 +110,7 @@ async function add(): Promise<void> {
     setChanges((times) => times + 1);
   }
   const left = all.filter((source) => failed.has(source));
-  const reasons = left.map((source) => ({ label: typeof source === "string" ? source : source.name, text: failed.get(source) ?? "" }));
+  const reasons = left.map((source) => ({ label: typeof source === "string" ? source : source.name, text: failed.get(source) || "" }));
   // Others may have been dropped meanwhile.
   const waiting = files().filter((file) => failed.has(file) || !all.includes(file));
   setProblems(reasons);
@@ -128,35 +127,12 @@ async function add(): Promise<void> {
   }
 }
 
-/** What could not be added, and why. */
-export function Problems(props: { items: ReadonlyArray<Problem> }): JSX.Element {
-  let report: HTMLDivElement | undefined;
-  // It makes the form longer, and may end up below the window.
-  createEffect(
-    () => props.items,
-    () => report?.scrollIntoView({ block: "nearest" }),
-  );
-  return (
-    <Show when={props.items.length > 0}>
-      <div class="problems" role="alert" ref={report}>
-        <strong>{t().failedCount(props.items.length)}</strong>
-        <ul>
-          <For each={props.items}>
-            {(problem) => (
-              <li>
-                <span class="source">{problem.label}</span>
-                <span class="bad">{problem.text}</span>
-              </li>
-            )}
-          </For>
-        </ul>
-      </div>
-    </Show>
-  );
-}
-
 function AddDialog(): JSX.Element {
   let picker: HTMLInputElement | undefined;
+  let report: HTMLDivElement | undefined;
+
+  // It makes the form longer, and may end up below the window.
+  createEffect(problems, () => report?.scrollIntoView({ block: "nearest" }));
   onSettled(() => void askPlaces());
 
   return (
@@ -191,7 +167,7 @@ function AddDialog(): JSX.Element {
             accept=".torrent,application/x-bittorrent"
             aria-label={t().chooseFiles}
             onChange={(event) => {
-              setFiles([...files(), ...(event.currentTarget.files ?? [])]);
+              setFiles([...files(), ...(event.currentTarget.files || [])]);
               // Else the same file could not be chosen again.
               event.currentTarget.value = "";
             }}
@@ -236,7 +212,21 @@ function AddDialog(): JSX.Element {
         <Show when={!download()}>
           <Switch label={t().save} hint={t().saveHint} checked={save()} onChange={setSave} disabled={busy()} />
         </Show>
-        <Problems items={problems()} />
+        <Show when={problems().length > 0}>
+          <div class="problems" role="alert" ref={report}>
+            <strong>{t().failedCount(problems().length)}</strong>
+            <ul>
+              <For each={problems()}>
+                {(problem) => (
+                  <li>
+                    <span class="source">{problem.label}</span>
+                    <span class="bad">{problem.text}</span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
         <Show when={progress()}>
           {(now) => (
             <div class="adding">
@@ -280,7 +270,7 @@ export function AddHost(): JSX.Element {
     event.preventDefault();
     setDragged(false);
     if (welcome()) {
-      const dropped = [...(event.dataTransfer?.files ?? [])];
+      const dropped = [...(event.dataTransfer?.files || [])];
       setFiles((before) => [...before, ...dropped]);
       setAdding(true);
     }

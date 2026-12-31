@@ -1,12 +1,13 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, flush, For, Show } from "solid-js";
-import { editTorrent, errorMessage, removeTorrent } from "../api.ts";
+import { editTorrent, errorMessage, playlistOfAllUrl, removeTorrent } from "../api.ts";
 import { size } from "../format.ts";
 import { createPoll } from "../state.ts";
 import { keep, recall } from "../storage.ts";
 import { isHalfInS3, nameOf } from "../torrent.ts";
 import type { Torrent } from "../types.ts";
 import { Button, IconButton } from "../ui/button.tsx";
+import { copyAndTell } from "../ui/copy.ts";
 import { confirm } from "../ui/dialog.tsx";
 import { Select, TextField } from "../ui/field.tsx";
 import { cameByKeys, focusIfLost, isBack } from "../ui/focus.ts";
@@ -14,7 +15,8 @@ import { Menu } from "../ui/menu.tsx";
 import { notify, notifyError } from "../ui/notice.tsx";
 import { Empty, Loaded, Progress } from "../ui/status.tsx";
 import { openAdd } from "./add.tsx";
-import { Card, CardBones } from "./card.tsx";
+import { bring, chooseList, exportList } from "./bring.ts";
+import { Card } from "./card.tsx";
 import { EditDialog } from "./edit.tsx";
 import type { Sort } from "./list.ts";
 import { pick, SORTS } from "./list.ts";
@@ -22,7 +24,6 @@ import { changes, dismiss, isDeleting, lastList, lastStarted, loadList, loadStar
 import { RemoveFiles } from "./remove-files.tsx";
 import { categoryName, categoryOptions, t } from "./text.ts";
 import { labels } from "./title.ts";
-import { ExportDialog, ImportHost, openImport } from "./transfer.tsx";
 import "./torrents.css";
 
 const SORT_KEY = "tsr-sort";
@@ -52,9 +53,8 @@ export function Torrents(): JSX.Element {
   const [picked, setPicked] = createSignal<ReadonlySet<string> | undefined>();
   const [progress, setProgress] = createSignal<{ label: string; value: number } | undefined>();
   const started = createPoll(loadStarted, { every: 15_000, initial: lastStarted() });
-  const [exporting, setExporting] = createSignal(false);
 
-  const all = (): Array<Torrent> => data() ?? [];
+  const all = (): Array<Torrent> => data() || [];
   const categories = createMemo(() => [...new Set(all().map((torrent) => torrent.category))].sort());
   // The last torrent of the category may be gone.
   const chosen = (): string | undefined => categories().find((known) => known === category());
@@ -138,7 +138,7 @@ export function Torrents(): JSX.Element {
 
   const remove = async (torrents: ReadonlyArray<Torrent>, title: string, text?: string): Promise<void> => {
     const halves = new Set(torrents.flatMap((torrent) => (isHalfInS3(torrent) ? [torrent.hash] : [])));
-    const kept = torrents.reduce((sum, torrent) => sum + (halves.has(torrent.hash) ? 0 : (torrent.stored_size ?? 0)), 0);
+    const kept = torrents.reduce((sum, torrent) => sum + (halves.has(torrent.hash) ? 0 : torrent.stored_size || 0), 0);
     const [files, setFiles] = createSignal(false);
     const [parts, setParts] = createSignal(true);
     const more = (): JSX.Element => (
@@ -164,6 +164,25 @@ export function Torrents(): JSX.Element {
         notify(t().removedCount(hashes.length));
       }
     });
+  };
+
+  const importAll = async (): Promise<void> => {
+    try {
+      const items = await chooseList();
+      if (items.length === 0) {
+        return;
+      }
+      const failed = await bring(items, (value) => setProgress({ label: t().importing, value }));
+      if (failed.length > 0) {
+        notifyError([t().failedCount(failed.length), ...failed.slice(0, 5)].join("\n"));
+      } else {
+        notify(t().addedCount(items.length));
+      }
+    } catch (error) {
+      notifyError(errorMessage(error));
+    }
+    setProgress(undefined);
+    await refresh();
   };
 
   return (
@@ -200,15 +219,9 @@ export function Torrents(): JSX.Element {
                     onSelect: () => chooseView(rows() ? "grid" : "rows"),
                   },
                   { label: t().pickMany, icon: "check", disabled: busy() || found().length === 0, onSelect: () => pickOne() },
-                  { label: t().export, icon: "download", onSelect: () => setExporting(true) },
-                  { label: t().import, icon: "upload", onSelect: openImport },
-                  {
-                    label: t().removeAll,
-                    icon: "trash",
-                    danger: true,
-                    disabled: busy(),
-                    onSelect: () => void remove(all(), t().removeAllTitle(all().length), t().removeAllText),
-                  },
+                  { label: t().export, icon: "download", onSelect: () => void exportList() },
+                  { label: t().playlist, icon: "link", onSelect: () => void copyAndTell(playlistOfAllUrl()) },
+                  { label: t().import, icon: "upload", disabled: busy(), onSelect: () => void importAll() },
                 ]}
               />
             </Show>
@@ -238,7 +251,7 @@ export function Torrents(): JSX.Element {
         </header>
       </Show>
       <Show when={progress()}>{(now) => <Progress value={now().value} label={now().label} />}</Show>
-      <Loaded poll={poll} bones={<CardBones rows={rows()} />}>
+      <Loaded poll={poll}>
         {() => (
           <Show
             when={all().length > 0}
@@ -248,7 +261,7 @@ export function Torrents(): JSX.Element {
                 <Button kind="primary" icon="add" onClick={openAdd}>
                   {t().emptyAction}
                 </Button>
-                <Button kind="quiet" icon="upload" onClick={openImport}>
+                <Button kind="quiet" icon="upload" onClick={() => void importAll()}>
                   {t().import}
                 </Button>
               </Empty>
@@ -295,7 +308,7 @@ export function Torrents(): JSX.Element {
                     <Card
                       torrent={torrent()}
                       label={shown().get(torrent().hash) ?? { title: nameOf(torrent()), mark: "" }}
-                      times={started.data()?.get(torrent().hash) ?? []}
+                      times={started.data()?.get(torrent().hash) || []}
                       picked={picked()?.has(torrent().hash)}
                       onPick={() => pickOne(torrent().hash)}
                       onEdit={() => setEditing(torrent())}
@@ -308,10 +321,6 @@ export function Torrents(): JSX.Element {
           </Show>
         )}
       </Loaded>
-      <ImportHost />
-      <Show when={exporting()}>
-        <ExportDialog onClose={() => setExporting(false)} />
-      </Show>
       <Show when={editing()} keyed>
         {(torrent) => <EditDialog torrent={torrent} onClose={() => setEditing(undefined)} onSaved={() => void refresh()} />}
       </Show>
