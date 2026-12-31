@@ -56,6 +56,7 @@ export const t = dictionary(
     unheard: "браузер не знает",
     lacks: (picture: string | undefined, sound: string | undefined) =>
       `${picture ? (sound ? "Картинки и звука" : "Картинки") : "Звука"} может не быть: браузер не знает ${[picture, sound].filter(Boolean).join(" и ")}. Откройте файл в плеере.`,
+    badSubtitles: "Не удалось открыть субтитры",
     codecs: "Нет звука или картинки? Браузер не знает кодек: откройте файл в плеере.",
     cache: "Буфер",
     filled: (filled: string, capacity: string) => `${filled} из ${capacity}`,
@@ -119,6 +120,7 @@ export const t = dictionary(
     unheard: "unknown to the browser",
     lacks: (picture: string | undefined, sound: string | undefined) =>
       `There may be no ${picture ? (sound ? "picture and no sound" : "picture") : "sound"}: the browser lacks ${[picture, sound].filter(Boolean).join(" and ")}. Open the file in a player.`,
+    badSubtitles: "Could not open the subtitles",
     codecs: "No sound or picture? The browser lacks the codec: open the file in a player.",
     cache: "Buffer",
     filled: (filled: string, capacity: string) => `${filled} of ${capacity}`,

@@ -63,7 +63,8 @@ export type Folder = {
 };
 
 const names = new Intl.Collator("ru", { numeric: true });
-const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
+/** With the slash at its end; empty at the top. */
+export const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") + 1);
 
 /** The files by folders, all as a person would sort them: 2 before 10. */
 export function folders(files: ReadonlyArray<TorrentFile>): Array<Folder> {
