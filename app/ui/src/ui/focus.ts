@@ -61,7 +61,8 @@ export function nearest(from: Box, boxes: ReadonlyArray<Box>, to: Direction): nu
   for (const [at, box] of boxes.entries()) {
     const there = turn(box, to);
     // A button on a card is reached from the card, and the card from the button.
-    const nested = inside(box, from) || inside(from, box);
+    // Only sideways: up and down go from card to card.
+    const nested = (to === "ArrowLeft" || to === "ArrowRight") && (inside(box, from) || inside(from, box));
     const ahead = there.top + there.bottom > here.top + here.bottom && (nested || there.top >= here.bottom - 1);
     if (!ahead) {
       continue;
