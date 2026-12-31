@@ -1,0 +1,231 @@
+//! FFprobe of a torrent file, as TorrServer gives it to track analysers.
+
+use std::io;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::process::Command;
+use tokio::sync::Semaphore;
+use tokio::time::timeout;
+use tsr_wire::json::{self, Value};
+use tsr_wire::link::hex;
+use tsr_wire::magnet::parse_hash;
+
+use super::{App, error, raw};
+use crate::http::{Connection, Head};
+
+/// FFprobe processes at once, like TorrServer.
+pub const SLOTS: usize = 4;
+const TIMEOUT: Duration = Duration::from_secs(60);
+/// One socket read, in microseconds: stock ffprobe waits forever on a silent one.
+const RW_TIMEOUT: &str = "30000000";
+/// Media containers only: a torrent file is not to make ffprobe read anything else.
+const INPUT_FORMATS: &str = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,asf,flv,ogg,wav,flac,ac3,eac3,dts,mp3,aac,aiff";
+
+pub async fn answer(app: &App, to: &mut Connection, rest: &str) -> io::Result<()> {
+    if rest == "/status" {
+        let value = Value::Object(vec![(
+            "available".to_string(),
+            Value::Bool(binary().is_some()),
+        )]);
+        return super::json(to, 200, &value).await;
+    }
+    let rest = rest.trim_start_matches('/');
+    let Some((hash, number)) = rest.split_once('/') else {
+        return error(to, 404, "link should not be empty").await;
+    };
+    if hash.is_empty() || number.is_empty() || number.contains('/') {
+        return error(to, 404, "link should not be empty").await;
+    }
+    let Ok(number) = number.parse::<usize>() else {
+        return error(to, 400, "file \"index\" is wrong").await;
+    };
+    let Some(hash) = parse_hash(hash).filter(|hash| app.library.knows(hash)) else {
+        return error(to, 404, "torrent not found").await;
+    };
+    let Some(binary) = binary() else {
+        return error(to, 404, "ffprobe binary not found").await;
+    };
+    let Some(address) = app.doors.borrow().address(false) else {
+        return error(to, 503, "HTTP listener is not open").await;
+    };
+    let ip = match address.ip() {
+        IpAddr::V4(ip) if ip.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(ip) if ip.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
+        ip => ip,
+    };
+    let url = format!(
+        "http://{}/play/{}/{}",
+        SocketAddr::new(ip, address.port()),
+        hex(&hash),
+        number
+    );
+    match probe(&binary, &url, &app.probes).await {
+        Ok(stdout) => {
+            let Ok(text) = String::from_utf8(stdout) else {
+                return error(to, 502, "ffprobe returned invalid JSON").await;
+            };
+            if json::parse(text.as_bytes()).is_err() {
+                return error(to, 502, "ffprobe returned invalid JSON").await;
+            }
+            raw(to, Head::new(200), &text).await
+        }
+        Err(Failure::Timeout) => error(to, 504, "ffprobe timed out").await,
+        Err(Failure::Busy) => {
+            let head = Head::new(503).header("Retry-After", "5");
+            super::fail(to, head, "ffprobe is busy").await
+        }
+        Err(Failure::Spawn(text) | Failure::Wait(text) | Failure::Status(text)) => {
+            error(to, 400, &format!("error getting data: {text}")).await
+        }
+    }
+}
+
+/// Finds ffprobe where TorrServer looks for it: in PATH, then next to this program.
+fn binary() -> Option<PathBuf> {
+    let name = if cfg!(windows) {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    };
+    if let Some(path) = std::env::var_os("PATH") {
+        let found = std::env::split_paths(&path)
+            .map(|directory| directory.join(name))
+            .find(|path| path.is_file());
+        if found.is_some() {
+            return found;
+        }
+    }
+    let beside = std::env::current_exe().ok()?.with_file_name(name);
+    beside.is_file().then_some(beside)
+}
+
+enum Failure {
+    Timeout,
+    Busy,
+    Spawn(String),
+    Wait(String),
+    Status(String),
+}
+
+/// Reads the file through the server's own `/play`, as TorrServer does.
+async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, Failure> {
+    let work = async {
+        let Ok(_slot) = slots.acquire().await else {
+            return Err(Failure::Busy);
+        };
+        let mut command = Command::new(binary);
+        command
+            .args(["-v", "error", "-max_alloc", "67108864"])
+            .args(["-probesize", "8388608", "-analyzeduration", "8000000"])
+            .args(["-protocol_whitelist", "http,tcp"])
+            .args(["-format_whitelist", INPUT_FORMATS])
+            .args([
+                "-rw_timeout",
+                RW_TIMEOUT,
+                "-show_format",
+                "-show_streams",
+                "-show_chapters",
+                "-of",
+                "json",
+            ])
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let child = command
+            .spawn()
+            .map_err(|error| Failure::Spawn(error.to_string()))?;
+        let output = child
+            .wait_with_output()
+            .await
+            .map_err(|error| Failure::Wait(error.to_string()))?;
+        if output.status.success() {
+            return Ok(output.stdout);
+        }
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let text = stderr.lines().last().unwrap_or("ffprobe failed");
+        let text = text.trim().chars().take(200).collect();
+        Err(Failure::Status(text))
+    };
+    match timeout(TIMEOUT, work).await {
+        Ok(result) => result,
+        Err(_) => Err(Failure::Timeout),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stand::{Directory, Server, run};
+    use tsr_wire::json;
+
+    #[cfg(unix)]
+    fn executable(directory: &Directory, name: &str, script: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = directory.0.join(name);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    #[test]
+    fn ffp_says_whether_ffprobe_is_there() {
+        run(async {
+            let server = Server::new(Directory::new(), None);
+            let (head, body) = server.ask("GET /ffp/status HTTP/1.1\r\n\r\n").await;
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            let answer = json::parse(&body).unwrap();
+            let available = json::Value::Bool(binary().is_some());
+            assert_eq!(answer.get("available"), Some(&available));
+        });
+    }
+
+    #[test]
+    fn ffp_asks_for_a_password_and_a_known_torrent() {
+        run(async {
+            let server = Server::new(Directory::new(), Some("me:x"));
+            let (head, _) = server.ask("GET /ffp/status HTTP/1.1\r\n\r\n").await;
+            assert!(head.starts_with("HTTP/1.1 401"), "{head}");
+            let auth = "Authorization: Basic bWU6eA==\r\n";
+            let ask = |path: &str| format!("GET {path} HTTP/1.1\r\nHost: nas\r\n{auth}\r\n");
+            let (head, _) = server.ask(ask("/ffp/status")).await;
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            let unknown = format!("/ffp/{}/1", "0".repeat(40));
+            let (head, body) = server.ask(ask(&unknown)).await;
+            assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+            assert!(
+                String::from_utf8(body)
+                    .unwrap()
+                    .contains("torrent not found")
+            );
+            let (head, _) = server.ask(ask("/ffp/")).await;
+            assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+        });
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_probe_returns_what_ffprobe_prints() {
+        run(async {
+            let directory = Directory::new();
+            let good = executable(&directory, "good", "#!/bin/sh\nprintf '{\"streams\":[]}'\n");
+            let slots = Semaphore::new(1);
+            let out = probe(&good, "http://127.0.0.1:1/play/x/1", &slots)
+                .await
+                .ok()
+                .unwrap();
+            assert_eq!(String::from_utf8(out).unwrap(), "{\"streams\":[]}");
+            let bad = executable(
+                &directory,
+                "bad",
+                "#!/bin/sh\necho 'no such stream' >&2\nexit 1\n",
+            );
+            let error = probe(&bad, "http://127.0.0.1:1/play/x/1", &slots).await;
+            assert!(matches!(error, Err(Failure::Status(text)) if text == "no such stream"));
+        });
+    }
+}

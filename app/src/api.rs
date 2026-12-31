@@ -2,6 +2,7 @@
 
 mod commands;
 mod play;
+mod probe;
 mod state;
 mod torrserver;
 
@@ -45,6 +46,8 @@ pub struct App {
     page: Page,
     /// Forms are read into memory, so not many large ones at a time.
     uploads: Semaphore,
+    /// FFprobe processes at once.
+    pub probes: Semaphore,
     pub connections: RefCell<Connections>,
     pub doors: RefCell<Doors>,
     /// None: the home network is told nothing.
@@ -87,6 +90,7 @@ impl App {
             config,
             page: Page::new(),
             uploads: Semaphore::new(2),
+            probes: Semaphore::new(probe::SLOTS),
             connections: RefCell::default(),
             doors: RefCell::default(),
             announcer: RefCell::default(),
@@ -228,6 +232,7 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
             || under("/stream").is_some()
             || under("/play").is_some()
             || under("/playlist").is_some()
+            || under("/ffp").is_some()
             || path == ALL
             || under("/download").is_some() =>
         {
@@ -314,6 +319,12 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
             .split_once('/')
             .unwrap_or_default();
         return play::play(app, to, request, hash, number, admitted).await;
+    }
+    if let Some(rest) = under("/ffp") {
+        if !admitted {
+            return unauthorized(to).await;
+        }
+        return probe::answer(app, to, rest).await;
     }
     let name = under("/stream").unwrap_or_default();
     play::stream(app, to, request, name, query, admitted).await
