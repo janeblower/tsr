@@ -47,6 +47,7 @@ const given = (writable: boolean): SettingsDocument => ({
     s3_bucket: plain(null),
     s3_prefix: plain(null),
     s3_access_key: plain(null),
+    log: plain("info"),
   },
 });
 

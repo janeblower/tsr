@@ -88,6 +88,7 @@ export type Viewed = {
 
 /** Whether to use something; `auto` as far as it is possible. */
 export type Mode = "off" | "auto" | "on";
+export type LogLevel = "error" | "warn" | "info" | "debug";
 
 export type Settings = {
   listen: string;
@@ -131,6 +132,7 @@ export type Settings = {
   s3_prefix: string | null;
   s3_access_key: string | null;
   s3_secret_key: string | null;
+  log: LogLevel | "warning";
 };
 
 export type SettingKey = keyof Settings;

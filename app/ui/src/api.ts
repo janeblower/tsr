@@ -45,6 +45,8 @@ type Options = {
   patient?: boolean;
   /** Sent even if the page is closed meanwhile. */
   parting?: boolean;
+  /** Told what else the answer says. */
+  heads?: (headers: Headers) => void;
 };
 
 async function request(path: string, options: Options = {}): Promise<string> {
@@ -85,6 +87,7 @@ async function request(path: string, options: Options = {}): Promise<string> {
     }
   }
   if (response.ok) {
+    options.heads?.(response.headers);
     return text;
   }
   throw refusal(response.status, text);
@@ -238,7 +241,16 @@ export async function saveSettings(change: SettingsChange): Promise<SettingsDocu
 }
 
 export const getServerState = (): Promise<ServerState> => ask("/api/status", { method: "GET" });
-export const getLog = (): Promise<string> => request("/api/log", { method: "GET" });
+
+/** The log after so many lines of it, and how many there are by now. */
+export async function getLog(after: number): Promise<{ written: number; text: string }> {
+  let written = after;
+  const heads = (headers: Headers): void => {
+    written = Number(headers.get("X-Log-Lines"));
+  };
+  const text = await request(`/api/log?after=${after}`, { method: "GET", heads });
+  return { written, text };
+}
 
 const absolute = (path: string): string => new URL(path, location.origin).href;
 

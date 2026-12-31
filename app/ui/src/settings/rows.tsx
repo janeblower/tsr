@@ -1,9 +1,9 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, createUniqueId, flush, Show } from "solid-js";
 import { baseName } from "../api.ts";
-import type { Mode, SettingKey, Settings } from "../types.ts";
+import type { LogLevel, Mode, SettingKey, Settings } from "../types.ts";
 import { IconButton } from "../ui/button.tsx";
-import { Choices, NumberField, TextArea, TextField } from "../ui/field.tsx";
+import { Choices, NumberField, Select, TextArea, TextField } from "../ui/field.tsx";
 import { cameByKeys, focusable } from "../ui/focus.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Lines } from "../ui/lines.tsx";
@@ -27,7 +27,7 @@ type TextKey =
   | "s3_prefix"
   | "s3_access_key";
 type HiddenKey = "auth" | "s3_secret_key";
-type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers";
+type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "log";
 
 const switches = () => [
   { value: false, label: t().off },
@@ -38,6 +38,14 @@ const modes = (): ReadonlyArray<{ value: Mode; label: string }> => [
   { value: "auto", label: t().auto },
   { value: "on", label: t().on },
 ];
+
+const levels = (): ReadonlyArray<{ value: LogLevel; label: string }> => [
+  { value: "error", label: t().onlyErrors },
+  { value: "warn", label: t().warnings },
+  { value: "info", label: t().usualLog },
+  { value: "debug", label: t().fullLog },
+];
+const levelOf = (value: Settings["log"]): LogLevel => (value === "warning" ? "warn" : value);
 
 const unitOf = (name: SettingKey): string | undefined =>
   ({
@@ -51,6 +59,9 @@ const unitOf = (name: SettingKey): string | undefined =>
 function textOf(name: SettingKey, value: Settings[SettingKey]): string {
   if (name === "encryption" || name === "ipv6") {
     return modes().find((mode) => mode.value === value)?.label || "";
+  }
+  if (name === "log") {
+    return levels().find((level) => level.value === value)?.label || "";
   }
   if (value === null) {
     return { trackers: t().builtIn, download_limit: t().unlimited, upload_limit: t().unlimited }[String(name)] ?? t().unset;
@@ -255,6 +266,20 @@ export function ChoiceRow(props: { form: Form; name: SwitchKey | ModeKey }): JSX
           onValue={(value) => props.form.change(props.name, value)}
         />
       </div>
+    </Row>
+  );
+}
+
+export function LevelRow(props: { form: Form }): JSX.Element {
+  return (
+    <Row form={props.form} name="log">
+      <Select
+        bare
+        label={t().log}
+        options={levels()}
+        value={levelOf(props.form.now("log"))}
+        onValue={(value) => props.form.change("log", value)}
+      />
     </Row>
   );
 }

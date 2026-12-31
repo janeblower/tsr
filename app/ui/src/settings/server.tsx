@@ -1,17 +1,20 @@
 import type { JSX } from "@solidjs/web";
-import { For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { getLog, getServerState, signedIn, signOut } from "../api.ts";
 import { size, speed } from "../format.ts";
 import { lang } from "../i18n.ts";
 import { createPoll } from "../state.ts";
-import type { ServerState } from "../types.ts";
-import { Button } from "../ui/button.tsx";
+import type { LogLevel, ServerState } from "../types.ts";
+import { Button, IconButton } from "../ui/button.tsx";
 import { CopyButton } from "../ui/copy-button.tsx";
 import { confirm } from "../ui/dialog.tsx";
+import { Select, TextField } from "../ui/field.tsx";
+import { saveText } from "../ui/save.ts";
 import { Loaded } from "../ui/status.tsx";
+import type { Form } from "./form.ts";
 import { discard, unsaved } from "./form.ts";
-import { shown } from "./log.ts";
-import { Line } from "./rows.tsx";
+import { linesOf, pick, shown } from "./log.ts";
+import { LevelRow, Line } from "./rows.tsx";
 import { isNear } from "./rules.ts";
 import "./server.css";
 import { t } from "./text.ts";
@@ -58,18 +61,73 @@ function readOn(event: KeyboardEvent & { currentTarget: HTMLElement }): void {
   }
 }
 
+/** As many as the server keeps while it logs all, and what a TV can show of them. */
+const MOST = 10_000;
+const MOST_SHOWN = 1000;
+
+const filters = (): ReadonlyArray<{ value: LogLevel; label: string }> => [
+  { value: "debug", label: t().allLines },
+  { value: "info", label: t().noDebug },
+  { value: "warn", label: t().warnings },
+  { value: "error", label: t().onlyErrors },
+];
+
+const time = (): Intl.DateTimeFormat => new Intl.DateTimeFormat(lang(), { dateStyle: "short", timeStyle: "medium" });
+
+/** The log, and what helps to find something in it. */
+function Log(props: { lines: ReadonlyArray<string>; paused: boolean; onPause: (paused: boolean) => void }): JSX.Element {
+  const [level, setLevel] = createSignal<LogLevel>("debug");
+  const [text, setText] = createSignal("");
+  const found = createMemo(() => pick(props.lines, level(), text()));
+  /** From the first line on and in the time of the server, for whoever is asked for help. */
+  const taken = (): string => found().join("\n");
+  return (
+    <section class="log">
+      <header class="long">
+        <h3>{t().journal}</h3>
+        <IconButton
+          icon={props.paused ? "play" : "pause"}
+          label={props.paused ? t().goOn : t().pauseLog}
+          pressed={props.paused}
+          onClick={() => props.onPause(!props.paused)}
+        />
+        <IconButton icon="download" label={t().saveLog} onClick={() => saveText(`${taken()}\n`, "tsr.log")} />
+        <CopyButton text={taken()}>{t().copy}</CopyButton>
+      </header>
+      <div class="filter">
+        <TextField bare type="search" label={t().findLines} placeholder={t().findLines} value={text()} onValue={setText} />
+        <Select bare label={t().showLines} options={filters()} value={level()} onValue={setLevel} />
+      </div>
+      <Show when={found().length > MOST_SHOWN}>
+        <p class="note">{t().lastLines(MOST_SHOWN, found().length)}</p>
+      </Show>
+      <pre tabindex={0} aria-label={t().journal} onKeyDown={readOn}>
+        {shown(found().slice(-MOST_SHOWN), time()) || t().noLines}
+      </pre>
+    </section>
+  );
+}
+
 /** How the server is doing, asked while this is open. */
-export function Server(props: { onSignOut: () => void }): JSX.Element {
-  let log = { written: -1, text: "" };
-  const load = async (): Promise<{ state: ServerState; log: string }> => {
+export function Server(props: { form: Form; onSignOut: () => void }): JSX.Element {
+  const [paused, setPaused] = createSignal(false);
+  let log = { written: 0, uptime: 0, lines: [] as ReadonlyArray<string> };
+  const load = async (): Promise<{ state: ServerState; lines: ReadonlyArray<string> }> => {
     const state = await getServerState();
-    if (state.log !== log.written) {
-      log = {
-        written: state.log,
-        text: shown(await getLog(), new Intl.DateTimeFormat(lang(), { dateStyle: "short", timeStyle: "medium" })),
-      };
+    // Another run of the server has a log of its own.
+    if (state.uptime < log.uptime || state.log < log.written) {
+      log = { written: 0, uptime: 0, lines: [] };
     }
-    return { state, log: log.text };
+    log.uptime = state.uptime;
+    const before = log;
+    if (!paused() && state.log !== before.written) {
+      const { written, text } = await getLog(before.written);
+      // Two may have asked at once.
+      if (log === before) {
+        log = { ...log, written, lines: [...log.lines, ...linesOf(text)].slice(-MOST) };
+      }
+    }
+    return { state, lines: log.lines };
   };
   const poll = createPoll(load, { every: 2000 });
   const leave = async (): Promise<void> => {
@@ -108,15 +166,15 @@ export function Server(props: { onSignOut: () => void }): JSX.Element {
                 )}
               </For>
             </dl>
-            <section class="log">
-              <header class="long">
-                <h3>{t().log}</h3>
-                <CopyButton text={now().log}>{t().copy}</CopyButton>
-              </header>
-              <pre tabindex={0} aria-label={t().log} onKeyDown={readOn}>
-                {now().log}
-              </pre>
-            </section>
+            <LevelRow form={props.form} />
+            <Log
+              lines={now().lines}
+              paused={paused()}
+              onPause={(on) => {
+                setPaused(on);
+                void poll.refresh();
+              }}
+            />
           </>
         )}
       </Loaded>

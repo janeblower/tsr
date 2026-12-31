@@ -35,7 +35,7 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
   },
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
-  { name: "server", icon: "pulse", keys: [] },
+  { name: "server", icon: "pulse", keys: ["log"] },
 ];
 
 /** The sections. On a phone they are one line that scrolls. */
@@ -216,7 +216,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
     <div class="editor" ref={editor}>
       <Tabs now={tab()} edited={edited} onChoose={(name) => show(name)} />
       <div class="panel" role="tabpanel" aria-label={t()[tab()]} ref={panel}>
-        <Show when={!props.document.writable && tab() !== "server"}>
+        <Show when={!props.document.writable}>
           <p class="note warn">{(props.document.reason === "denied" ? t().denied : t().readOnly)(props.document.file)}</p>
         </Show>
         <Switch>
@@ -275,7 +275,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="key" />
           </Match>
           <Match when={tab() === "server"}>
-            <Server onSignOut={props.onSignOut} />
+            <Server form={form} onSignOut={props.onSignOut} />
           </Match>
         </Switch>
       </div>

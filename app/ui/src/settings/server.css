@@ -4,8 +4,20 @@
 .log header {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 0.3rem;
   padding-bottom: 0.6rem;
+}
+.log h3 {
+  margin-right: auto;
+}
+.log .filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  padding-bottom: 0.6rem;
+}
+.log > .note {
+  padding-bottom: 0.4rem;
 }
 .log pre {
   margin: 0;
