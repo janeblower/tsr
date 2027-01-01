@@ -41,6 +41,7 @@ async function search(): Promise<void> {
   setBusy(true);
   setFound(undefined);
   setProblems("");
+  setAdded(new Set<string>());
   let all: Array<Result> = [];
   const failed: Array<string> = [];
   try {
@@ -79,6 +80,10 @@ async function search(): Promise<void> {
 }
 
 async function add({ link, title }: Result): Promise<void> {
+  // The button is not disabled for it: that would take the focus from a remote.
+  if (added().has(link)) {
+    return;
+  }
   const mark = (on: boolean): void =>
     void setAdded((before) => new Set(on ? [...before, link] : [...before].filter((other) => other !== link)));
   mark(true);
@@ -137,7 +142,6 @@ function SearchDialog(): JSX.Element {
                     <IconButton
                       icon={added().has(result.link) ? "check" : "add"}
                       label={added().has(result.link) ? t().added : t().add(result.title)}
-                      disabled={added().has(result.link)}
                       onClick={() => void add(result)}
                     />
                   </li>
