@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncReadExt};
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
@@ -23,6 +24,8 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// One socket read, in microseconds: stock ffprobe waits forever on a silent one.
 const RW_TIMEOUT: &str = "30000000";
+/// Of what ffprobe prints: tags and chapters are as many as a file likes.
+const MAX_OUTPUT: u64 = 1 << 20;
 /// Media containers only: a torrent file is not to make ffprobe read anything else.
 const INPUT_FORMATS: &str = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,mpegts,mpeg,avi,asf,flv,ogg,wav,flac,ac3,eac3,dts,mp3,aac,aiff";
 
@@ -106,6 +109,15 @@ enum Failure {
     Failed(io::Error),
 }
 
+/// Closes the pipe at the limit, which ends a process that would write more.
+async fn read(pipe: Option<impl AsyncRead + Unpin>) -> io::Result<Vec<u8>> {
+    let mut out = Vec::new();
+    if let Some(pipe) = pipe {
+        pipe.take(MAX_OUTPUT).read_to_end(&mut out).await?;
+    }
+    Ok(out)
+}
+
 /// Reads the file through the server's own `/play`, as TorrServer does.
 async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, Failure> {
     let Ok(Ok(_slot)) = timeout(PATIENCE, slots.acquire()).await else {
@@ -136,11 +148,13 @@ async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, F
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let output = command.spawn()?.wait_with_output().await?;
-        if output.status.success() {
-            return Ok(output.stdout);
+        let mut child = command.spawn()?;
+        let (stdout, stderr) =
+            tokio::try_join!(read(child.stdout.take()), read(child.stderr.take()))?;
+        if child.wait().await?.success() {
+            return Ok(stdout);
         }
-        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stderr = String::from_utf8_lossy(&stderr);
         let text = stderr.lines().last().unwrap_or("ffprobe failed");
         let text: String = text.trim().chars().take(200).collect();
         Err(io::Error::other(text))
@@ -210,6 +224,12 @@ mod tests {
             assert!(
                 matches!(error, Err(Failure::Failed(why)) if why.to_string() == "no such stream")
             );
+            for to in ["", " >&2"] {
+                let script = format!("#!/bin/sh\nexec head -c 4000000 /dev/zero{to}\n");
+                let wordy = executable(&directory, "wordy", &script);
+                let error = probe(&wordy, "http://127.0.0.1:1/play/x/1", &slots).await;
+                assert!(matches!(error, Err(Failure::Failed(_))));
+            }
             tokio::time::pause();
             let error = probe(&good, "http://127.0.0.1:1/play/x/1", &Semaphore::new(0)).await;
             assert!(matches!(error, Err(Failure::Busy)));
