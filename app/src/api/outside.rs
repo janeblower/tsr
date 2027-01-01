@@ -15,15 +15,24 @@ pub async fn get(url: &str, loopback: bool, most: u64) -> io::Result<Fetched> {
         loopback,
         v4_only: false,
     };
-    ask(url, rules, most, PATIENCE).await
+    ask(url, |_| rules, most, PATIENCE).await
 }
 
 /// IPv4 first: where IPv6 is there but goes nowhere, trying each of its addresses takes all the
 /// patience before the turn of the others comes.
-pub async fn ask(url: &str, rules: Rules, most: u64, patience: Duration) -> io::Result<Fetched> {
+pub async fn ask(
+    url: &str,
+    rules: impl Fn(&str) -> Rules,
+    most: u64,
+    patience: Duration,
+) -> io::Result<Fetched> {
+    let rules = &rules;
     let only = |v4_only| {
-        let rules = Rules { v4_only, ..rules };
-        fetch::get(url, move |_| rules, most, patience)
+        let rules = move |host: &str| Rules {
+            v4_only,
+            ..rules(host)
+        };
+        fetch::get(url, rules, most, patience)
     };
     match only(true).await {
         // It has no IPv4 address.

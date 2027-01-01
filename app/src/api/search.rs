@@ -4,7 +4,6 @@
 use std::io;
 use std::time::Duration;
 
-use tsr_engine::Rules;
 use tsr_engine::fetch::Fetched;
 
 use super::{App, error, outside, raw};
@@ -35,12 +34,8 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
         )
         .await;
     };
-    // The address was set by who set up the server, and is often at home or on this machine.
-    let rules = Rules {
-        private: true,
-        loopback: true,
-        v4_only: false,
-    };
+    // It is often at home or on this machine, but is not to send us to others there.
+    let rules = |host: &str| app.library.rules_for(host);
     // An error tells the status, never the address, which has the key.
     match outside::ask(&url, rules, 8 << 20, PATIENCE).await {
         Ok(Fetched::Body(body)) => {
@@ -132,6 +127,32 @@ mod tests {
             let (head, body) = server.ask(ask).await;
             assert!(head.starts_with("HTTP/1.1 502"), "{head}");
             assert!(!String::from_utf8(body).unwrap().contains("private"));
+        });
+    }
+
+    #[test]
+    fn an_indexer_does_not_send_us_to_others_at_home() {
+        run(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::task::spawn_local(async move {
+                // It is asked again over IPv6.
+                loop {
+                    let (mut stream, _) = listener.accept().await.unwrap();
+                    let mut request = [0; 1024];
+                    let _ = stream.read(&mut request).await.unwrap();
+                    let answer = "HTTP/1.1 302 Found\r\nLocation: http://10.0.0.1/\r\n\r\n";
+                    stream.write_all(answer.as_bytes()).await.unwrap();
+                }
+            });
+            let server = Server::new(Directory::new(), None);
+            let urls = format!(r#"{{"torznab_urls":["http://127.0.0.1:{port}"]}}"#);
+            server.ask(put(&urls)).await;
+            let ask = "GET /api/search?indexer=0&query=a HTTP/1.1\r\n\r\n";
+            let (head, body) = server.ask(ask).await;
+            assert!(head.starts_with("HTTP/1.1 502"), "{head}");
+            let body = String::from_utf8(body).unwrap();
+            assert!(body.contains("not allowed"), "{body}");
         });
     }
 }
