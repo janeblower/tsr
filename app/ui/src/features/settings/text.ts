@@ -6,6 +6,7 @@ export const t = dictionary(
     playback: "Просмотр",
     network: "Сеть",
     access: "Доступ",
+    look: "Внешний вид",
 
     players: "Плееры в этом браузере",
     playersHint: "Действуют сразу и только здесь: у каждого браузера свои.",
@@ -238,6 +239,7 @@ export const t = dictionary(
     playback: "Playback",
     network: "Network",
     access: "Access",
+    look: "Appearance",
 
     players: "Players in this browser",
     playersHint: "They apply at once and only here: every browser has its own.",

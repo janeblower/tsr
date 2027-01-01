@@ -1,0 +1,104 @@
+.dancers {
+  overflow: hidden;
+  pointer-events: none;
+  /* Who comes and who leaves must not be cut off at a line. */
+  mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+}
+.dancers canvas {
+  display: block;
+  width: auto;
+  height: 100%;
+  margin: 0 auto;
+  image-rendering: pixelated;
+}
+
+/* On the page of a torrent she stands at its right edge, on the line over the files. */
+.details .hall {
+  position: relative;
+}
+.details .hall .dancers {
+  --tall: 32rem;
+  position: absolute;
+  right: -3.75rem;
+  bottom: -5.6rem;
+  width: 20rem;
+  height: var(--tall);
+}
+.details .hall .dancers canvas {
+  width: auto;
+  height: 100%;
+}
+.details .hall:has(.dancers) .head {
+  min-height: 20.75rem;
+  padding-right: 16.5rem;
+}
+/* There are buttons on that line. */
+.details .hall:has(+ section .only) .dancers {
+  bottom: -3rem;
+}
+.details .hall:has(.dancers):has(+ section .only) .head {
+  min-height: 23.35rem;
+}
+/* No room beside the page. */
+@media (max-width: 1040px) {
+  .details .hall .dancers {
+    right: -1rem;
+  }
+  .details .hall:has(.dancers) .head {
+    padding-right: 18rem;
+  }
+}
+@media (max-width: 760px) {
+  .details .hall .dancers {
+    position: static;
+    width: auto;
+    height: 17rem;
+    margin-top: 1rem;
+  }
+  .details .hall:has(.dancers) .head {
+    min-height: 0;
+    padding-right: 0;
+  }
+}
+
+/* In the settings. */
+.panel > .fold {
+  margin-top: 0.5rem;
+}
+.panel > .fold h4 {
+  margin: 0.9rem 0 0;
+}
+.panel > .leave.bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.sample {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.sample .dancers {
+  height: 15rem;
+}
+.sample .field {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+}
+.setting .pair {
+  display: flex;
+  gap: 0.5rem;
+}
+.setting .pair .input,
+.setting .count .input {
+  width: 4.5rem;
+}
+@media (max-width: 480px) {
+  .sample {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

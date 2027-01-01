@@ -7,9 +7,11 @@ docker build -t tsr .                               # образ
 docker build --target binary --output target/dist . # то же, но сам файл, без образа
 ```
 
-Без Docker сначала соберите страницу интерфейса, сервер встраивает её в себя. Нужны Node 24 и pnpm:
+Без Docker сначала соберите страницу интерфейса, сервер встраивает её в себя. Нужны Node 24, pnpm, `rustup`
+и компилятор C++:
 
 ```sh
+app/dancers/build.sh                                # танцовщицы, около минуты; снова - только после правки app/dancers
 cd app/ui
 pnpm install --frozen-lockfile
 pnpm build
@@ -27,6 +29,22 @@ dist/synology/build.py target/dist/tsr-linux-*      # .spk для Synology; ну
 Версия Rust записана в `rust-toolchain.toml`, `Cargo.toml` и `Dockerfile`: меняйте вместе.
 
 После правки `app/ui/src` соберите страницу заново, а за ней и сервер.
+
+Танцовщиц рисует `app/dancers/build.sh` из роликов в `app/dancers/clips`: вырезает фон, уменьшает до крупных точек и
+сжимает. Готовое лежит в `app/ui/public`, в репозиторий не попадает. Два числа можно поменять:
+
+| Переменная | Что это | По умолчанию |
+|---|---|---|
+| `DANCERS_HEIGHT` | рост танцовщицы в точках, от 60 до 400 | 140 |
+| `DANCERS_PER_BEAT` | рисунков на один удар, от 2 до 12 | 6 |
+
+```sh
+DANCERS_HEIGHT=200 DANCERS_PER_BEAT=8 app/dancers/build.sh
+docker build --build-arg DANCERS_HEIGHT=200 --build-arg DANCERS_PER_BEAT=8 -t tsr .
+```
+
+Больше точек и рисунков - больше программа: при обычных числах танцовщицы занимают 0,9 МБ. Темп, повторы и порядок движений
+- в `app/ui/src/features/dancers/dance.ts`, удары роликов - в `app/dancers/src/clips.rs`.
 
 Звук AC-3, E-AC-3 и DTS страница разжимает сама, модулями WebAssembly. Они уже собраны и лежат в `app/sound`; сервер
 от их исходников не зависит. После правки `app/sound`:

@@ -91,7 +91,9 @@ type MapProps = { cache: Cache; stored: boolean };
 const number = (value: number): string => value.toLocaleString(lang());
 
 /** The pieces around the viewer, large enough to tell one from another. */
-export function NearMap(props: MapProps & { onOpen: () => void }): JSX.Element {
+export function NearMap(
+  props: MapProps & { /** Beside a dancer it is narrower, and has more rows. */ tall: boolean; onOpen: () => void },
+): JSX.Element {
   let canvas: HTMLCanvasElement | undefined;
   let first: number | undefined;
   const [range, setRange] = createSignal("");
@@ -102,7 +104,7 @@ export function NearMap(props: MapProps & { onOpen: () => void }): JSX.Element {
     (width) => {
       // By the size of letters, for they are larger on a TV set.
       const columns = Math.max(1, Math.floor(width / (1.3 * Number.parseFloat(getComputedStyle(document.documentElement).fontSize))));
-      const rows = Math.min(width < 640 ? 4 : 3, Math.ceil(count() / columns));
+      const rows = Math.min(props.tall ? 7 : width < 640 ? 4 : 3, Math.ceil(count() / columns));
       first = firstShown(props.cache, columns, rows, first);
       setRange(t().range(number(first + 1), number(Math.min(count(), first + columns * rows)), number(count())));
       return { from: first, columns, rows, share: 1, cell: width / columns, gap: 2 };
