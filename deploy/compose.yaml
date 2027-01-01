@@ -44,6 +44,10 @@ services:
       TSR_S3_ACCESS_KEY:
       TSR_S3_SECRET_KEY:
       TSR_TMDB_KEY:
+      TSR_TMDB_URL:
+      TSR_TMDB_IMAGE_URL:
+      TSR_TRACKERS_URL:
+      TSR_OWN_TRACKERS:
       TSR_LOG:
     volumes:
       # The list of torrents, config.json and downloads.

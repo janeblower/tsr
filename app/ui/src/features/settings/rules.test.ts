@@ -33,6 +33,10 @@ const DEFAULTS: Settings = {
   encryption_thread: false,
   ipv6: "auto",
   trackers: null,
+  trackers_url: null,
+  own_trackers: true,
+  tmdb_url: "https://api.themoviedb.org",
+  tmdb_image_url: "https://image.tmdb.org",
   downloads: "/downloads",
   s3_endpoint: null,
   s3_region: null,
@@ -76,6 +80,7 @@ void test("what the server would refuse is found at its field", () => {
   assert.deepEqual(keys({ s3_bucket: "films" }), ["s3_endpoint"]);
   assert.deepEqual(keys({ s3_bucket: "films", s3_endpoint: "nas:9000" }), ["s3_endpoint"]);
   assert.deepEqual(keys({ s3_bucket: "films", s3_endpoint: "https://s3.example/base" }), []);
+  assert.deepEqual(keys({ tmdb_url: "mirror.example", trackers_url: "https://a.example/list.txt" }), ["tmdb_url"]);
 });
 
 const NAS = { protocol: "http:", hostname: "nas" };

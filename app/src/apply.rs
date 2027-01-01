@@ -12,6 +12,7 @@ use tsr_engine::{Keys, log};
 
 use crate::access::Accounts;
 use crate::api::App;
+use crate::api::trackers;
 use crate::listen::{accept, acceptor, listen, reaches};
 use crate::mdns::{Announcer, Offer};
 use crate::settings::{Invalid, Settings};
@@ -139,8 +140,7 @@ pub fn apply(app: &Rc<App>, settings: &Settings, ready: Ready) {
         app.library.account.set_keys(keys);
     }
     app.library.engine.configure(settings.limits);
-    let trackers = settings.trackers(app.config.allow_loopback);
-    app.library.engine.set_trackers(trackers);
+    trackers::apply(app, settings);
     if app.stopping.get() {
         return;
     }

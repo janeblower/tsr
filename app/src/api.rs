@@ -2,12 +2,14 @@
 
 mod commands;
 mod metrics;
+pub mod outside;
 mod play;
 mod posters;
 mod probe;
 mod state;
 mod stats;
 mod torrserver;
+pub mod trackers;
 
 use std::cell::{Cell, RefCell};
 use std::io;
@@ -61,6 +63,8 @@ pub struct App {
     pub announcer: RefCell<Option<Announcer>>,
     /// The server is about to end.
     pub stopping: Cell<bool>,
+    /// The list of trackers at `trackers_url`, and what keeps it fresh.
+    pub listed: RefCell<trackers::Listed>,
 }
 
 /// Why a request is not done: a status, and what is told with it.
@@ -105,6 +109,7 @@ impl App {
             doors: RefCell::default(),
             announcer: RefCell::default(),
             stopping: Cell::new(false),
+            listed: RefCell::default(),
         });
         apply::apply(&app, &settings, ready);
         tokio::task::spawn_local(history::run(Rc::downgrade(&app)));

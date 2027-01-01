@@ -12,7 +12,7 @@ import { errors, HIDDEN, isFixed, sourceAtStart } from "./form.ts";
 import { t } from "./text.ts";
 
 type NumberKey = "cache" | "preload" | "connections" | "peer_port" | "disconnect_timeout" | "download_limit" | "upload_limit";
-type SwitchKey = "no_auth" | "mdns" | "dht" | "pex" | "utp" | "encryption_thread";
+type SwitchKey = "no_auth" | "mdns" | "dht" | "pex" | "utp" | "encryption_thread" | "own_trackers";
 type ModeKey = "encryption" | "ipv6";
 type TextKey =
   | "listen"
@@ -20,6 +20,9 @@ type TextKey =
   | "cert"
   | "key"
   | "mdns_name"
+  | "trackers_url"
+  | "tmdb_url"
+  | "tmdb_image_url"
   | "downloads"
   | "s3_endpoint"
   | "s3_bucket"
@@ -286,6 +289,7 @@ export function LevelRow(props: { form: Form }): JSX.Element {
 
 const EXAMPLES: Partial<Record<TextKey, string>> = {
   s3_endpoint: "https://",
+  trackers_url: "https://",
   s3_region: "us-east-1",
   listen_tls: "0.0.0.0:8443",
 };

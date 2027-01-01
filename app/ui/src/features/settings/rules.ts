@@ -31,6 +31,8 @@ function isKnown(host: string, hosts: ReadonlyArray<string>): boolean {
   );
 }
 
+const isAddress = (value: string): boolean => /^https?:\/\/[^/?#@\s]+(\/[^?#\s]*)?$/i.test(value);
+
 /** What the server would refuse, said in the language of the page. The rest it says itself. */
 export function mistakes(now: Read): Mistakes {
   const found: Mistakes = {};
@@ -54,7 +56,13 @@ export function mistakes(now: Read): Mistakes {
   if (auth !== null && !/^(@.+|[^:]*:.+|\*\*\*)$/s.test(auth)) {
     found.auth = t().accountForm;
   }
-  if (now("s3_endpoint") !== null && !/^https?:\/\/[^/?#@\s]+(\/[^?#\s]*)?$/i.test(now("s3_endpoint") ?? "")) {
+  for (const name of ["trackers_url", "tmdb_url", "tmdb_image_url"] as const) {
+    const value = now(name);
+    if (value !== null && !isAddress(value)) {
+      found[name] = t().endpointForm;
+    }
+  }
+  if (now("s3_endpoint") !== null && !isAddress(now("s3_endpoint") ?? "")) {
     found.s3_endpoint = t().endpointForm;
   } else if ((now("s3_endpoint") === null) !== (now("s3_bucket") === null)) {
     found[now("s3_bucket") === null ? "s3_bucket" : "s3_endpoint"] = t().bucketToo;
