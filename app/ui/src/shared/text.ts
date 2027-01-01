@@ -43,6 +43,9 @@ export const t = dictionary(
     down: "Загрузка",
     up: "Отдача",
     copyMagnet: "Скопировать магнит",
+    copyLink: "Скопировать ссылку",
+    season: (number: number) => (number === 0 ? "Спецвыпуски" : `Сезон ${number}`),
+    episode: (number: number, until?: number) => (until ? `Серии ${number}–${until}` : `Серия ${number}`),
   },
   {
     torrents: "Torrents",
@@ -86,6 +89,9 @@ export const t = dictionary(
     down: "Download",
     up: "Upload",
     copyMagnet: "Copy magnet",
+    copyLink: "Copy link",
+    season: (number: number) => (number === 0 ? "Specials" : `Season ${number}`),
+    episode: (number: number, until?: number) => (until ? `Episodes ${number}–${until}` : `Episode ${number}`),
   },
 );
 

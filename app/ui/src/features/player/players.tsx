@@ -4,6 +4,7 @@ import { handOver, launch } from "../../shared/nav.ts";
 import { Button, LinkButton } from "../../shared/ui/button.tsx";
 import { copyAndTell } from "../../shared/ui/copy.ts";
 import { Menu } from "../../shared/ui/menu.tsx";
+import { t as common } from "../../shared/text.ts";
 import type { Player } from "./media.ts";
 import { choice, chosenPlayer, choosePlayer, offered, players } from "./media.ts";
 import { t } from "../details/text.ts";
@@ -53,7 +54,7 @@ export function Players(props: PlayersProps): JSX.Element {
               autofocus={!props.children}
               onClick={() => (copies() ? copy() : props.onHere())}
             >
-              {props.children ?? (copies() ? t().copyLink : t().watchHere)}
+              {props.children ?? (copies() ? common().copyLink : t().watchHere)}
             </Button>
           }
         >

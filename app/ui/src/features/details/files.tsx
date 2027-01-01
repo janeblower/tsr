@@ -7,10 +7,11 @@ import { cameByKeys, focusable } from "../../shared/ui/focus.ts";
 import { Choices, TextField } from "../../shared/ui/field.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Empty } from "../../shared/ui/status.tsx";
-import type { Folder } from "../player/media.ts";
-import { kind } from "../player/media.ts";
-import type { Group, Named, Names } from "./names.ts";
-import { distinct, seasons, shared, titleOf, unfinished } from "./names.ts";
+import type { Folder } from "../../shared/files.ts";
+import { kind } from "../../shared/files.ts";
+import type { Group, Named, Names } from "../../shared/names.ts";
+import { distinct, seasons, shared, titleOf, unfinished } from "../../shared/names.ts";
+import { t as common } from "../../shared/text.ts";
 import { t } from "./text.ts";
 
 const STEP = 100;
@@ -174,7 +175,7 @@ export function Files(props: FilesProps): JSX.Element {
       return path;
     }
     const alone = groups().filter((group) => group.season === season).length === 1;
-    return alone || !path ? t().season(season) : `${t().season(season)} · ${path}`;
+    return alone || !path ? common().season(season) : `${common().season(season)} · ${path}`;
   };
   const row = (file: TorrentFile): JSX.Element => (
     <Row file={file} list={props} named={clear().get(file.id)} known={known()} passing={hiding()} />

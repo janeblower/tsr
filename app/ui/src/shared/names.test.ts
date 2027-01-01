@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { episodes, folders } from "../player/media.ts";
+import { episodes, folders } from "./files.ts";
 import { distinct, nameParts, readNames, seasons, shared, unfinished } from "./names.ts";
 
 const list = (paths: Array<string>): Array<{ id: number; path: string }> => paths.map((path, at) => ({ id: at + 1, path }));
