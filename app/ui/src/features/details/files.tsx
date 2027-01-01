@@ -91,7 +91,7 @@ function Row(props: RowProps): JSX.Element {
         }
       >
         <IconButton
-          icon="check"
+          icon={viewed() ? "check" : "circle"}
           label={`${t().viewed}: ${title()}`}
           pressed={viewed()}
           onClick={() => props.list.onMark(props.file, !viewed())}

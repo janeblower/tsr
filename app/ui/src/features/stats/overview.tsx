@@ -22,12 +22,17 @@ export function Overview(props: { stats: Stats }): JSX.Element {
         <Tile
           name={t().buffer}
           value={size(server().buffer)}
-          sub={`/ ${size(server().buffer_limit)}`}
+          sub={t().outOf(size(server().buffer_limit))}
           share={server().buffer / (server().buffer_limit || 1)}
           trend={history("buffer")}
         />
         {server().memory === undefined ? null : (
-          <Tile name={t().memory} value={bytes(server().memory)} sub={bytes(server().memory_total)} trend={history("memory")} />
+          <Tile
+            name={t().memory}
+            value={bytes(server().memory)}
+            sub={server().memory_total === undefined ? "" : t().outOf(bytes(server().memory_total))}
+            trend={history("memory")}
+          />
         )}
       </div>
       <div class="charts">
