@@ -19,8 +19,6 @@ const LEVELS: ReadonlyArray<{ name: Speed; speed: "slow" | "middle" | "fast" }> 
   { name: "wild", speed: "fast" },
 ];
 
-const moveOf = (who: Who, clip: string): string => new Map(Object.entries(t().moves[who])).get(clip) ?? clip;
-
 /** What to send to somebody who shall have the same dances. */
 const numbers = (): string => {
   const { rounds, tunes } = dancers();
@@ -122,7 +120,7 @@ function Moves(props: { who: Who }): JSX.Element {
               {(clip) => (
                 <>
                   <AmountRow
-                    label={t().times(moveOf(props.who, clip))}
+                    label={t().times(t().move(props.who, clip))}
                     hint={t().timesHint}
                     value={dancers().tunes[props.who].times[clip] ?? 1}
                     limits={LIMITS.times}
@@ -131,7 +129,7 @@ function Moves(props: { who: Who }): JSX.Element {
                   <Show when={dancers().tunes[props.who].most[clip]}>
                     {(most) => (
                       <AmountRow
-                        label={t().most(moveOf(props.who, clip))}
+                        label={t().most(t().move(props.who, clip))}
                         value={most()}
                         limits={LIMITS.tempo}
                         onValue={(value) => tune(props.who, { most: { ...dancers().tunes[props.who].most, [clip]: value } })}
