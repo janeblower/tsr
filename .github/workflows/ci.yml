@@ -178,7 +178,10 @@ jobs:
       - name: Refuses to install without a password
         run: "! helm template deploy/helm"
       - name: Refuses to show a key in the ConfigMap
-        run: "! helm template deploy/helm --set auth.accounts=user:password --set config.s3_secret_key=key"
+        run: |
+          for key in s3_secret_key torznab_key; do
+            if helm template deploy/helm --set auth.accounts=user:password --set "config.$key=key"; then exit 1; fi
+          done
       - name: Has the version of the program
         run: |
           ver=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
