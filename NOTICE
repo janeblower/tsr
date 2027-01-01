@@ -70,6 +70,13 @@ Solid
   Copyright (c) 2016-2025 Ryan Carniato
   MIT, LICENSES/Solid.txt, bundled into app/ui/dist/index.html
 
+lpaq1
+  https://mattmahoney.net/dc/#lpaq
+  Copyright (C) 2007 Matt Mahoney
+  GPL-2.0-or-later
+  The logistic curve and the way back in app/ui/src/features/dancers/unpack.ts are its squash()
+  and stretch().
+
 
 In the decoders of sound for the web interface
 ---------------------------------------------
