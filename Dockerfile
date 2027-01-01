@@ -1,23 +1,34 @@
-FROM --platform=$BUILDPLATFORM node:24-slim AS page
-WORKDIR /src
-COPY app/ui/package.json app/ui/pnpm-lock.yaml ./
-RUN corepack enable && pnpm install --frozen-lockfile
-COPY app/ui .
-RUN pnpm build
-
 # The compiler runs on the machine that builds and makes code for the one that will run it: no emulation.
 # Not Alpine: there the machine that builds is musl too, and macros would get the linker meant for the target.
-FROM --platform=$BUILDPLATFORM rust:1.101.0-slim-trixie AS build
+FROM --platform=$BUILDPLATFORM rust:1.101.0-slim-trixie AS tools
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends clang \
 	&& rm -rf /var/lib/apt/lists/*
-# The compiler of an ARM machine cannot link for amd64.
-ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 WORKDIR /src
 COPY rust-toolchain.toml .
 RUN rustup toolchain install
+
+# What app/dancers/build.sh does. The size of the dancers and how many drawings there are in a beat can be changed.
+FROM tools AS dancers
+COPY app/dancers app/dancers
+ARG DANCERS_HEIGHT=140
+ARG DANCERS_PER_BEAT=6
+RUN CXX=clang++ cargo run --release --locked --manifest-path app/dancers/Cargo.toml -- \
+	/drawn "$DANCERS_HEIGHT" "$DANCERS_PER_BEAT"
+
+FROM --platform=$BUILDPLATFORM node:24-slim AS page
+WORKDIR /src/app/ui
+COPY app/ui/package.json app/ui/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile
+COPY app/ui .
+COPY --from=dancers /drawn /drawn
+RUN node src/features/dancers/pack.ts /drawn public/dancers && pnpm build
+
+FROM tools AS build
+# The compiler of an ARM machine cannot link for amd64.
+ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 COPY . .
-COPY --from=page /src/dist app/ui/dist
+COPY --from=page /src/app/ui/dist app/ui/dist
 # Once for all platforms. No cache mounts: two builds at a time break the one of the registry, and one of
 # "target" passes off older code as new.
 RUN cargo fetch --locked

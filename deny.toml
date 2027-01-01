@@ -19,6 +19,7 @@ yanked = "deny"
 # What the dependencies allowed in this project come under; all are compatible with the GPL.
 allow = [
     "Apache-2.0",
+    "BSD-2-Clause",
     "BSD-3-Clause",
     "CDLA-Permissive-2.0",
     "ISC",

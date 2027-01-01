@@ -1,3 +1,4 @@
 app/tests/0.4.0/** -text
+*.mp4 binary
 # Git on Windows would give them line ends that break the build in Docker.
 *.sh text eol=lf

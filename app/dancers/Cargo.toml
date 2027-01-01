@@ -1,0 +1,19 @@
+# Draws the dancers of the page out of their clips, for build.sh. The server does not depend on it: what it
+# takes to read a video is not for routers.
+[package]
+name = "tsr-dancers"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.101.0"
+license = "GPL-3.0-or-later"
+publish = false
+
+[workspace]
+
+[dependencies]
+image = { version = "0.25.10", default-features = false }
+openh264 = "0.9.11"
+re_mp4 = "0.6.0"
+
+[lints.rust]
+unsafe_code = "forbid"

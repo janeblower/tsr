@@ -10,6 +10,7 @@ import type { IconName } from "../../shared/ui/icons.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { notify } from "../../shared/ui/notice.tsx";
 import { ErrorNote, Loaded } from "../../shared/ui/status.tsx";
+import { DancerRows } from "../dancers/rows.tsx";
 import { Buffer } from "./buffer.tsx";
 import { createForm, discard, edits, keysOf, setErrors, settle } from "./form.ts";
 import { PlayerRows } from "./players.tsx";
@@ -19,7 +20,7 @@ import { Server } from "./server.tsx";
 import "./settings.css";
 import { t } from "./text.ts";
 
-type TabName = "playback" | "network" | "downloading" | "access" | "server";
+type TabName = "playback" | "network" | "downloading" | "access" | "server" | "look";
 
 const S3 = ["s3_endpoint", "s3_bucket", "s3_region", "s3_prefix", "s3_access_key", "s3_secret_key"] as const;
 
@@ -51,6 +52,7 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
   { name: "server", icon: "pulse", keys: ["torznab_urls", "torznab_key", "tmdb_key", "tmdb_url", "tmdb_image_url", "log"] },
+  { name: "look", icon: "picture", keys: [] },
 ];
 
 /** The sections. On a phone they are one line that scrolls. */
@@ -303,6 +305,9 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="tmdb_url" />
             <TextRow form={form} name="tmdb_image_url" />
             <Server form={form} onSignOut={props.onSignOut} />
+          </Match>
+          <Match when={tab() === "look"}>
+            <DancerRows />
           </Match>
         </Switch>
       </div>

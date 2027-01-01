@@ -9,9 +9,12 @@
 !app/Cargo.toml
 !app/sound/*.wasm
 !app/src
+!app/dancers
 !app/ui
+app/dancers/target
 app/ui/dist
 app/ui/node_modules
+app/ui/public
 !crates
 !dist/build.sh
 !libs

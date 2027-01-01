@@ -12,7 +12,7 @@ use crate::http::{Connection, Head};
 
 const PAGE: &str = include_str!("../ui/dist/index.html");
 /// Path, type and content.
-const FILES: [(&str, &str, &[u8]); 5] = [
+const FILES: [(&str, &str, &[u8]); 8] = [
     ("/", "text/html; charset=utf-8", PAGE.as_bytes()),
     (
         "/manifest.webmanifest",
@@ -30,6 +30,22 @@ const FILES: [(&str, &str, &[u8]); 5] = [
         "/dts.wasm",
         "application/wasm",
         include_bytes!("../sound/dts.wasm"),
+    ),
+    // app/dancers makes them, and features/dancers/unpack.ts knows what is in them.
+    (
+        "/dancers/cyber.pack",
+        "application/octet-stream",
+        include_bytes!("../ui/dist/dancers/cyber.pack"),
+    ),
+    (
+        "/dancers/goth.pack",
+        "application/octet-stream",
+        include_bytes!("../ui/dist/dancers/goth.pack"),
+    ),
+    (
+        "/dancers/sport.pack",
+        "application/octet-stream",
+        include_bytes!("../ui/dist/dancers/sport.pack"),
     ),
 ];
 
@@ -49,7 +65,7 @@ impl File {
 }
 
 pub struct Page {
-    files: [File; 5],
+    files: [File; FILES.len()],
     policy: String,
 }
 

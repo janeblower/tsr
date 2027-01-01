@@ -30,6 +30,8 @@ import { notifyError } from "../../shared/ui/notice.tsx";
 import { Poster } from "../../shared/ui/poster.tsx";
 import { save } from "../../shared/ui/save.ts";
 import { ErrorNote, Loaded, Progress, Spinner } from "../../shared/ui/status.tsx";
+import { dancers } from "../dancers/choice.ts";
+import { Stage } from "../dancers/stage.tsx";
 import { NearMap } from "./cache.tsx";
 import { FactsDialog } from "./facts.tsx";
 import { Files } from "./files.tsx";
@@ -192,48 +194,53 @@ export function Details(props: { hash: string }): JSX.Element {
       <Loaded poll={poll}>
         {(torrent) => (
           <>
-            <header class="head">
-              <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
-              <div class="about">
-                <h1 title={nameOf(torrent())}>{shortTitle(nameOf(torrent()))}</h1>
-                <p class="muted">
-                  {[doing(torrent()), ...shared(names()), ...(torrent().torrent_size ? [size(torrent().torrent_size || 0)] : [])].join(
-                    " · ",
-                  )}
-                </p>
-                <Show when={torrent().stat === 2}>
-                  <Progress value={preloaded(torrent())} label={doing(torrent())} />
+            <div class="hall">
+              <header class="head">
+                <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
+                <div class="about">
+                  <h1 title={nameOf(torrent())}>{shortTitle(nameOf(torrent()))}</h1>
+                  <p class="muted">
+                    {[doing(torrent()), ...shared(names()), ...(torrent().torrent_size ? [size(torrent().torrent_size || 0)] : [])].join(
+                      " · ",
+                    )}
+                  </p>
+                  <Show when={torrent().stat === 2}>
+                    <Progress value={preloaded(torrent())} label={doing(torrent())} />
+                  </Show>
+                  <Show when={torrent().torrent_size && isDownload(torrent())}>
+                    <Progress value={stored(torrent())} label={doing(torrent())} />
+                  </Show>
+                  <ErrorNote text={told(torrent().storage_error || "")} />
+                  <ErrorNote text={troubleOf(torrent())} />
+                </div>
+                <div class="actions">
+                  <Show when={next()}>
+                    {(file) => (
+                      <Players
+                        url={streamUrl(props.hash, file())}
+                        path={file().path}
+                        time={viewed().get(file().id) || 0}
+                        here={playsHere(file().path)}
+                        onHere={() => setOpened({ file: file(), play: true })}
+                      >
+                        <span class="what">
+                          <span>{file() !== watchable()[0] || viewed().get(file().id) ? t().watchNext : t().watch}</span>
+                          <Show when={goingOn(file())}>{(text) => <span class="going">{text()}</span>}</Show>
+                        </span>
+                      </Players>
+                    )}
+                  </Show>
+                  <TorrentMenu torrent={torrent()} more={more(torrent())} onEdit={() => setEditing(torrent())} onGone={gone} />
+                </div>
+                <Now torrent={torrent()} cache={cache.data()} />
+                <Show when={map(torrent())}>
+                  {(shown) => <NearMap cache={shown()} stored={isStored(torrent())} tall={dancers().on} onOpen={() => setAsking(true)} />}
                 </Show>
-                <Show when={torrent().torrent_size && isDownload(torrent())}>
-                  <Progress value={stored(torrent())} label={doing(torrent())} />
-                </Show>
-                <ErrorNote text={told(torrent().storage_error || "")} />
-                <ErrorNote text={troubleOf(torrent())} />
-              </div>
-              <div class="actions">
-                <Show when={next()}>
-                  {(file) => (
-                    <Players
-                      url={streamUrl(props.hash, file())}
-                      path={file().path}
-                      time={viewed().get(file().id) || 0}
-                      here={playsHere(file().path)}
-                      onHere={() => setOpened({ file: file(), play: true })}
-                    >
-                      <span class="what">
-                        <span>{file() !== watchable()[0] || viewed().get(file().id) ? t().watchNext : t().watch}</span>
-                        <Show when={goingOn(file())}>{(text) => <span class="going">{text()}</span>}</Show>
-                      </span>
-                    </Players>
-                  )}
-                </Show>
-                <TorrentMenu torrent={torrent()} more={more(torrent())} onEdit={() => setEditing(torrent())} onGone={gone} />
-              </div>
-              <Now torrent={torrent()} cache={cache.data()} />
-              <Show when={map(torrent())}>
-                {(shown) => <NearMap cache={shown()} stored={isStored(torrent())} onOpen={() => setAsking(true)} />}
+              </header>
+              <Show when={dancers().on}>
+                <Stage speed={torrent().download_speed ?? 0} />
               </Show>
-            </header>
+            </div>
             <Show when={ready()} fallback={<Spinner label={files() ? undefined : t().asking} />}>
               <section>
                 <Files
