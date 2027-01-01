@@ -62,6 +62,9 @@ export function mistakes(now: Read): Mistakes {
       found[name] = t().endpointForm;
     }
   }
+  if (!(now("torznab_urls") ?? []).every((url) => isAddress(url))) {
+    found.torznab_urls = t().endpointForm;
+  }
   if (now("s3_endpoint") !== null && !isAddress(now("s3_endpoint") ?? "")) {
     found.s3_endpoint = t().endpointForm;
   } else if ((now("s3_endpoint") === null) !== (now("s3_bucket") === null)) {

@@ -20,6 +20,8 @@ const given = (writable: boolean): SettingsDocument => ({
     auth: { value: "***", default: null, source: "session", config: { source: "env" } },
     s3_secret_key: { value: "***", default: null, source: "session", config: { source: "default" } },
     tmdb_key: plain(null),
+    torznab_key: plain(null),
+    torznab_urls: plain([]),
     connections: plain(50),
     peer_port: plain(0),
     listen: plain("127.0.0.1:8090"),

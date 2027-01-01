@@ -16,8 +16,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// Passes on what the indexer number `indexer` answers to the search for `query` of our page.
 pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()> {
     let settings = app.config.settings();
-    let count = settings.torznab_urls.len();
-    if count == 0 {
+    if settings.torznab_urls.is_empty() {
         return error(to, 404, "torznab_urls is not set").await;
     }
     let number = outside::value(query, "indexer").and_then(|it| it.parse::<usize>().ok());
@@ -50,8 +49,7 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
             if !(body.contains("<rss") || body.contains("<error")) {
                 return error(to, 502, "not a Torznab answer").await;
             }
-            let head = Head::new(200).header("X-Indexers", count.to_string());
-            raw(to, head, &body).await
+            raw(to, Head::new(200), &body).await
         }
         Ok(Fetched::Magnet(_)) => error(to, 502, "not a Torznab answer").await,
         Err(failure) => error(to, 502, &failure.to_string()).await,
@@ -130,7 +128,6 @@ mod tests {
             assert!(!server.app.library.rules_for("10.0.0.1").private);
             let (head, body) = server.ask(ask).await;
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-            assert!(head.contains("X-Indexers: 1"), "{head}");
             assert_eq!(body, b"<rss></rss>");
             let (head, body) = server.ask(ask).await;
             assert!(head.starts_with("HTTP/1.1 502"), "{head}");

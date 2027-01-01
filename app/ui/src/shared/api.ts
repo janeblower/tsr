@@ -258,6 +258,10 @@ export async function findPosters(query: string, language: string): Promise<Arra
   return (results || []).flatMap(({ poster_path }) => (poster_path ? [`${images}/t/p/w342${poster_path}`] : []));
 }
 
+/** What indexer number `indexer` of the settings answers to a search: Torznab, as it is. */
+export const searchIndexer = (indexer: number, query: string): Promise<string> =>
+  request(`/api/search?indexer=${indexer}&query=${encodeURIComponent(query)}`, { method: "GET", slow: true });
+
 export const getServerState = (): Promise<ServerState> => ask("/api/status", { method: "GET" });
 
 export const getStats = (): Promise<Stats> => ask("/api/stats", { method: "GET" });

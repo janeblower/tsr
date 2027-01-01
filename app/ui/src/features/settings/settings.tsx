@@ -13,7 +13,7 @@ import { ErrorNote, Loaded } from "../../shared/ui/status.tsx";
 import { Buffer } from "./buffer.tsx";
 import { createForm, discard, edits, keysOf, setErrors, settle } from "./form.ts";
 import { PlayerRows } from "./players.tsx";
-import { ChoiceRow, HiddenRow, HostsRow, Line, NumberRow, TextRow, TrackersRow } from "./rows.tsx";
+import { ChoiceRow, HiddenRow, IndexersRow, HostsRow, Line, NumberRow, TextRow, TrackersRow } from "./rows.tsx";
 import { dangers, mistakes, newPlace } from "./rules.ts";
 import { Server } from "./server.tsx";
 import "./settings.css";
@@ -50,7 +50,7 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
   },
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
-  { name: "server", icon: "pulse", keys: ["tmdb_key", "tmdb_url", "tmdb_image_url", "log"] },
+  { name: "server", icon: "pulse", keys: ["torznab_urls", "torznab_key", "tmdb_key", "tmdb_url", "tmdb_image_url", "log"] },
 ];
 
 /** The sections. On a phone they are one line that scrolls. */
@@ -295,6 +295,8 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="key" />
           </Match>
           <Match when={tab() === "server"}>
+            <IndexersRow form={form} />
+            <HiddenRow form={form} name="torznab_key" />
             <HiddenRow form={form} name="tmdb_key" />
             <TextRow form={form} name="tmdb_url" />
             <TextRow form={form} name="tmdb_image_url" />

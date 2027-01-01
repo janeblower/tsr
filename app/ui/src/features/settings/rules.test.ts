@@ -45,6 +45,8 @@ const DEFAULTS: Settings = {
   s3_access_key: null,
   s3_secret_key: null,
   tmdb_key: null,
+  torznab_key: null,
+  torznab_urls: [],
   log: "info",
 };
 
