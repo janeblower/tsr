@@ -18,8 +18,8 @@ import { openAdd } from "./add.tsx";
 import { bring, chooseList, exportList } from "./bring.ts";
 import { Card } from "./card.tsx";
 import { EditDialog } from "./edit.tsx";
-import type { Sort } from "./list.ts";
-import { pick, SORTS } from "./list.ts";
+import type { Sort, State } from "./list.ts";
+import { pick, SORTS, STATES } from "./list.ts";
 import { changes, dismiss, isDeleting, lastList, lastStarted, loadList, loadStarted, whileDeleting } from "./listed.ts";
 import { RemoveFiles } from "./remove-files.tsx";
 import { categoryName, categoryOptions, t } from "./text.ts";
@@ -58,7 +58,10 @@ export function Torrents(): JSX.Element {
   const categories = createMemo(() => [...new Set(all().map((torrent) => torrent.category))].sort());
   // The last torrent of the category may be gone.
   const chosen = (): string | undefined => categories().find((known) => known === category());
-  const found = createMemo(() => pick(all(), { search: search(), category: chosen(), sort: sort(), started: started.data() ?? new Map() }));
+  const [state, setState] = createSignal<State>("all");
+  const found = createMemo(() =>
+    pick(all(), { search: search(), category: chosen(), sort: sort(), state: state(), started: started.data() ?? new Map() }),
+  );
   const shown = createMemo(() => labels(all()));
   // What the search hides is not acted on.
   const marked = createMemo(() => found().filter((torrent) => picked()?.has(torrent.hash)));
@@ -74,6 +77,7 @@ export function Torrents(): JSX.Element {
     const byKeys = cameByKeys();
     setSearch("");
     setCategory(undefined);
+    setState("all");
     flush();
     if (byKeys) {
       page?.querySelector<HTMLElement>("input")?.focus();
@@ -285,6 +289,16 @@ export function Torrents(): JSX.Element {
                   />
                 </div>
               </Show>
+              <div class={{ chosen: state() !== "all" }}>
+                <Select
+                  label={t().show}
+                  icon="check"
+                  bare
+                  value={state()}
+                  options={STATES.map((value) => ({ value, label: t()[value] }))}
+                  onValue={setState}
+                />
+              </div>
               <Select
                 label={t().sort}
                 icon="sort"

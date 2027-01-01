@@ -31,6 +31,11 @@ export const t = dictionary(
     started: "Сначала начатые",
     name: "По названию",
     size: "Сначала большие",
+    show: "Показывать",
+    all: "Все раздачи",
+    active: "Активные",
+    unwatched: "Не начатые",
+    noPoster: "Без постера",
     grid: "Показать плиткой",
     rows: "Показать списком",
 
@@ -135,6 +140,11 @@ export const t = dictionary(
     started: "Started first",
     name: "By title",
     size: "Largest first",
+    show: "Show",
+    all: "All torrents",
+    active: "Active",
+    unwatched: "Not started",
+    noPoster: "Without a poster",
     grid: "Show as tiles",
     rows: "Show as a list",
 

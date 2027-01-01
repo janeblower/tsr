@@ -4,7 +4,7 @@ import { clock, size } from "../../shared/format.ts";
 import type { TorrentFile } from "../../shared/types.ts";
 import { Button, IconButton } from "../../shared/ui/button.tsx";
 import { focusable } from "../../shared/ui/focus.ts";
-import { TextField } from "../../shared/ui/field.tsx";
+import { Choices, TextField } from "../../shared/ui/field.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Empty } from "../../shared/ui/status.tsx";
 import type { Folder } from "../player/media.ts";
@@ -146,13 +146,18 @@ function Section(props: SectionProps): JSX.Element {
 
 export function Files(props: FilesProps): JSX.Element {
   const [search, setSearch] = createSignal("");
+  const [onlyNew, setOnlyNew] = createSignal(false);
   const all = createMemo(() => props.folders.flatMap((folder) => folder.files));
+  // With no marks there is nothing to leave out, and no way to turn it off.
+  const hiding = (): boolean => onlyNew() && props.viewed.size > 0;
+  const left = (files: ReadonlyArray<TorrentFile>): ReadonlyArray<TorrentFile> =>
+    hiding() ? files.filter((file) => !props.viewed.has(file.id)) : files;
   // Where nothing is to be watched, nothing goes apart.
   const main = createMemo(() => (props.watchable.length > 0 ? props.watchable : all()));
-  const groups = createMemo(() => seasons(props.folders, main(), props.names));
+  const groups = createMemo(() => seasons(props.folders, left(main()), props.names));
   const others = createMemo(() => {
     const shown = new Set(main());
-    return all().filter((file) => !shown.has(file));
+    return left(all().filter((file) => !shown.has(file)));
   });
   const clear = createMemo(() => distinct(groups(), props.names));
   const known = createMemo(() => shared(props.names));
@@ -166,13 +171,26 @@ export function Files(props: FilesProps): JSX.Element {
   const row = (file: TorrentFile): JSX.Element => <Row file={file} list={props} named={clear().get(file.id)} known={known()} />;
   const wanted = (): string => search().trim().toLowerCase();
   // By the path, so that a folder finds what is in it; shown by the name, as a number of an episode alone says little here.
-  const found = createMemo(() => all().filter((file) => file.path.toLowerCase().includes(wanted())));
+  const found = createMemo(() => left(all()).filter((file) => file.path.toLowerCase().includes(wanted())));
   return (
     <>
       <div class="bar">
         <h2>{(groups().length === 1 && groups()[0] && heading(groups()[0])) || t().files}</h2>
         <Show when={main().length > 1}>
           <span class="muted">{main().length}</span>
+        </Show>
+        <Show when={props.viewed.size > 0 && all().length > 1}>
+          <div class="field only">
+            <Choices
+              label={t().shownFiles}
+              options={[
+                { value: false, label: t().allFiles },
+                { value: true, label: t().notViewed },
+              ]}
+              value={onlyNew()}
+              onValue={setOnlyNew}
+            />
+          </div>
         </Show>
       </div>
       <Show when={all().length > SEARCHED_FROM}>
@@ -186,6 +204,9 @@ export function Files(props: FilesProps): JSX.Element {
             </Parts>
           </Show>
         </div>
+      </Show>
+      <Show when={!wanted() && hiding() && groups().length === 0 && others().length === 0}>
+        <Empty icon="check" title={t().allViewed} />
       </Show>
       {/* Hidden, not gone: the seasons stay open as they were. */}
       <div class="files" hidden={wanted() !== ""}>

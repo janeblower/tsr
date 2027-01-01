@@ -186,3 +186,24 @@ export type ServerState = {
   /** Lines of the log since the start. */
   log: number;
 };
+
+/** Of the answer of `ffprobe`, what the page shows. */
+export type ProbeStream = {
+  codec_type?: string;
+  codec_name?: string;
+  profile?: string;
+  width?: number;
+  height?: number;
+  avg_frame_rate?: string;
+  channels?: number;
+  channel_layout?: string;
+  sample_rate?: string;
+  bit_rate?: string;
+  tags?: { language?: string; title?: string };
+  disposition?: { attached_pic?: number };
+};
+
+export type Probe = {
+  streams?: Array<ProbeStream>;
+  format?: { format_long_name?: string; duration?: string; bit_rate?: string };
+};

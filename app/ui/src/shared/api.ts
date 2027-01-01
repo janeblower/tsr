@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import type { Peer, Stats, TorrentDetails } from "../features/stats/types.ts";
 import { forget, keep, recall } from "./storage.ts";
 import { t, told as inWords } from "./text.ts";
-import type { Cache, Details, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed } from "./types.ts";
+import type { Cache, Details, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed, Probe } from "./types.ts";
 
 const KEY = "tsr-auth";
 const TIMEOUT_MS = 15_000;
@@ -211,6 +211,12 @@ export const getCache = (hash: string): Promise<Cache> => ask("/cache", { json: 
 
 /** What was watched of a torrent, or of all. */
 export const listViewed = (hash = ""): Promise<Array<Viewed>> => ask("/viewed", { json: { action: "list", hash } });
+
+/** Whether the server has `ffprobe` to look into files with. */
+export const canProbe = async (): Promise<boolean> => (await ask<{ available: boolean }>("/ffp/status", { method: "GET" })).available;
+
+/** What `ffprobe` says of a file; reading it does not count as watching. */
+export const probeFile = (hash: string, file: number): Promise<Probe> => ask<Probe>(`/ffp/${hash}/${file}`, { method: "GET", slow: true });
 
 export async function setViewed(hash: string, file: number, viewed: boolean): Promise<void> {
   await command("/viewed", { action: viewed ? "set" : "rem", hash, file_index: file });

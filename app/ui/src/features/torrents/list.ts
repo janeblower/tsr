@@ -6,12 +6,16 @@ import { shortTitle } from "./title.ts";
 export const SORTS = ["added", "started", "name", "size"] as const;
 export type Sort = (typeof SORTS)[number];
 
+export const STATES = ["all", "active", "unwatched", "noPoster"] as const;
+export type State = (typeof STATES)[number];
+
 export type Filter = {
   search: string;
   /** `undefined` for any; an empty one is of torrents without a category. */
   category: string | undefined;
   sort: Sort;
   started: Started;
+  state?: State;
 };
 
 /** Where the files watched of torrents were left, in their order; 0 for one watched to its end. */
@@ -36,7 +40,14 @@ function rank(times: ReadonlyArray<number> | undefined): number {
 }
 
 /** Has every word looked for and is of the category, in the order chosen. */
-export function pick(torrents: ReadonlyArray<Torrent>, { search, category, sort, started }: Filter): Array<Torrent> {
+export function pick(torrents: ReadonlyArray<Torrent>, { search, category, sort, started, state = "all" }: Filter): Array<Torrent> {
+  const is: Record<State, (torrent: Torrent) => boolean> = {
+    all: () => true,
+    // Asking for its files, preloading or working.
+    active: (torrent) => torrent.stat >= 1 && torrent.stat <= 3,
+    unwatched: (torrent) => !started.has(torrent.hash),
+    noPoster: (torrent) => !torrent.poster,
+  };
   const words = search.toLowerCase().split(/\s+/);
   const { compare } = new Intl.Collator(lang(), { numeric: true });
   const orders: Record<Sort, (a: Torrent, b: Torrent) => number> = {
@@ -50,7 +61,9 @@ export function pick(torrents: ReadonlyArray<Torrent>, { search, category, sort,
     torrents
       .filter((torrent) => {
         const names = `${torrent.title} ${torrent.name || ""}`.toLowerCase();
-        return (category === undefined || torrent.category === category) && words.every((word) => names.includes(word));
+        return (
+          is[state](torrent) && (category === undefined || torrent.category === category) && words.every((word) => names.includes(word))
+        );
       })
       // The server keeps no order, so equal ones would change places.
       .sort((a, b) => orders[sort](a, b) || (a.hash < b.hash ? -1 : 1))
