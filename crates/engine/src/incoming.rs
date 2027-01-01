@@ -39,7 +39,10 @@ async fn meet(shared: Rc<Shared>, stream: Stream, address: SocketAddr) {
     let met = answer(&shared, stream, address).await;
     let mut dials = shared.dials.get();
     match &met {
-        Ok(_) => dials.incoming += 1,
+        Ok((_, met)) => {
+            dials.incoming += 1;
+            dials.encrypted += u64::from(met.way.encrypted);
+        }
         Err(_) => dials.incoming_failed += 1,
     }
     shared.dials.set(dials);

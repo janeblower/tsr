@@ -1271,6 +1271,9 @@ fn peers_connect_to_the_port_trackers_are_told() {
             assert_eq!(leech.told(&film).await, Told::Unchoke);
             let block = leech.ask(39, 16000, 16384);
             assert_eq!(leech.told(&film).await, Told::Block(block));
+            let dials = engine.network().dials;
+            let all = 2 * u64::from(encrypted);
+            assert_eq!((dials.incoming, dials.encrypted), (2, all));
             engine.close(&hash);
         }
     });
