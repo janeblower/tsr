@@ -105,7 +105,8 @@ impl Socket {
                 Err(error) => return Poll::Ready(error),
             }
         }
-        Poll::Pending
+        // Nobody sends so much ahead, and past it the end of the client would not be seen.
+        Poll::Ready(ErrorKind::InvalidData.into())
     }
 
     /// Waits until the client takes more, or is gone.

@@ -259,12 +259,14 @@ impl Connection {
         self.place.set_silent(false);
     }
 
-    /// Waits for `work`, but not longer than the client does.
+    /// Waits for `work`, but not longer than the client does. One whose body is yet to be read is
+    /// not watched: the body comes meanwhile, and may be longer than what is kept.
     pub async fn wait<T>(&mut self, work: impl Future<Output = T>) -> io::Result<T> {
+        let sends = self.body != Unread::Length(0);
         tokio::select! {
             biased;
             done = work => Ok(done),
-            error = self.socket.gone() => Err(error),
+            error = self.socket.gone(), if !sends => Err(error),
         }
     }
 
@@ -615,6 +617,7 @@ mod tests {
     use super::*;
     use crate::stand::{Client, Directory, LENGTH, Server, film, form, length, run, show, start};
     use tokio::time::Instant;
+    use tsr_wire::head::MAX_HEAD;
     use tsr_wire::link::hex;
 
     #[test]
@@ -854,6 +857,32 @@ mod tests {
         });
     }
 
+    /// Unlike requests sent ahead, a form may be long, and it comes while it waits for its turn.
+    #[test]
+    fn a_large_form_comes_while_it_waits_for_its_turn() {
+        run(async {
+            let (server, _) = start().await;
+            let padding = "x".repeat(2 << 20);
+            let form = form(&[("padding", &padding)], &show());
+            let (all, last) = form.split_at(form.len() - 1);
+            let mut stuck = Vec::new();
+            for _ in 0..2 {
+                let mut client = Client::new(server.address).await;
+                client.send(all).await;
+                stuck.push(client);
+            }
+            let others = async {
+                sleep(Duration::from_millis(200)).await;
+                for client in &mut stuck {
+                    client.send(last).await;
+                    assert!(client.head().await.starts_with("HTTP/1.1 200 OK\r\n"));
+                }
+            };
+            let ((head, _), ()) = tokio::join!(server.ask(&form), others);
+            assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        });
+    }
+
     #[test]
     fn guessing_a_password_takes_long_for_the_guesser_alone() {
         run(async {
@@ -1054,11 +1083,12 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
             let hash = hex(&server.engine.list()[0].hash);
             let play = format!("GET /play/{hash}/1 HTTP/1.1\r\n\r\n");
-            for _ in 0..3 {
+            // As much as is kept of what a client sends ahead would hide its end.
+            for ahead in [1, 1, MAX_HEAD] {
                 let mut client = Client::new(server.address).await;
                 client.send(&play).await;
                 assert_eq!(length(&client.head().await), 200_000);
-                client.send("G").await;
+                client.send("G".repeat(ahead)).await;
                 assert!(!server.app.connections.borrow().open.is_empty());
             }
             while !server.app.connections.borrow().open.is_empty() {
