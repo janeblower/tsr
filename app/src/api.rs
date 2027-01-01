@@ -822,7 +822,13 @@ mod tests {
             assert_eq!(server.app.config.origin("mdns_name"), "default");
             for (theirs, ours) in [(80, 1024), (70_000, 65535), (0, 0)] {
                 let body = format!(r#"{{"action":"set","sets":{{"PeersListenPort":{theirs}}}}}"#);
-                command(&server, "/settings", &body).await;
+                let (head, body) = server.ask(post("/settings", &body)).await;
+                // Anyone may hold these ports: macOS gives 65535 out to any socket.
+                if !head.starts_with("HTTP/1.1 200") {
+                    let refusal = format!("port {ours} cannot be taken");
+                    assert!(String::from_utf8_lossy(&body).contains(&refusal), "{head}");
+                    continue;
+                }
                 let settings = server.app.config.settings();
                 assert_eq!(settings.limits.port, ours);
                 let now = torrserver::settings(&settings);
