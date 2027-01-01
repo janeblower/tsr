@@ -34,7 +34,7 @@ import { NearMap } from "./cache.tsx";
 import { FactsDialog } from "./facts.tsx";
 import { Files } from "./files.tsx";
 import type { Player } from "../player/media.ts";
-import { choice, chosenPlayer, episodes, folders, listPlayers, offered, playsHere, upNext } from "../player/media.ts";
+import { canWatch, choice, chosenPlayer, episodes, folders, listPlayers, offered, playsHere, upNext } from "../player/media.ts";
 import { readNames, shared, titleOf } from "./names.ts";
 import { Now } from "./now.tsx";
 import { FileDialog } from "../player/player.tsx";
@@ -242,7 +242,7 @@ export function Details(props: { hash: string }): JSX.Element {
                   names={names()}
                   viewed={viewed()}
                   next={next()}
-                  playable={(file) => playsHere(file.path) || playerOf(file) !== undefined || choice() === "copy"}
+                  playable={(file) => canWatch(file.path)}
                   onOpen={(file) => setOpened({ file, play: false })}
                   onPlay={play}
                   onMark={(file, seen) => void mark(file.id, seen)}

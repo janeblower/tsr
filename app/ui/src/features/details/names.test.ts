@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { episodes, folders } from "../player/media.ts";
-import { distinct, nameParts, readNames, seasons, shared } from "./names.ts";
+import { distinct, nameParts, readNames, seasons, shared, unfinished } from "./names.ts";
 
 const list = (paths: Array<string>): Array<{ id: number; path: string }> => paths.map((path, at) => ({ id: at + 1, path }));
 
@@ -45,6 +45,15 @@ const groups = (paths: Array<string>): Array<unknown> => {
     files.map((file) => file.id),
   ]);
 };
+
+void test("groups stay the same while what was watched is left out", () => {
+  const paths = ["A/A.S01E01.mkv", "A/A.S02E01.mkv", "A/A.S02E02.mkv"];
+  const tree = folders(list(paths));
+  const all = seasons(tree, episodes(tree), readNames(list(paths)));
+  const left = unfinished(all, new Map([1, 2].map((id) => [id, 0])));
+  assert.equal(left.length, 1);
+  assert.equal(left[0], all[1]);
+});
 
 void test("episodes go by seasons, whatever folders they are in", () => {
   assert.deepEqual(groups(["A/A.S02E01.mkv", "A/A.S01E02.mkv", "A/A.S01E01.mkv", "A/A.S01E01.srt", "A/Subs/A.S01E01.srt"]), [
