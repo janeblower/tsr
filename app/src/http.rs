@@ -261,14 +261,13 @@ impl Connection {
         self.place.set_silent(false);
     }
 
-    /// Waits for `work`, but not longer than the client does. One whose body is yet to be read is
-    /// not watched: the body comes meanwhile, and may be longer than what is kept.
+    /// Waits for `work`, but not longer than the client does. Not for a request with a long body
+    /// that is yet to be read: it comes meanwhile, and only so much of it is kept.
     pub async fn wait<T>(&mut self, work: impl Future<Output = T>) -> io::Result<T> {
-        let sends = self.body != Unread::Length(0);
         tokio::select! {
             biased;
             done = self.place.stalled(work) => Ok(done),
-            error = self.socket.gone(), if !sends => Err(error),
+            error = self.socket.gone() => Err(error),
         }
     }
 
@@ -1100,6 +1099,18 @@ mod tests {
                 client.send("G".repeat(ahead)).await;
                 assert!(!server.app.connections.borrow().open.is_empty());
             }
+            // Nor has anybody this one, and there is a body that nobody reads.
+            let magnet = "ab".repeat(20);
+            let mut client = Client::new(server.address).await;
+            client
+                .send(format!(
+                    "GET /stream?link={magnet}&play HTTP/1.1\r\nContent-Length: 1\r\n\r\n"
+                ))
+                .await;
+            while server.engine.list().len() < 2 {
+                sleep(Duration::from_millis(10)).await;
+            }
+            drop(client);
             while !server.app.connections.borrow().open.is_empty() {
                 sleep(Duration::from_millis(10)).await;
             }
