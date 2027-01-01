@@ -337,13 +337,11 @@ button.track {
 .details .bar .only {
   margin-left: auto;
 }
-.tracks ul {
+.probed ul {
   margin: 0.3rem 0 0.9rem;
-  padding: 0;
-  list-style: none;
   overflow-wrap: anywhere;
 }
-.tracks li + li {
+.probed li + li {
   margin-top: 0.3rem;
 }
 .details .bar .only button {

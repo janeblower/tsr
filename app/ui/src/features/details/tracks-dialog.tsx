@@ -24,7 +24,7 @@ export function TracksDialog(props: { hash: string; file: number; onClose: () =>
     <Dialog class="facts-dialog" title={t().tracks} onClose={() => props.onClose()}>
       <Loaded poll={poll}>
         {(probe) => (
-          <div class="tracks" tabindex={-1} autofocus>
+          <div class="probed" tabindex={-1} autofocus>
             <For each={describe(probe())}>
               {(part) => (
                 <section>
