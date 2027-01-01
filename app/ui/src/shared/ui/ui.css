@@ -599,6 +599,30 @@ textarea.input {
     background: HighlightText !important;
   }
 }
+
+/* A part that opens under its heading. */
+.fold summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  list-style: none;
+  cursor: pointer;
+}
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+.fold summary h3 {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.fold:not([open]) summary .icon {
+  transform: rotate(-90deg);
+}
 /* Names, and what there is under them. */
 .facts {
   margin: 0;

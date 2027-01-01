@@ -30,10 +30,6 @@
   width: 20rem;
   height: var(--tall);
 }
-.details .hall .dancers canvas {
-  width: auto;
-  height: 100%;
-}
 .details .hall.danced .head {
   min-height: calc(26.35rem - var(--under));
   padding-right: 16.5rem;
