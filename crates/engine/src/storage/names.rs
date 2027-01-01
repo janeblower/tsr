@@ -20,9 +20,14 @@ fn safe(name: &str) -> String {
     }
     let (stem, ending) = split(&name);
     let most = stem.floor_char_boundary(MAX_NAME - ending.len());
-    // What is left of the start is a name like any other: of dots and spaces alone it would be
-    // two dots, which lead out of the folder.
-    clean(&format!("{}{ending}", stem[..most].trim_end()))
+    let cut = format!("{}{ending}", stem[..most].trim_end());
+    // What is left may be a name that is not to be: of dots and spaces alone it would be two dots,
+    // which lead out of the folder. Only a dot at its end stays: files were stored so.
+    let cleaned = clean(&cut);
+    match cut.starts_with(&cleaned) {
+        true => cut,
+        false => cleaned,
+    }
 }
 
 /// `name` without what no system lets a file be called, whatever its length.
@@ -185,6 +190,9 @@ mod tests {
             }
         }
         assert_eq!(safe(&format!("COM1{}x", " ".repeat(MAX_NAME))), "_COM1");
+        // Another name than before would have what is stored downloaded again.
+        let stored = format!("{}.", "я".repeat(119));
+        assert_eq!(safe(&format!("{stored} {}", "ж".repeat(40))), stored);
 
         let up = format!("..{}x", " ".repeat(MAX_NAME - 2));
         let first = format!("{up}/{up}/config.json");
