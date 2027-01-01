@@ -56,7 +56,7 @@ async fn keep_fresh(app: Weak<App>, url: String) {
         };
         let urls = match outside::get(&url, loopback, 256 << 10).await {
             Ok(Fetched::Body(body)) => Ok(parse_list(&String::from_utf8_lossy(&body))),
-            Ok(Fetched::Magnet(_)) => Err("it is not a list".to_string()),
+            Ok(Fetched::Magnet(_)) => Err("not a list".to_string()),
             Err(error) => Err(error.to_string()),
         };
         let pause = match urls {
@@ -64,17 +64,17 @@ async fn keep_fresh(app: Weak<App>, url: String) {
                 let Some(app) = app.upgrade() else {
                     return;
                 };
-                tsr_engine::debug!("{} trackers from {url}", urls.len());
+                tsr_engine::debug!("tracker list {url}: {} trackers", urls.len());
                 give(&app, &app.config.settings(), &urls);
                 app.listed.borrow_mut().urls = urls;
                 FRESH
             }
             Ok(_) => {
-                tsr_engine::warning!("no trackers at {url}");
+                tsr_engine::warning!("tracker list {url}: no trackers in it");
                 AGAIN
             }
             Err(error) => {
-                tsr_engine::warning!("cannot get the trackers at {url}: {error}");
+                tsr_engine::warning!("tracker list {url}: {error}");
                 AGAIN
             }
         };
