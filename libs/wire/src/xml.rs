@@ -1,4 +1,4 @@
-//! What the answers of S3 take of XML: the texts of elements without attributes, by their names.
+//! What the answers of S3 and of Torznab take of XML: elements and attributes, by their names.
 
 /// The insides of all elements of this name, one after another.
 pub fn elements<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
@@ -12,9 +12,65 @@ pub fn elements<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
     })
 }
 
+/// The attributes and the insides of all elements of this name, which may have attributes.
+pub fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = (&'a str, &'a str)> {
+    let (open, close) = (format!("<{name}"), format!("</{name}>"));
+    let mut rest = xml;
+    std::iter::from_fn(move || {
+        loop {
+            (_, rest) = rest.split_once(&open)?;
+            // Otherwise the name only starts like this one.
+            if rest.starts_with([' ', '\t', '\r', '\n', '/', '>']) {
+                break;
+            }
+        }
+        let mut quote = None;
+        let end = rest.find(|it| {
+            match quote {
+                Some(open) if open == it => quote = None,
+                None if it == '"' || it == '\'' => quote = Some(it),
+                _ => {}
+            }
+            quote.is_none() && it == '>'
+        })?;
+        let (attributes, after) = (&rest[..end], &rest[end + 1..]);
+        if let Some(attributes) = attributes.strip_suffix('/') {
+            rest = after;
+            return Some((attributes, ""));
+        }
+        let (inside, after) = after.split_once(&close)?;
+        rest = after;
+        Some((attributes, inside))
+    })
+}
+
+/// The value of the attribute of this name.
+pub fn attribute(attributes: &str, name: &str) -> Option<String> {
+    let mut rest = attributes;
+    loop {
+        let (key, after) = rest.split_once('=')?;
+        let after = after.trim_start();
+        let quote = after.chars().next().filter(|it| matches!(it, '"' | '\''))?;
+        let (value, after) = after[1..].split_once(quote)?;
+        if key.trim() == name {
+            return unescape(value);
+        }
+        rest = after;
+    }
+}
+
 /// The text of the first element of this name.
 pub fn text(xml: &str, name: &str) -> Option<String> {
-    let mut rest = elements(xml, name).next()?;
+    unescape(elements(xml, name).next()?)
+}
+
+/// The text an inside of an element stands for.
+pub fn unescape(inside: &str) -> Option<String> {
+    let bare = inside.trim().strip_prefix("<![CDATA[");
+    if let Some(bare) = bare.and_then(|it| it.strip_suffix("]]>")) {
+        return Some(bare.to_string());
+    }
+    let mut rest = inside;
     let mut out = String::with_capacity(rest.len());
     while let Some((before, after)) = rest.split_once('&') {
         out.push_str(before);
@@ -74,5 +130,26 @@ mod tests {
         ] {
             assert_eq!(text(bad, "A"), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn attributes_are_read() {
+        let xml = "<ab c='no'/><a b = \"1>&amp;\" c='\"'>x</a><a/><a\nb=\"2\" />";
+        let found: Vec<_> = tags(xml, "a")
+            .map(|(head, inside)| (attribute(head, "b"), inside))
+            .collect();
+        let expected = [
+            (Some("1>&".to_string()), "x"),
+            (None, ""),
+            (Some("2".to_string()), ""),
+        ];
+        assert_eq!(found, expected);
+        for bad in ["<a", "<a b=\"", "<a b=\">", "<a>", "<a b='</a>"] {
+            assert_eq!(tags(bad, "a").next(), None, "{bad}");
+        }
+        for bad in ["", "b", "b=", "b=1", "b='", "b=ж"] {
+            assert_eq!(attribute(bad, "b"), None, "{bad}");
+        }
+        assert_eq!(unescape(" <![CDATA[a & b]]>").as_deref(), Some("a & b"));
     }
 }
