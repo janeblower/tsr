@@ -1296,6 +1296,7 @@ impl State {
         peer_id: [u8; 20],
         way: Way,
         link: Rc<Transport>,
+        incoming: bool,
     ) -> Option<PeerId> {
         let torrent = self.torrents.get_mut(&id)?;
         // The same peer under the port it calls from, and under the one it is called at.
@@ -1326,7 +1327,7 @@ impl State {
             upload: Upload::default(),
             since: Instant::now(),
             client: None,
-            incoming: false,
+            incoming,
             sent: 0,
             measured: 0,
             upload_rate: 0,

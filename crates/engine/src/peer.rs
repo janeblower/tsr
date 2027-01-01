@@ -109,15 +109,12 @@ async fn talk(member: &mut Member, met: Met) -> io::Result<()> {
             theirs.peer_id,
             met.way,
             link,
+            incoming,
         ) else {
             crate::debug!("peer {}: there is no place for it", member.address);
             return Ok(());
         };
         member.peer = Some(peer);
-        let torrent = state.torrents.get_mut(&member.torrent);
-        if let Some(link) = torrent.and_then(|torrent| torrent.links.get_mut(&peer)) {
-            link.incoming = incoming;
-        }
         let mut connection = Connection::new(member.torrent, peer, member.address);
         (connection.fast, connection.rest) = (theirs.fast(), rest);
         connection.greet(&mut state, &theirs, shared.port());
