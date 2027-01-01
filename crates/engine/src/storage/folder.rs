@@ -219,11 +219,26 @@ pub fn remove(root: &Path, relative: &[&str], folder: Option<&str>) -> io::Resul
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
+    #[test]
+    fn a_name_is_of_one_thing_in_a_folder() {
+        for name in ["a", "a b.mkv", "..a", "a.", "_"] {
+            assert!(is_name(name), "{name:?}");
+        }
+        for name in ["", ".", "..", "/", "/a", "a/", "a/b", "../a"] {
+            assert!(!is_name(name), "{name:?}");
+        }
+        for name in ["C:", "C:x", "C:\\x", "a\\b", "\\a", "..\\a"] {
+            assert_eq!(is_name(name), !cfg!(windows), "{name:?}");
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn nothing_is_written_through_a_link_nor_over_a_strangers_file() {
         let root = std::env::temp_dir().join(format!("tsr-folder-{}", std::process::id()));
@@ -259,6 +274,7 @@ mod tests {
         fs::remove_dir_all(&root).unwrap();
     }
 
+    #[cfg(unix)]
     #[test]
     fn nothing_is_reached_by_a_path_that_leads_out() {
         let root = std::env::temp_dir().join(format!("tsr-folder-out-{}", std::process::id()));
