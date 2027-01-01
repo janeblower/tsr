@@ -84,35 +84,19 @@ async fn keep_fresh(app: Weak<App>, url: String) {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
     use super::*;
-    use crate::stand::{Directory, Server, put, run};
+    use crate::stand::{Directory, Server, put, run, site};
 
     #[test]
     fn the_list_at_an_address_is_fetched_and_forgotten() {
         run(async {
-            let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}/list", site.local_addr().unwrap());
-            spawn_local(async move {
-                let (mut stream, _) = site.accept().await.unwrap();
-                let mut request = [0; 1024];
-                let _ = stream.read(&mut request).await.unwrap();
-                let body = "udp://one:1\n\nnot a tracker\nudp://two:2\n";
-                let length = body.len();
-                let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}");
-                stream.write_all(answer.as_bytes()).await.unwrap();
-            });
+            let url = site(b"udp://one:1\n\nnot a tracker\nudp://two:2\n".to_vec()).await;
             let server = Server::new(Directory::new(), None);
             let (head, _) = server
                 .ask(put(&format!(r#"{{"trackers_url":"{url}"}}"#)))
                 .await;
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-            for _ in 0..500 {
-                if !server.app.listed.borrow().urls.is_empty() {
-                    break;
-                }
+            while server.app.listed.borrow().urls.is_empty() {
                 sleep(Duration::from_millis(10)).await;
             }
             assert_eq!(

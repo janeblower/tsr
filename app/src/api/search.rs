@@ -165,11 +165,11 @@ fn address(base: &str, key: &str, query: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+    use tokio::task::spawn_local;
 
     use super::*;
-    use crate::stand::{Directory, Server, post, put, run};
+    use crate::stand::{Directory, Server, post, put, run, serve};
 
     #[test]
     fn nothing_but_the_search_gets_into_the_address() {
@@ -193,17 +193,9 @@ mod tests {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            tokio::task::spawn_local(async move {
-                for answer in ["<rss></rss>", "<html>private</html>"] {
-                    let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut request = [0; 1024];
-                    let _ = stream.read(&mut request).await.unwrap();
-                    let length = answer.len();
-                    let answer =
-                        format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{answer}");
-                    stream.write_all(answer.as_bytes()).await.unwrap();
-                }
-            });
+            let answers = ["<rss></rss>", "<html>private</html>"];
+            let answers = answers.map(|body| format!("HTTP/1.1 200 OK\r\n\r\n{body}"));
+            spawn_local(serve(listener, answers.into()));
             let server = Server::new(Directory::new(), None);
             let ask = "GET /api/search?indexer=0&query=a HTTP/1.1\r\n\r\n";
             let (head, _) = server.ask(ask).await;
@@ -299,24 +291,14 @@ mod tests {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            tokio::task::spawn_local(async move {
-                let rss = format!(
-                    "<rss><item><title>a</title><guid>http://nas/hushhush</guid>\
-                     <link>http://127.0.0.1:{port}/dl?apikey=hushhush</link></item></rss>"
-                );
-                let magnet = format!("magnet:?xt=urn:btih:{HASH}");
-                for answer in [
-                    format!("200 OK\r\nContent-Length: {}\r\n\r\n{rss}", rss.len()),
-                    format!("302 Found\r\nLocation: {magnet}\r\n\r\n"),
-                ] {
-                    let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut request = [0; 1024];
-                    let size = stream.read(&mut request).await.unwrap();
-                    assert!(String::from_utf8_lossy(&request[..size]).contains("apikey=hushhush"));
-                    let answer = format!("HTTP/1.1 {answer}");
-                    stream.write_all(answer.as_bytes()).await.unwrap();
-                }
-            });
+            let found = format!(
+                "HTTP/1.1 200 OK\r\n\r\n\
+                 <rss><item><title>a</title><guid>http://nas/hushhush</guid>\
+                 <link>http://127.0.0.1:{port}/dl?apikey=hushhush</link></item></rss>"
+            );
+            let magnet =
+                format!("HTTP/1.1 302 Found\r\nLocation: magnet:?xt=urn:btih:{HASH}\r\n\r\n");
+            let asked = spawn_local(serve(listener, vec![found, magnet]));
             let server = Server::new(Directory::new(), None);
             let urls = format!(
                 r#"{{"torznab_urls":["http://127.0.0.1:{port}"],"torznab_key":"hushhush"}}"#
@@ -335,6 +317,9 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
             let body = String::from_utf8(body).unwrap();
             assert!(body.contains(HASH) && !body.contains("hushhush"), "{body}");
+            for request in asked.await.unwrap() {
+                assert!(request.contains("apikey=hushhush"), "{request}");
+            }
             let (head, _) = add("0").await;
             assert!(head.starts_with("HTTP/1.1 404"), "{head}");
         });
@@ -345,16 +330,9 @@ mod tests {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            tokio::task::spawn_local(async move {
-                // It is asked again over IPv6.
-                loop {
-                    let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut request = [0; 1024];
-                    let _ = stream.read(&mut request).await.unwrap();
-                    let answer = "HTTP/1.1 302 Found\r\nLocation: http://10.0.0.1/\r\n\r\n";
-                    stream.write_all(answer.as_bytes()).await.unwrap();
-                }
-            });
+            let answer = "HTTP/1.1 302 Found\r\nLocation: http://10.0.0.1/\r\n\r\n".to_string();
+            // It is asked again over IPv6.
+            spawn_local(serve(listener, vec![answer; 2]));
             let server = Server::new(Directory::new(), None);
             let urls = format!(r#"{{"torznab_urls":["http://127.0.0.1:{port}"]}}"#);
             server.ask(put(&urls)).await;
