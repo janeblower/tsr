@@ -219,7 +219,7 @@ pub struct Tracker {
     /// It knows that we are here.
     pub told: bool,
     /// It has answered since the torrent was opened, if only to refuse.
-    answered: bool,
+    pub answered: bool,
     pub report: Report,
     /// While the torrent is open.
     task: Option<Task>,
@@ -1580,30 +1580,8 @@ impl Torrent {
         self.addresses.insert(peer, address);
     }
 
-    /// A tracker has answered. One that has `greeted` us is to be told when we leave.
-    pub fn answer(&mut self, url: &str, greeted: bool) {
-        let mut trackers = self.trackers.iter_mut();
-        if let Some(tracker) = trackers.find(|tracker| tracker.url == url) {
-            tracker.answered = true;
-            tracker.told |= greeted;
-        }
-    }
-
-    /// Notes what came of asking a tracker.
-    pub fn report(&mut self, url: &str, note: impl FnOnce(&mut Report)) {
-        let mut trackers = self.trackers.iter_mut();
-        if let Some(tracker) = trackers.find(|tracker| tracker.url == url) {
-            tracker.report.at = Some(Instant::now());
-            note(&mut tracker.report);
-        }
-    }
-
-    /// Notes when a tracker is to be asked again, which is not news of its answer.
-    pub fn schedule_of(&mut self, url: &str, next: Instant) {
-        let mut trackers = self.trackers.iter_mut();
-        if let Some(tracker) = trackers.find(|tracker| tracker.url == url) {
-            tracker.report.next = Some(next);
-        }
+    pub fn tracker(&mut self, url: &str) -> Option<&mut Tracker> {
+        self.trackers.iter_mut().find(|tracker| tracker.url == url)
     }
 
     /// How many peers are connected or being connected to.
