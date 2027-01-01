@@ -63,6 +63,8 @@ enum Kind {
     /// `error`, `warn`, `info` or `debug`.
     Level,
     Folder,
+    Url,
+    /// A URL that a path is added to.
     Endpoint,
     Bucket,
     Text,
@@ -113,7 +115,7 @@ pub const KEYS: [Key; 42] = [
     key("encryption_thread", Kind::Switch),
     key("ipv6", Kind::Mode),
     key("trackers", Kind::Trackers),
-    key("trackers_url", Kind::Endpoint),
+    key("trackers_url", Kind::Url),
     key("own_trackers", Kind::Switch),
     key("downloads", Kind::Folder),
     key("s3_endpoint", Kind::Endpoint),
@@ -268,10 +270,14 @@ impl Key {
                 return Ok(());
             }
             (Kind::Bucket, _) => "the name of a bucket".to_string(),
+            (Kind::Url, Value::String(text)) => {
+                let url = Url::parse(text).map(drop);
+                return url.map_err(|error| format!("{text:?}: {error}"));
+            }
             (Kind::Endpoint, Value::String(text)) => {
                 return Bucket::check(text).map_err(|error| format!("{text:?}: {error}"));
             }
-            (Kind::Endpoint, _) => "a URL".to_string(),
+            (Kind::Url | Kind::Endpoint, _) => "a URL".to_string(),
             (Kind::Address, Value::String(text)) if text.parse::<SocketAddr>().is_ok() => {
                 return Ok(());
             }
@@ -627,6 +633,9 @@ mod tests {
                 assert!(check(name, wrong).is_err(), "{name} {wrong:?}");
             }
         }
+        // None is added to this one.
+        assert_eq!(check("trackers_url", "https://a.example/b?c=1"), Ok(()));
+        assert!(check("trackers_url", "a.example/b").is_err());
     }
 
     #[test]

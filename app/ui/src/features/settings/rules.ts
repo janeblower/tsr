@@ -57,7 +57,8 @@ export function mistakes(now: Read): Mistakes {
     found.auth = t().accountForm;
   }
   for (const name of ["trackers_url", "tmdb_url", "tmdb_image_url"] as const) {
-    const value = now(name);
+    // A path is added to the others.
+    const value = name === "trackers_url" ? (now(name)?.replace(/\?.*/, "") ?? null) : now(name);
     if (value !== null && !isAddress(value)) {
       found[name] = t().endpointForm;
     }
