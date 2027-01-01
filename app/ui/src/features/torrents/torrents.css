@@ -295,6 +295,8 @@ html:has(.picking) {
   grid-row: 1 / span 3;
   align-self: start;
   aspect-ratio: 2 / 3;
+  /* Else the rows beside it make it wider than its column. */
+  width: 100%;
 }
 .description > .note,
 .description > .note ~ * {
