@@ -1,6 +1,6 @@
 //! Draws the dancers in large dots, out of their clips.
 //!
-//! usage: tsr-dancers TO [HEIGHT [PER_BEAT]]
+//! usage: tsr-dancers TO HEIGHT PER_BEAT
 //!
 //! Writes into TO the dots of every clip, each the number of a colour, and dancers.json, which tells
 //! what is what. Then app/ui/src/features/dancers/pack.ts packs them.
@@ -125,8 +125,7 @@ fn json(all: &[Drawn], per_beat: usize) -> String {
     format!("{{{}}}", dancers.collect::<Vec<_>>().join(","))
 }
 
-fn number(text: Option<String>, usual: usize, least: usize, most: usize) -> Result<usize> {
-    let Some(text) = text else { return Ok(usual) };
+fn number(text: &str, least: usize, most: usize) -> Result<usize> {
     match text.parse() {
         Ok(number) if (least..=most).contains(&number) => Ok(number),
         _ => Err(format!("{text:?} is not a number from {least} to {most}").into()),
@@ -134,13 +133,13 @@ fn number(text: Option<String>, usual: usize, least: usize, most: usize) -> Resu
 }
 
 fn main() -> Result<()> {
-    let mut args = env::args().skip(1);
-    let to = PathBuf::from(
-        args.next()
-            .ok_or("usage: tsr-dancers TO [HEIGHT [PER_BEAT]]")?,
-    );
-    let height = number(args.next(), 140, 60, 400)?;
-    let per_beat = number(args.next(), 6, 2, 12)?;
+    let args: Vec<String> = env::args().skip(1).collect();
+    let [to, height, per_beat] = args.as_slice() else {
+        return Err("usage: tsr-dancers TO HEIGHT PER_BEAT".into());
+    };
+    let to = PathBuf::from(to);
+    let height = number(height, 60, 400)?;
+    let per_beat = number(per_beat, 2, 12)?;
     fs::create_dir_all(&to)?;
     let all: Result<Vec<Drawn>> = thread::scope(|scope| {
         let to = &to;
