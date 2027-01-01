@@ -66,22 +66,18 @@ pub async fn answer(app: &App, to: &mut Connection, rest: &str) -> io::Result<()
     );
     match to.wait(probe(&binary, &url, &app.probes)).await? {
         Ok(stdout) => {
-            let Ok(text) = String::from_utf8(stdout) else {
-                return error(to, 502, "ffprobe returned invalid JSON").await;
-            };
-            if json::parse(text.as_bytes()).is_err() {
-                return error(to, 502, "ffprobe returned invalid JSON").await;
+            let text = String::from_utf8(stdout).ok();
+            match text.filter(|text| json::parse(text.as_bytes()).is_ok()) {
+                Some(text) => raw(to, Head::new(200), &text).await,
+                None => error(to, 502, "ffprobe returned invalid JSON").await,
             }
-            raw(to, Head::new(200), &text).await
         }
         Err(Failure::Timeout) => error(to, 504, "ffprobe timed out").await,
         Err(Failure::Busy) => {
             let head = Head::new(503).header("Retry-After", "5");
             super::fail(to, head, "ffprobe is busy").await
         }
-        Err(Failure::Spawn(text) | Failure::Wait(text) | Failure::Status(text)) => {
-            error(to, 400, &format!("error getting data: {text}")).await
-        }
+        Err(Failure::Failed(why)) => error(to, 400, &format!("error getting data: {why}")).await,
     }
 }
 
@@ -107,9 +103,7 @@ fn binary() -> Option<PathBuf> {
 enum Failure {
     Timeout,
     Busy,
-    Spawn(String),
-    Wait(String),
-    Status(String),
+    Failed(io::Error),
 }
 
 /// Reads the file through the server's own `/play`, as TorrServer does.
@@ -142,23 +136,17 @@ async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, F
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let child = command
-            .spawn()
-            .map_err(|error| Failure::Spawn(error.to_string()))?;
-        let output = child
-            .wait_with_output()
-            .await
-            .map_err(|error| Failure::Wait(error.to_string()))?;
+        let output = command.spawn()?.wait_with_output().await?;
         if output.status.success() {
             return Ok(output.stdout);
         }
         let stderr = String::from_utf8_lossy(&output.stderr);
         let text = stderr.lines().last().unwrap_or("ffprobe failed");
-        let text = text.trim().chars().take(200).collect();
-        Err(Failure::Status(text))
+        let text: String = text.trim().chars().take(200).collect();
+        Err(io::Error::other(text))
     };
     match timeout(TIMEOUT, work).await {
-        Ok(result) => result,
+        Ok(result) => result.map_err(Failure::Failed),
         Err(_) => Err(Failure::Timeout),
     }
 }
@@ -219,7 +207,9 @@ mod tests {
                 "#!/bin/sh\necho 'no such stream' >&2\nexit 1\n",
             );
             let error = probe(&bad, "http://127.0.0.1:1/play/x/1", &slots).await;
-            assert!(matches!(error, Err(Failure::Status(text)) if text == "no such stream"));
+            assert!(
+                matches!(error, Err(Failure::Failed(why)) if why.to_string() == "no such stream")
+            );
             tokio::time::pause();
             let error = probe(&good, "http://127.0.0.1:1/play/x/1", &Semaphore::new(0)).await;
             assert!(matches!(error, Err(Failure::Busy)));
