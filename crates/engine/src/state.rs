@@ -2364,6 +2364,31 @@ pub mod tests {
     }
 
     #[tokio::test(flavor = "local")]
+    async fn own_trackers_are_asked_unless_it_is_known_to_be_public() {
+        let (shared, _) = torrent();
+        shared.configure(Limits {
+            own_trackers: false,
+            ..Limits::default()
+        });
+        for private in [false, true] {
+            let mut state = shared.state.borrow_mut();
+            let own = vec![vec!["udp://own:1".to_string()]];
+            let id = state.add(&shared, [1; 20], String::new(), None, own);
+            shared.open(&mut state, id, Instant::now());
+            shared.join_swarm(&mut state, id);
+            assert_eq!(state.torrents[&id].answered(), (1, 0));
+            let info = format!(
+                "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{}7:privatei{}ee",
+                "a".repeat(20),
+                u8::from(private)
+            );
+            shared.learn(&mut state, id, info.into());
+            assert_eq!(state.torrents[&id].answered(), (private.into(), 0));
+            shared.remove(&mut state, id);
+        }
+    }
+
+    #[tokio::test(flavor = "local")]
     async fn we_call_ourselves_only_once() {
         let (shared, id) = torrent();
         shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
