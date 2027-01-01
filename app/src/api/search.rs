@@ -14,6 +14,8 @@ use tsr_wire::xml::{attribute, tags, text};
 use super::{App, error, json, outside};
 use crate::http::Connection;
 
+/// Searches at once: each may hold a long answer.
+pub const SLOTS: usize = 4;
 /// An indexer asks many sites before it answers.
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -21,6 +23,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const FOUND: &str = "found:";
 const MAX_LINKS: usize = 4096;
 const MAX_LINK: usize = 4096;
+const STRANGE: &str = "not a Torznab answer";
 
 /// The links to torrent files that were found last. Indexers put their key into them, so others
 /// get only a name for each.
@@ -125,26 +128,35 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
     };
     // It is often at home or on this machine, but is not to send us to others there.
     let rules = |url: &Url| app.library.rules_for(url);
-    // An error tells the status, never the address, which has the key.
-    let asked = outside::ask(&url, rules, 8 << 20, PATIENCE);
-    match to.wait(asked).await? {
-        Ok(Fetched::Body(body)) => {
-            let body = String::from_utf8_lossy(&body);
-            if tags(&body, "rss").next().is_none() {
-                let refusal = tags(&body, "error").next();
-                let text = refusal.and_then(|(it, _)| attribute(it, "description"));
-                return error(to, 502, text.as_deref().unwrap_or("not a Torznab answer")).await;
+    let search = async {
+        let _slot = app.searches.acquire().await;
+        match outside::ask(&url, rules, 8 << 20, PATIENCE).await {
+            Ok(Fetched::Body(body)) => {
+                let body = String::from_utf8_lossy(&body);
+                results(&body, &mut app.found.borrow_mut())
             }
-            let results = {
-                let mut found = app.found.borrow_mut();
-                let items = tags(&body, "item");
-                items.filter_map(|(_, it)| result(it, &mut found)).collect()
-            };
-            json(to, 200, &Value::Array(results)).await
+            Ok(Fetched::Magnet(_)) => Err(STRANGE.to_string()),
+            // It tells the status, never the address, which has the key.
+            Err(failure) => Err(failure.to_string()),
         }
-        Ok(Fetched::Magnet(_)) => error(to, 502, "not a Torznab answer").await,
-        Err(failure) => error(to, 502, &failure.to_string()).await,
+    };
+    match to.wait(search).await? {
+        Ok(results) => json(to, 200, &results).await,
+        Err(text) => error(to, 502, &text).await,
     }
+}
+
+/// What a Torznab answer has, or why it has nothing.
+fn results(body: &str, found: &mut Found) -> Result<Value, String> {
+    if tags(body, "rss").next().is_none() {
+        let refusal = tags(body, "error").next();
+        let text = refusal.and_then(|(it, _)| attribute(it, "description"));
+        return Err(text.unwrap_or_else(|| STRANGE.to_string()));
+    }
+    // The links of more would push out those of the first.
+    let items = tags(body, "item").take(MAX_LINKS);
+    let results = items.filter_map(|(_, it)| result(it, found));
+    Ok(Value::Array(results.collect()))
 }
 
 /// None if `query` asks for nothing, or something would get into the address that should not.
@@ -168,6 +180,7 @@ mod tests {
     use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
     use tokio::task::spawn_local;
+    use tokio::time::timeout;
 
     use super::*;
     use crate::stand::{Client, Directory, Server, post, put, run, serve};
@@ -327,19 +340,41 @@ mod tests {
     }
 
     #[test]
-    fn a_search_ends_with_its_client() {
+    fn an_answer_gives_no_more_than_is_kept() {
+        let item = "<item><title>a</title><link>magnet:a</link></item>";
+        let answer = format!("<rss>{}</rss>", item.repeat(MAX_LINKS + 1));
+        let Ok(Value::Array(results)) = results(&answer, &mut Found::default()) else {
+            panic!("it is refused");
+        };
+        assert_eq!(results.len(), MAX_LINKS);
+    }
+
+    #[test]
+    fn searches_wait_for_their_turn_and_end_with_their_clients() {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
             let server = Server::new(Directory::new(), None);
             let urls = format!(r#"{{"torznab_urls":["http://127.0.0.1:{port}"]}}"#);
             server.ask(put(&urls)).await;
-            let mut client = Client::new(server.address).await;
             let ask = "GET /api/search?indexer=0&query=a HTTP/1.1\r\n\r\n";
-            client.send(ask).await;
+            let mut first = Client::new(server.address).await;
+            first.send(ask).await;
             let (mut asked, _) = listener.accept().await.unwrap();
-            drop(client);
+            let (mut clients, mut others) = (Vec::new(), Vec::new());
+            for number in 1..=SLOTS {
+                let mut client = Client::new(server.address).await;
+                client.send(ask).await;
+                clients.push(client);
+                if number < SLOTS {
+                    others.push(listener.accept().await.unwrap());
+                }
+            }
+            let one_more = timeout(Duration::from_millis(200), listener.accept()).await;
+            assert!(one_more.is_err(), "there is no end of them");
+            drop(first);
             asked.read_to_end(&mut Vec::new()).await.unwrap();
+            listener.accept().await.unwrap();
         });
     }
 

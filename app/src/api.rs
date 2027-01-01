@@ -57,6 +57,7 @@ pub struct App {
     uploads: Semaphore,
     /// FFprobe processes at once.
     pub probes: Semaphore,
+    searches: Semaphore,
     pub connections: RefCell<Connections>,
     pub history: RefCell<History>,
     pub counters: Cell<Counters>,
@@ -106,6 +107,7 @@ impl App {
             page: Page::new(),
             uploads: Semaphore::new(2),
             probes: Semaphore::new(probe::SLOTS),
+            searches: Semaphore::new(search::SLOTS),
             connections: RefCell::default(),
             history: RefCell::default(),
             counters: Cell::default(),
