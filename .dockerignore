@@ -9,7 +9,9 @@
 !app/Cargo.toml
 !app/sound/*.wasm
 !app/src
-!app/ui/dist
+!app/ui
+app/ui/dist
+app/ui/node_modules
 !crates
 !dist/build.sh
 !libs

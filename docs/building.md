@@ -1,29 +1,34 @@
 # Сборка
 
-Нужны `clang` и `rustup`; нужную версию Rust он поставит сам. Всё собранное лежит в `target/dist`:
+Проще всего собрать в Docker: кроме него, ничего не нужно.
+
+```sh
+docker build -t tsr .                               # образ
+docker build --target binary --output target/dist . # то же, но сам файл, без образа
+```
+
+Без Docker сначала соберите страницу интерфейса, сервер встраивает её в себя. Нужны Node 24 и pnpm:
+
+```sh
+cd app/ui
+pnpm install --frozen-lockfile
+pnpm build
+```
+
+Потом сам сервер. Нужны `clang` и `rustup`; нужную версию Rust он поставит сам. Всё собранное лежит в `target/dist`:
 
 ```sh
 dist/build.sh                                       # Linux: x86_64, aarch64, armv7 и SHA256SUMS
 dist/windows.sh                                     # .exe и .zip для Windows; нужны Docker и zip
 cargo build --release --locked -p tsr               # на Mac: target/release/tsr под этот Mac
 dist/synology/build.py target/dist/tsr-linux-*      # .spk для Synology; нужен Python 3.11
-docker build -t tsr .                               # образ; нужен только Docker
-docker build --target binary --output target/dist . # то же, но сам файл, без образа
 ```
 
 Версия Rust записана в `rust-toolchain.toml`, `Cargo.toml` и `Dockerfile`: меняйте вместе.
 
-Страница интерфейса уже собрана и лежит в `app/ui/dist`. После правки `app/ui/src` соберите её заново, нужны
-Node 24 и pnpm:
+После правки `app/ui/src` соберите страницу заново, а за ней и сервер.
 
-```sh
-cd app/ui
-pnpm install --frozen-lockfile
-pnpm check
-pnpm build
-```
-
-Звук AC-3, E-AC-3 и DTS страница разжимает сама, модулями WebAssembly. Они тоже собраны и лежат в `app/sound`; сервер
+Звук AC-3, E-AC-3 и DTS страница разжимает сама, модулями WebAssembly. Они уже собраны и лежат в `app/sound`; сервер
 от их исходников не зависит. После правки `app/sound`:
 
 ```sh
@@ -41,6 +46,7 @@ cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo deny check
+(cd app/ui && pnpm check)
 python3 dist/synology/test_build.py
 # тесты для ARM64
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER=qemu-aarch64-static
