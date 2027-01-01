@@ -1,7 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createMemo, createSignal, For } from "solid-js";
 import { listTorrents } from "../shared/api.ts";
-import { dictionary } from "../shared/i18n.ts";
 import { createPoll } from "../shared/state.ts";
 import { nameOf } from "../shared/torrent.ts";
 import { Button } from "../shared/ui/button.tsx";
@@ -11,11 +10,7 @@ import type { IconName } from "../shared/ui/icons.tsx";
 import { lastList } from "../features/torrents/listed.ts";
 import { shortTitle } from "../features/torrents/title.ts";
 import { go, torrentHref } from "./nav.ts";
-
-const t = dictionary(
-  { title: "Быстрый переход", find: "Раздача или действие", nothing: "Ничего не нашлось" },
-  { title: "Go to", find: "A torrent or an action", nothing: "Nothing found" },
-);
+import { t } from "./text.ts";
 
 /** More than this is not looked through by eye: the search is to be narrowed. */
 const SHOWN = 20;
