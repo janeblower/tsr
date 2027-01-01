@@ -4,8 +4,9 @@ use std::io;
 
 use tsr_engine::fetch::Fetched;
 
-use super::{App, error, outside, raw};
+use super::{App, error, raw};
 use crate::http::{Connection, Head};
+use crate::outside;
 
 /// Passes on what TMDB answers to the search for `query` of our page.
 pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()> {

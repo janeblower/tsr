@@ -8,7 +8,8 @@ use tokio::time::sleep;
 use tsr_engine::fetch::Fetched;
 use tsr_wire::tracker::parse_list;
 
-use super::{App, outside};
+use crate::api::App;
+use crate::outside;
 use crate::settings::Settings;
 
 const FRESH: Duration = Duration::from_secs(12 * 60 * 60);

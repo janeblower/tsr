@@ -2,7 +2,6 @@
 
 mod commands;
 mod metrics;
-pub mod outside;
 mod play;
 mod posters;
 mod probe;
@@ -10,7 +9,6 @@ mod search;
 mod state;
 mod stats;
 mod torrserver;
-pub mod trackers;
 
 use std::cell::{Cell, RefCell};
 use std::io;
@@ -36,6 +34,7 @@ use crate::mdns::Announcer;
 use crate::memory;
 use crate::page::Page;
 use crate::settings::{Invalid, Settings};
+use crate::trackers;
 
 /// Lampa describes a whole film in `data`.
 const MAX_JSON: u64 = 1 << 20;

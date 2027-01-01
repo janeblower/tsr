@@ -11,8 +11,9 @@ use tsr_wire::json::Value;
 use tsr_wire::url::Url;
 use tsr_wire::xml::{attribute, tags, text};
 
-use super::{App, error, json, outside};
+use super::{App, error, json};
 use crate::http::Connection;
+use crate::outside;
 
 /// Searches at once: each may hold a long answer.
 pub const SLOTS: usize = 4;
