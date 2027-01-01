@@ -28,29 +28,28 @@ const MAX_LINK: usize = 4096;
 pub struct Found {
     /// Names from before a restart are to mean nothing.
     hasher: RandomState,
-    links: VecDeque<(String, String)>,
+    links: VecDeque<(u64, String)>,
 }
 
 impl Found {
     fn keep(&mut self, link: String) -> String {
-        let name = format!("{FOUND}{:016x}", self.hasher.hash_one(&link));
+        let name = self.hasher.hash_one(&link);
         self.links.retain(|(known, _)| *known != name);
         if self.links.len() == MAX_LINKS {
             self.links.pop_front();
         }
-        self.links.push_back((name.clone(), link));
-        name
+        self.links.push_back((name, link));
+        format!("{FOUND}{name:016x}")
     }
 
     /// The link that `text` is the name of, or else `text` itself; None for one that is forgotten.
     pub fn link(&self, text: String) -> Option<String> {
-        if !text.starts_with(FOUND) {
+        let Some(name) = text.strip_prefix(FOUND) else {
             return Some(text);
-        }
-        let mut links = self.links.iter();
-        links
-            .find(|(name, _)| *name == text)
-            .map(|(_, link)| link.clone())
+        };
+        let name = u64::from_str_radix(name, 16).ok()?;
+        let (_, link) = self.links.iter().find(|(known, _)| *known == name)?;
+        Some(link.clone())
     }
 }
 
