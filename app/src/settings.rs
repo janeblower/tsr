@@ -79,7 +79,7 @@ const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 35] = [
+pub const KEYS: [Key; 36] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -117,6 +117,7 @@ pub const KEYS: [Key; 35] = [
     key("s3_prefix", Kind::Text),
     key("s3_access_key", Kind::Text),
     key("s3_secret_key", Kind::Secret),
+    key("tmdb_key", Kind::Secret),
     key("log", Kind::Level),
 ];
 
@@ -154,6 +155,11 @@ impl fmt::Display for Invalid {
 }
 
 impl Key {
+    /// Whether it is never shown.
+    pub fn is_secret(&self) -> bool {
+        matches!(self.kind, Kind::Account | Kind::Secret)
+    }
+
     /// Its flag, without the dashes before it.
     pub fn flag(&self) -> String {
         self.name.replace('_', "-")
@@ -384,6 +390,7 @@ pub struct Settings {
     pub s3: Option<Bucket>,
     s3_access_key: String,
     s3_secret_key: String,
+    tmdb_key: String,
     pub log: Level,
 }
 
@@ -506,6 +513,7 @@ impl Settings {
             s3,
             s3_access_key: owned("s3_access_key"),
             s3_secret_key: owned("s3_secret_key"),
+            tmdb_key: owned("tmdb_key"),
             log: text("log").and_then(level).unwrap_or(Level::Info),
         })
     }
@@ -522,19 +530,14 @@ impl Settings {
 
     /// The keys for S3.
     pub fn keys(&self) -> Result<Keys, Invalid> {
-        let secret = match self.s3_secret_key.strip_prefix('@') {
-            None => self.s3_secret_key.clone(),
-            Some(path) => {
-                let invalid = |error: &dyn fmt::Display| {
-                    Invalid::new("s3_secret_key", format!("{path}: {error}"))
-                };
-                let bytes = file::read(path.as_ref()).map_err(|error| invalid(&error))?;
-                let text = String::from_utf8(bytes).map_err(|error| invalid(&error))?;
-                text.trim().to_string()
-            }
-        };
+        let secret = read_secret("s3_secret_key", &self.s3_secret_key)?;
         let access = self.s3_access_key.clone();
         Ok(Keys { access, secret })
+    }
+
+    /// The key posters are looked for with; empty if nobody has given one.
+    pub fn tmdb_key(&self) -> Result<String, Invalid> {
+        read_secret("tmdb_key", &self.tmdb_key)
     }
 
     pub fn accounts(&self) -> Result<Accounts, Invalid> {
@@ -551,6 +554,17 @@ impl Settings {
         };
         accounts.map_err(|text| Invalid::new("auth", text))
     }
+}
+
+/// A secret as it is, or what the file after its `@` holds.
+fn read_secret(name: &str, text: &str) -> Result<String, Invalid> {
+    let Some(path) = text.strip_prefix('@') else {
+        return Ok(text.to_string());
+    };
+    let invalid = |error: &dyn fmt::Display| Invalid::new(name, format!("{path}: {error}"));
+    let bytes = file::read(path.as_ref()).map_err(|error| invalid(&error))?;
+    let text = String::from_utf8(bytes).map_err(|error| invalid(&error))?;
+    Ok(text.trim().to_string())
 }
 
 #[cfg(test)]

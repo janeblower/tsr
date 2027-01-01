@@ -81,6 +81,7 @@
 | `TSR_S3_ENDPOINT`, `TSR_S3_BUCKET` | адрес S3 с `http://` или `https://` и корзина в нём; без них в S3 не качать | нет |
 | `TSR_S3_REGION`, `TSR_S3_PREFIX` | регион и начало имён всех файлов | `us-east-1` и нет |
 | `TSR_S3_ACCESS_KEY`, `TSR_S3_SECRET_KEY` | ключи; секретный можно держать в файле, `@ФАЙЛ`. Новые действуют и на раздачи, которые лежат в прежнем S3 | нет |
+| `TSR_TMDB_KEY` | ключ API (v3) с [themoviedb.org](https://www.themoviedb.org/settings/api) или `@ФАЙЛ`: с ним веб-интерфейс ищет постеры. Сервер сам обращается к `api.themoviedb.org`, ключ в браузер не попадает | нет |
 | `TSR_LOG` | `error`, `warn`, `info` или `debug`: что писать в журнал, [подробнее](#журнал) | `info` |
 | `TSR_DIR` | каталог со списком раздач; в файле не задаётся | `./torrents`, в образе `/data` |
 | `TSR_CONFIG` | файл настроек; в файле не задаётся | `config.json` в `TSR_DIR` |

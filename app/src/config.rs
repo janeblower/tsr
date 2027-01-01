@@ -128,7 +128,7 @@ impl Config {
         let next = Sources::saved(&self.fixed, &state.file);
         let after = next.merge();
         let settings = KEYS.iter().map(|key| {
-            let secret = matches!(key.name, "auth" | "s3_secret_key");
+            let secret = key.is_secret();
             let value = match &state.values[key.name] {
                 Value::String(text) if secret && !text.starts_with('@') => HIDDEN.into(),
                 value => value.clone(),
