@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tsr_engine::Rules;
 use tsr_engine::fetch::{self, Fetched};
+use tsr_wire::url::Url;
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -22,15 +23,15 @@ pub async fn get(url: &str, loopback: bool, most: u64) -> io::Result<Fetched> {
 /// patience before the turn of the others comes.
 pub async fn ask(
     url: &str,
-    rules: impl Fn(&str) -> Rules,
+    rules: impl Fn(&Url) -> Rules,
     most: u64,
     patience: Duration,
 ) -> io::Result<Fetched> {
     let rules = &rules;
     let only = |v4_only| {
-        let rules = move |host: &str| Rules {
+        let rules = move |url: &Url| Rules {
             v4_only,
-            ..rules(host)
+            ..rules(url)
         };
         fetch::get(url, rules, most, patience)
     };

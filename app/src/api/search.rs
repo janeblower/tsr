@@ -5,6 +5,7 @@ use std::io;
 use std::time::Duration;
 
 use tsr_engine::fetch::Fetched;
+use tsr_wire::url::Url;
 
 use super::{App, error, outside, raw};
 use crate::http::{Connection, Head};
@@ -35,7 +36,7 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
         .await;
     };
     // It is often at home or on this machine, but is not to send us to others there.
-    let rules = |host: &str| app.library.rules_for(host);
+    let rules = |url: &Url| app.library.rules_for(url);
     // An error tells the status, never the address, which has the key.
     match outside::ask(&url, rules, 8 << 20, PATIENCE).await {
         Ok(Fetched::Body(body)) => {
@@ -119,8 +120,13 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
             assert!(!String::from_utf8(body).unwrap().contains("hushhush"));
             // Without a password torrent files are fetched from home for the indexer alone.
-            assert!(server.app.library.rules_for("127.0.0.1").private);
-            assert!(!server.app.library.rules_for("10.0.0.1").private);
+            let is_let_home = |url: &str| {
+                let url = Url::parse(url).unwrap();
+                server.app.library.rules_for(&url).private
+            };
+            assert!(is_let_home(&format!("http://127.0.0.1:{port}/a.torrent")));
+            assert!(!is_let_home("http://127.0.0.1:1/a.torrent"));
+            assert!(!is_let_home(&format!("http://10.0.0.1:{port}/a.torrent")));
             let (head, body) = server.ask(ask).await;
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
             assert_eq!(body, b"<rss></rss>");
@@ -129,7 +135,7 @@ mod tests {
             assert!(!String::from_utf8(body).unwrap().contains("private"));
             // Jackett gives the name in small letters.
             server.app.library.set_indexers(&["http://NAS:9117".into()]);
-            assert!(server.app.library.rules_for("nas").private);
+            assert!(is_let_home("http://nas:9117/a.torrent"));
         });
     }
 

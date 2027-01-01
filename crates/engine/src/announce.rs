@@ -193,8 +193,8 @@ async fn ask(
     patience: Duration,
 ) -> io::Result<Answer> {
     let tracker = Tracker::parse(url).map_err(|text| io::Error::new(ErrorKind::Unsupported, text));
-    let rules = |host: &str| Rules {
-        private: host == LOCAL_TRACKER,
+    let rules = |url: &Url| Rules {
+        private: url.host == LOCAL_TRACKER,
         loopback: shared.loopback,
         v4_only: !shared.udp.v6(),
     };
@@ -208,7 +208,7 @@ async fn ask(
                 Fetched::Magnet(_) => Err(refused("a magnet link for an answer".to_string())),
             }
         }
-        Tracker::Udp(url) => timeout(patience, ask_udp(&url, rules(&url.host), announce)).await?,
+        Tracker::Udp(url) => timeout(patience, ask_udp(&url, rules(&url), announce)).await?,
     }
 }
 

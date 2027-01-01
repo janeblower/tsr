@@ -34,12 +34,12 @@ pub enum Fetched {
     Magnet(String),
 }
 
-/// Asks for `url` and follows where it leads. `rules` says for the name of every host on the way
-/// which addresses it may have. The body is of `max` bytes at most, and all of it takes no longer
-/// than `patience`.
+/// Asks for `url` and follows where it leads. `rules` says for every URL on the way which addresses
+/// its host may have. The body is of `max` bytes at most, and all of it takes no longer than
+/// `patience`.
 pub async fn get(
     url: &str,
-    rules: impl Fn(&str) -> Rules,
+    rules: impl Fn(&Url) -> Rules,
     max: u64,
     patience: Duration,
 ) -> io::Result<Fetched> {
@@ -78,14 +78,14 @@ fn invalid(text: impl Into<String>) -> io::Error {
 
 async fn follow(
     url: &str,
-    rules: impl Fn(&str) -> Rules,
+    rules: impl Fn(&Url) -> Rules,
     max: u64,
     tls: &Arc<ClientConfig>,
 ) -> io::Result<Fetched> {
     let mut url =
         Url::parse(&escape(url)).map_err(|error| io::Error::new(ErrorKind::Unsupported, error))?;
     for _ in 0..=REDIRECTS {
-        let mut stream = connect(&url, rules(&url.host), tls).await?;
+        let mut stream = connect(&url, rules(&url), tls).await?;
         let request = format!(
             "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: TSR/{}\r\nAccept: */*\r\nConnection: close\r\n\r\n",
             url.target,

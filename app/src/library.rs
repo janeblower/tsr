@@ -130,8 +130,8 @@ pub struct Library {
     directory: PathBuf,
     /// Links given by users may lead to these addresses.
     rules: Cell<Rules>,
-    /// Hosts of the search indexers, which whoever set up the server chose.
-    indexers: RefCell<Vec<String>>,
+    /// The search indexers, which whoever set up the server chose.
+    indexers: RefCell<Vec<Url>>,
     entries: RefCell<BTreeMap<InfoHash, Entry>>,
     fetches: Semaphore,
     searches: Semaphore,
@@ -419,14 +419,15 @@ impl Library {
 
     /// An indexer gives links to torrent files of its own, wherever it is.
     pub fn set_indexers(&self, urls: &[String]) {
-        let hosts = urls.iter().filter_map(|url| Url::parse(url).ok());
-        self.indexers.replace(hosts.map(|url| url.host).collect());
+        let urls = urls.iter().filter_map(|url| Url::parse(url).ok());
+        self.indexers.replace(urls.collect());
     }
 
-    pub fn rules_for(&self, host: &str) -> Rules {
+    /// Other ports of an indexer's host are not the indexer.
+    pub fn rules_for(&self, url: &Url) -> Rules {
         let rules = self.rules.get();
-        let indexers = self.indexers.borrow();
-        match indexers.iter().any(|it| it.eq_ignore_ascii_case(host)) {
+        let is_it = |it: &Url| it.port == url.port && it.host.eq_ignore_ascii_case(&url.host);
+        match self.indexers.borrow().iter().any(is_it) {
             true => Rules {
                 private: true,
                 loopback: true,
@@ -465,7 +466,7 @@ impl Library {
             Link::Magnet(hash, link) => magnet = Some((hash, link)),
             Link::Url(url) => {
                 let found =
-                    fetch::get(&url, |host| self.rules_for(host), MAX_SIZE as u64, FETCH).await;
+                    fetch::get(&url, |url| self.rules_for(url), MAX_SIZE as u64, FETCH).await;
                 match found.map_err(|error| format!("error parse link: {error}"))? {
                     Fetched::Body(body) => file = body,
                     Fetched::Magnet(link) => match Link::parse(&link)? {
