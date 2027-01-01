@@ -127,6 +127,9 @@ mod tests {
             let (head, body) = server.ask(ask).await;
             assert!(head.starts_with("HTTP/1.1 502"), "{head}");
             assert!(!String::from_utf8(body).unwrap().contains("private"));
+            // Jackett gives the name in small letters.
+            server.app.library.set_indexers(&["http://NAS:9117".into()]);
+            assert!(server.app.library.rules_for("nas").private);
         });
     }
 

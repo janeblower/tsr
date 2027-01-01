@@ -425,7 +425,8 @@ impl Library {
 
     pub fn rules_for(&self, host: &str) -> Rules {
         let rules = self.rules.get();
-        match self.indexers.borrow().iter().any(|known| known == host) {
+        let indexers = self.indexers.borrow();
+        match indexers.iter().any(|it| it.eq_ignore_ascii_case(host)) {
             true => Rules {
                 private: true,
                 loopback: true,
