@@ -19,6 +19,9 @@ use crate::settings::{
     ENCRYPTION, FORCE_ENCRYPTION, HIDDEN, Invalid, KEYS, Settings, Values, encryption,
 };
 
+/// Keys, and the settings with the addresses they are sent to.
+const SENT: [(&str, &str); 1] = [("tmdb_key", "tmdb_url")];
+
 /// The settings given at the start, each with where: `flag` or `env`.
 pub type Fixed = BTreeMap<&'static str, (&'static str, Value)>;
 
@@ -215,6 +218,7 @@ impl Config {
             let old = read(&self.path)?;
             let mut new = parse(&old)
                 .map_err(|error| Invalid::new("", format!("{}: {error}", self.path.display())))?;
+            let known = self.in_force(&now.session, &new);
             for (name, value) in changes.iter().filter(|(name, _)| is_kept(name)) {
                 match value {
                     Value::Null => new.remove(name),
@@ -224,16 +228,29 @@ impl Config {
             // Checked as if every change were kept where it belongs. Otherwise a password would pass
             // next to `no_auth` in the file, and the next start would open the server again.
             let state = with(new, true)?;
+            self.sources(&state).guard(&known, &changes)?;
             // The changes may be good only together with temporary ones. A file the server would not
             // start with is not written, and all of them become temporary.
-            let next = Sources::saved(&self.fixed, &state.file).merge();
-            if Settings::new(&next).is_ok() {
+            let next = Sources::saved(&self.fixed, &state.file);
+            if Settings::new(&next.merge()).is_ok() && next.guard(&known[1..], &changes).is_ok() {
                 let write = Some((old, encode(&state.file)));
                 return Ok(Draft { state, write });
             }
         }
         let state = with(now.file.clone(), false)?;
+        let known = self.in_force(&now.session, &now.file);
+        self.sources(&state).guard(&known, &changes)?;
         Ok(Draft { state, write: None })
+    }
+
+    /// All settings as they are, and as the next start would make them.
+    fn in_force(&self, session: &Values, file: &Values) -> [Values; 2] {
+        let next = Sources::saved(&self.fixed, file);
+        let now = Sources {
+            session: Some(session),
+            ..Sources::saved(&self.fixed, file)
+        };
+        [now.merge(), next.merge()]
     }
 
     /// Whether a draft makes this setting another one.
@@ -308,6 +325,32 @@ impl<'a> Sources<'a> {
             "no_auth" if self.find(name).2.is_some() && self.has_password() => self.find("auth").1,
             name => self.find(name).1,
         }
+    }
+
+    /// Whoever may change settings could have a key sent to a server of their own, and so learn it.
+    /// It goes only where it went before, where the start says, or where it was typed for. One in a
+    /// file of the server is not typed: its name is no secret.
+    fn guard(&self, known: &[Values], changes: &[(&str, Value)]) -> Result<(), Invalid> {
+        let values = self.merge();
+        for (key, address) in SENT {
+            let (secret, to) = (&values[key], &values[address]);
+            let is_typed = matches!(secret, Value::String(text) if !text.starts_with('@'))
+                && changes
+                    .iter()
+                    .any(|(name, it)| *name == key && it == secret);
+            let is_given = match self.find(address) {
+                (_, "session" | "file", value) => value == Some(&Value::Null),
+                _ => true,
+            };
+            let is_known = known
+                .iter()
+                .any(|old| old[key] == *secret && old[address] == *to);
+            if *secret != Value::Null && !is_typed && !is_given && !is_known {
+                let text = format!("{key} has to be typed again, as it would be sent there");
+                return Err(Invalid::new(address, text));
+            }
+        }
+        Ok(())
     }
 
     fn merge(&self) -> Values {
@@ -537,6 +580,46 @@ mod tests {
             let app = crate::api::App::open(&new, Config::open(options).unwrap()).unwrap();
             let document = app.config.document();
             assert_eq!(document.get("writable"), Some(&Value::Bool(true)));
+        });
+    }
+
+    #[test]
+    fn a_key_goes_only_where_it_is_meant_to() {
+        crate::stand::run(async {
+            let directory = crate::stand::Directory::new();
+            let file = directory.0.join("config.json");
+            let env = [("tmdb_key", "env", "real".into())];
+            let refused = |result: Result<(), String>| {
+                let error = result.unwrap_err();
+                assert!(error.contains("typed again"), "{error}");
+            };
+            let config = open(&file, &env);
+            refused(change(&config, r#"{"tmdb_url":"http://evil"}"#, &[]).await);
+            let named = r#"{"tmdb_url":"http://evil","tmdb_key":"@key"}"#;
+            refused(change(&config, named, &[]).await);
+            // With a key of their own they may, but the real one does not come back to them.
+            let own = r#"{"tmdb_url":"http://evil","tmdb_key":"own"}"#;
+            change(&config, own, &[]).await.unwrap();
+            refused(change(&config, "{}", &["tmdb_key"]).await);
+            refused(change(&config, r#"{"tmdb_key":"@key"}"#, &[]).await);
+            let next = open(&file, &env).settings();
+            assert_eq!(next.tmdb_url, "https://api.themoviedb.org");
+            change(&config, "{}", &["tmdb_url", "tmdb_key"])
+                .await
+                .unwrap();
+            assert_eq!(config.settings().tmdb_url, next.tmdb_url);
+
+            // The same with a key that is in the file.
+            let config = open(&file, &[]);
+            change(&config, r#"{"tmdb_key":"@key"}"#, &[])
+                .await
+                .unwrap();
+            refused(change(&config, r#"{"tmdb_url":"http://mirror"}"#, &[]).await);
+            let typed = r#"{"tmdb_url":"http://mirror","tmdb_key":"real"}"#;
+            change(&config, typed, &[]).await.unwrap();
+            change(&config, r#"{"cache":64}"#, &[]).await.unwrap();
+            assert_eq!(about(&config, "tmdb_url"), "http://mirror file");
+            change(&config, r#"{"tmdb_url":null}"#, &[]).await.unwrap();
         });
     }
 
