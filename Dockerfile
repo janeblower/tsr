@@ -1,3 +1,10 @@
+FROM --platform=$BUILDPLATFORM node:24-slim AS page
+WORKDIR /src
+COPY app/ui/package.json app/ui/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile
+COPY app/ui .
+RUN pnpm build
+
 # The compiler runs on the machine that builds and makes code for the one that will run it: no emulation.
 # Not Alpine: there the machine that builds is musl too, and macros would get the linker meant for the target.
 FROM --platform=$BUILDPLATFORM rust:1.101.0-slim-trixie AS build
@@ -10,6 +17,7 @@ WORKDIR /src
 COPY rust-toolchain.toml .
 RUN rustup toolchain install
 COPY . .
+COPY --from=page /src/dist app/ui/dist
 # Once for all platforms. No cache mounts: two builds at a time break the one of the registry, and one of
 # "target" passes off older code as new.
 RUN cargo fetch --locked
