@@ -1,8 +1,8 @@
+import type { Storage, Trouble } from "../../shared/types.ts";
+
 /** Numbers the server does not know are left out. */
 export type Counts = Record<string, number>;
 export type History = Record<string, Array<number>>;
-
-export type Trouble = "trackers" | "nobody" | "unreachable" | "stalled";
 
 export type Watcher = {
   client: string;
@@ -27,7 +27,7 @@ export type StatsTorrent = {
   added: number;
   saved: boolean;
   open: boolean;
-  storage?: "folder" | "s3";
+  storage?: Storage;
   stored?: number;
   download_speed?: number;
   upload_speed?: number;

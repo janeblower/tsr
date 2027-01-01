@@ -1,7 +1,7 @@
 import { clock, size, speed } from "../../shared/format.ts";
 import { lang } from "../../shared/i18n.ts";
+import type { Trouble } from "../../shared/types.ts";
 import { t } from "./text.ts";
-import type { Trouble } from "./types.ts";
 
 /** Nothing for what is not known. */
 export const bytes = (value?: number): string => (value === undefined ? "" : size(value));
