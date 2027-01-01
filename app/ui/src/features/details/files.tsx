@@ -10,7 +10,7 @@ import { Empty } from "../../shared/ui/status.tsx";
 import type { Folder } from "../player/media.ts";
 import { kind } from "../player/media.ts";
 import type { Group, Named, Names } from "./names.ts";
-import { distinct, seasons, shared, titleOf } from "./names.ts";
+import { distinct, seasons, shared, titleOf, unfinished } from "./names.ts";
 import { t } from "./text.ts";
 
 const STEP = 100;
@@ -154,11 +154,12 @@ export function Files(props: FilesProps): JSX.Element {
     hiding() ? files.filter((file) => !props.viewed.has(file.id)) : files;
   // Where nothing is to be watched, nothing goes apart.
   const main = createMemo(() => (props.watchable.length > 0 ? props.watchable : all()));
-  const groups = createMemo(() => seasons(props.folders, left(main()), props.names));
+  const groups = createMemo(() => seasons(props.folders, main(), props.names));
   const others = createMemo(() => {
     const shown = new Set(main());
-    return left(all().filter((file) => !shown.has(file)));
+    return all().filter((file) => !shown.has(file));
   });
+  const groupsLeft = createMemo(() => (hiding() ? unfinished(groups(), props.viewed) : groups()));
   const clear = createMemo(() => distinct(groups(), props.names));
   const known = createMemo(() => shared(props.names));
   const heading = ({ season, path }: Group): string => {
@@ -205,31 +206,31 @@ export function Files(props: FilesProps): JSX.Element {
           </Show>
         </div>
       </Show>
-      <Show when={!wanted() && hiding() && groups().length === 0 && others().length === 0}>
+      <Show when={!wanted() && hiding() && groupsLeft().length === 0 && left(others()).length === 0}>
         <Empty icon="check" title={t().allViewed} />
       </Show>
       {/* Hidden, not gone: the seasons stay open as they were. */}
       <div class="files" hidden={wanted() !== ""}>
-        <Parts items={groups()} to={groups().findIndex((group) => nextIn(group.files, props) >= 0)}>
+        <Parts items={groupsLeft()} to={groupsLeft().findIndex((group) => nextIn(group.files, props) >= 0)}>
           {(group) => (
             <Show
               when={groups().length > 1 && heading(group)}
               fallback={
-                <Parts items={group.files} to={nextIn(group.files, props)}>
+                <Parts items={left(group.files)} to={nextIn(left(group.files), props)}>
                   {(file) => row(file)}
                 </Parts>
               }
             >
               {(title) => (
-                <Section title={title()} files={group.files} list={props}>
+                <Section title={title()} files={left(group.files)} list={props}>
                   {(file) => row(file)}
                 </Section>
               )}
             </Show>
           )}
         </Parts>
-        <Show when={others().length > 0}>
-          <Section title={t().others} files={others()} list={props}>
+        <Show when={left(others()).length > 0}>
+          <Section title={t().others} files={left(others())} list={props}>
             {(file) => row(file)}
           </Section>
         </Show>

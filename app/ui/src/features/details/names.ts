@@ -159,6 +159,10 @@ export function seasons(tree: ReadonlyArray<Folder>, wanted: ReadonlyArray<Torre
   return groups;
 }
 
+/** The groups with files not watched yet. The very same ones: a section of the page made anew would close. */
+export const unfinished = (groups: ReadonlyArray<Group>, viewed: ReadonlyMap<number, number>): Array<Group> =>
+  groups.filter(({ files }) => files.some((file) => !viewed.has(file.id)));
+
 /** The names that tell a file from the others in its group; the rest are better shown as they are. */
 export function distinct(groups: ReadonlyArray<Group>, names: Names): Map<number, Named> {
   const clear = new Map<number, Named>();
