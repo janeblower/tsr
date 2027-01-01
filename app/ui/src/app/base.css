@@ -42,6 +42,37 @@
   color-scheme: dark;
 }
 
+[data-accent="blue"] {
+  --accent: #1d5fb8;
+  --accent-ink: #fff;
+  --accent-soft: #e0ecfb;
+}
+[data-theme="dark"][data-accent="blue"] {
+  --accent: #7fb2f5;
+  --accent-ink: #06182f;
+  --accent-soft: #182c47;
+}
+[data-accent="green"] {
+  --accent: #1f6f43;
+  --accent-ink: #fff;
+  --accent-soft: #dff1e6;
+}
+[data-theme="dark"][data-accent="green"] {
+  --accent: #6fcf97;
+  --accent-ink: #04200f;
+  --accent-soft: #163525;
+}
+[data-accent="violet"] {
+  --accent: #6b3fb5;
+  --accent-ink: #fff;
+  --accent-soft: #ece3fa;
+}
+[data-theme="dark"][data-accent="violet"] {
+  --accent: #b9a0f0;
+  --accent-ink: #1a0b36;
+  --accent-soft: #2d2247;
+}
+
 @media (pointer: coarse) {
   :root {
     --target: max(2.5rem, 44px);
