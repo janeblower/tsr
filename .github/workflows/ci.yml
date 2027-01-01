@@ -209,6 +209,17 @@ jobs:
         with:
           persist-credentials: false
       - run: PUID=$(id -u) PGID=$(id -g) docker compose up --build --detach
+      # It runs on routers, where the size matters as much as the absence of errors.
+      - name: The program has not grown
+        run: |
+          limit=7820000
+          docker compose cp tsr:/tsr "$RUNNER_TEMP/tsr"
+          size=$(stat -c %s "$RUNNER_TEMP/tsr")
+          echo "$size bytes of $limit"
+          if [ "$size" -gt "$limit" ]; then
+            echo "::error::tsr for x86_64 takes $size bytes, more than $limit. If it is worth that, raise the limit in this pull request"
+            exit 1
+          fi
       - name: Variables count and changes are kept
         run: |
           curl --fail --silent --show-error --retry 5 --retry-all-errors --user "$TSR_AUTH" \
