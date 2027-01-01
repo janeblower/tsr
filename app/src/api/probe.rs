@@ -122,6 +122,8 @@ async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, F
             .args(["-probesize", "8388608", "-analyzeduration", "8000000"])
             .args(["-protocol_whitelist", "http,tcp"])
             .args(["-format_whitelist", INPUT_FORMATS])
+            // Else the file would count as watched.
+            .args(["-headers", "X-TSR: 1\r\n"])
             .args([
                 "-rw_timeout",
                 RW_TIMEOUT,
