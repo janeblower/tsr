@@ -4,7 +4,7 @@ use std::io;
 
 use tsr_engine::fetch::Fetched;
 
-use super::{App, error, raw};
+use super::{App, error, raw, value};
 use crate::http::{Connection, Head};
 use crate::outside;
 
@@ -39,8 +39,8 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
 
 /// None if `query` asks for nothing, or something would get into the address that should not.
 fn address(base: &str, key: &str, query: &str) -> Option<String> {
-    let wanted = outside::value(query, "query")?;
-    let language = outside::value(query, "language").unwrap_or("en");
+    let wanted = value(query, "query")?;
+    let language = value(query, "language").unwrap_or("en");
     key.bytes()
         .all(|byte| byte.is_ascii_alphanumeric())
         .then(|| format!("{base}/3/search/multi?api_key={key}&language={language}&query={wanted}"))

@@ -216,6 +216,20 @@ impl App {
     }
 }
 
+/// The value of a parameter of a query; it may be there without one.
+fn parameter<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (key == name).then_some(value)
+    })
+}
+
+/// A value of `query` as `encodeURIComponent` leaves one, so that it adds nothing to an address.
+fn value<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&byte);
+    parameter(query, name).filter(|text| !text.is_empty() && text.bytes().all(safe))
+}
+
 /// Answers one request.
 pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io::Result<()> {
     let (path, query) = request

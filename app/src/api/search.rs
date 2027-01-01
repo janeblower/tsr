@@ -11,7 +11,7 @@ use tsr_wire::json::Value;
 use tsr_wire::url::Url;
 use tsr_wire::xml::{attribute, tags, text};
 
-use super::{App, error, json};
+use super::{App, error, json, value};
 use crate::http::Connection;
 use crate::outside;
 
@@ -111,7 +111,7 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
     if settings.torznab_urls.is_empty() {
         return error(to, 404, "torznab_urls is not set").await;
     }
-    let number = outside::value(query, "indexer").and_then(|it| it.parse::<usize>().ok());
+    let number = value(query, "indexer").and_then(|it| it.parse::<usize>().ok());
     let Some(base) = number.and_then(|number| settings.torznab_urls.get(number)) else {
         return error(to, 400, "no such indexer").await;
     };
@@ -162,7 +162,7 @@ fn results(body: &str, found: &mut Found) -> Result<Value, String> {
 
 /// None if `query` asks for nothing, or something would get into the address that should not.
 fn address(base: &str, key: &str, query: &str) -> Option<String> {
-    let wanted = outside::value(query, "query")?;
+    let wanted = value(query, "query")?;
     let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
     if !key.bytes().all(safe) {
         return None;
