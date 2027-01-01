@@ -272,6 +272,49 @@ mod running {
         );
     }
 
+    #[test]
+    fn a_probe_is_no_viewer_and_ends_with_its_client() {
+        use std::os::unix::fs::PermissionsExt;
+        let directory = Directory::new("probe");
+        let hash = "ab".repeat(20);
+        let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/0.4.0");
+        let torrent = format!("{hash}.torrent");
+        fs::copy(samples.join(&torrent), directory.0.join(&torrent)).unwrap();
+        let address = free();
+        let (listen, path) = (address.to_string(), directory.0.display().to_string());
+        let variables = [("TSR_LISTEN", listen.as_str()), ("PATH", &path)];
+        let mut server = Running::start(&directory.0, &[], &variables);
+        let version = env!("CARGO_PKG_VERSION");
+        server.says(&format!("tsr {version} serves http://{address}"));
+        let status = || ask(address, "GET /ffp/status", "");
+        assert!(status().ends_with(r#"{"available":false}"#), "{}", status());
+
+        let script = "#!/bin/sh\necho $$ \"$@\" > \"$PATH/asked\"\nexec /bin/sleep 20\n";
+        let program = directory.write("ffprobe", script);
+        fs::set_permissions(program, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(status().ends_with(r#"{"available":true}"#), "{}", status());
+        let mut client = TcpStream::connect(address).unwrap();
+        write!(client, "GET /ffp/{hash}/1 HTTP/1.1\r\n\r\n").unwrap();
+        let asked = || fs::read_to_string(directory.0.join("asked")).unwrap_or_default();
+        let wait = |done: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !done() {
+                assert!(start.elapsed() < Duration::from_secs(5), "{}", asked());
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait(&|| asked().ends_with(&format!(" http://{address}/play/{hash}/1\n")));
+        assert!(asked().contains(" -headers X-TSR: 1\r\n"), "{}", asked());
+        drop(client);
+        let asked = asked();
+        let (id, _) = asked.split_once(' ').unwrap();
+        wait(&|| {
+            let mut kill = Command::new("kill");
+            let found = kill.args(["-0", id]).stderr(Stdio::null()).status();
+            !found.unwrap().success()
+        });
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn a_directory_that_nothing_can_be_kept_in_is_named() {

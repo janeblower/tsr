@@ -167,7 +167,6 @@ async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, F
 mod tests {
     use super::*;
     use crate::stand::{Directory, Server, run};
-    use tsr_wire::json;
 
     #[cfg(unix)]
     fn executable(directory: &Directory, name: &str, script: &str) -> PathBuf {
@@ -176,18 +175,6 @@ mod tests {
         std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         path
-    }
-
-    #[test]
-    fn ffp_says_whether_ffprobe_is_there() {
-        run(async {
-            let server = Server::new(Directory::new(), None);
-            let (head, body) = server.ask("GET /ffp/status HTTP/1.1\r\n\r\n").await;
-            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-            let answer = json::parse(&body).unwrap();
-            let available = json::Value::Bool(binary().is_some());
-            assert_eq!(answer.get("available"), Some(&available));
-        });
     }
 
     #[test]
