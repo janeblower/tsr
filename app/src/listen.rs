@@ -413,15 +413,23 @@ impl Place {
 
 impl Drop for Place {
     fn drop(&mut self) {
-        self.set_watched(None);
-        self.app.connections.borrow_mut().open.remove(&self.id);
+        let mut connections = self.app.connections.borrow_mut();
+        // What was given for a request that is cut off with its connection is counted nowhere else.
+        if let Some((_, given)) = connections.watched.remove(&self.id) {
+            let mut counters = self.app.counters.get();
+            counters.sent += given.get();
+            self.app.counters.set(counters);
+        }
+        connections.open.remove(&self.id);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stand::{Client, LENGTH, PEM, connector, film, length, put, run, start};
+    use crate::stand::{
+        Client, Directory, LENGTH, PEM, Server, connector, film, length, put, run, start,
+    };
     use rustls::pki_types::ServerName;
     use tokio::net::TcpStream;
 
@@ -451,6 +459,19 @@ mod tests {
             }
             assert!(player.body(200_000).await == film()[100_000..]);
             assert!(silent[0].is_closed().await);
+        });
+    }
+
+    #[test]
+    fn what_was_given_over_a_connection_that_is_cut_off_is_counted() {
+        run(async {
+            let server = Server::new(Directory::new(), None);
+            let place = Place::new(&server.app, server.address);
+            place.set_watched(Some(([7; 20], 1))).set(5);
+            assert_eq!(server.app.connections.borrow().sending(), 5);
+            drop(place);
+            let sending = server.app.connections.borrow().sending();
+            assert_eq!((server.app.counters.get().sent, sending), (5, 0));
         });
     }
 

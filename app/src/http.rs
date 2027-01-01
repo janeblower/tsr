@@ -460,9 +460,9 @@ impl Connection {
         let sent = send(&mut self.socket, &mut giving.reader, end, hidden, &live).await;
         self.answered.1 = giving.given();
         drop(giving);
-        sent?;
+        // Counted with the request from here on, also when that has failed.
         self.place.set_watched(None);
-        Ok(())
+        sent
     }
 
     /// A response with so many zeros.
