@@ -3,14 +3,14 @@ import { createMemo, createSignal, flush, For, Show, untrack } from "solid-js";
 import { clock, size } from "../../shared/format.ts";
 import type { TorrentFile } from "../../shared/types.ts";
 import { Button, IconButton } from "../../shared/ui/button.tsx";
-import { focusable } from "../../shared/ui/focus.ts";
+import { cameByKeys, focusable } from "../../shared/ui/focus.ts";
 import { Choices, TextField } from "../../shared/ui/field.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Empty } from "../../shared/ui/status.tsx";
 import type { Folder } from "../player/media.ts";
 import { kind } from "../player/media.ts";
 import type { Group, Named, Names } from "./names.ts";
-import { distinct, seasons, shared, titleOf } from "./names.ts";
+import { distinct, seasons, shared, titleOf, unfinished } from "./names.ts";
 import { t } from "./text.ts";
 
 const STEP = 100;
@@ -74,6 +74,8 @@ type RowProps = {
   named?: Named;
   /** What needs no telling. */
   known: ReadonlyArray<string>;
+  /** Whether it goes away once it is watched. */
+  passing: boolean;
 };
 
 function Row(props: RowProps): JSX.Element {
@@ -84,8 +86,18 @@ function Row(props: RowProps): JSX.Element {
     const tags = props.named?.tags.filter((tag) => !props.known.includes(tag)) || [];
     return [...(time ? [t().leftAt(clock(time))] : []), ...tags, size(props.file.length || 0)].join(" · ");
   };
+  let box: HTMLDivElement | undefined;
+  const mark = (): void => {
+    const row = box?.closest("li");
+    const beside = row?.nextElementSibling ?? row?.previousElementSibling;
+    // The focus would be gone with the row.
+    if (props.passing && beside && cameByKeys()) {
+      focusable(beside)[0]?.focus();
+    }
+    props.list.onMark(props.file, !viewed());
+  };
   return (
-    <div class={["file", { seen: viewed(), next: props.list.next?.id === props.file.id }]}>
+    <div ref={box} class={["file", { seen: viewed(), next: props.list.next?.id === props.file.id }]}>
       <Show
         when={kind(props.file.path) !== "other"}
         fallback={
@@ -94,12 +106,7 @@ function Row(props: RowProps): JSX.Element {
           </span>
         }
       >
-        <IconButton
-          icon={viewed() ? "check" : "circle"}
-          label={`${t().viewed}: ${title()}`}
-          pressed={viewed()}
-          onClick={() => props.list.onMark(props.file, !viewed())}
-        />
+        <IconButton icon={viewed() ? "check" : "circle"} label={`${t().viewed}: ${title()}`} pressed={viewed()} onClick={mark} />
       </Show>
       <button type="button" class="name" title={props.file.path} onClick={() => props.list.onOpen(props.file)}>
         <span>{title()}</span>
@@ -154,11 +161,12 @@ export function Files(props: FilesProps): JSX.Element {
     hiding() ? files.filter((file) => !props.viewed.has(file.id)) : files;
   // Where nothing is to be watched, nothing goes apart.
   const main = createMemo(() => (props.watchable.length > 0 ? props.watchable : all()));
-  const groups = createMemo(() => seasons(props.folders, left(main()), props.names));
+  const groups = createMemo(() => seasons(props.folders, main(), props.names));
   const others = createMemo(() => {
     const shown = new Set(main());
-    return left(all().filter((file) => !shown.has(file)));
+    return all().filter((file) => !shown.has(file));
   });
+  const groupsLeft = createMemo(() => (hiding() ? unfinished(groups(), props.viewed) : groups()));
   const clear = createMemo(() => distinct(groups(), props.names));
   const known = createMemo(() => shared(props.names));
   const heading = ({ season, path }: Group): string => {
@@ -168,7 +176,9 @@ export function Files(props: FilesProps): JSX.Element {
     const alone = groups().filter((group) => group.season === season).length === 1;
     return alone || !path ? t().season(season) : `${t().season(season)} · ${path}`;
   };
-  const row = (file: TorrentFile): JSX.Element => <Row file={file} list={props} named={clear().get(file.id)} known={known()} />;
+  const row = (file: TorrentFile): JSX.Element => (
+    <Row file={file} list={props} named={clear().get(file.id)} known={known()} passing={hiding()} />
+  );
   const wanted = (): string => search().trim().toLowerCase();
   // By the path, so that a folder finds what is in it; shown by the name, as a number of an episode alone says little here.
   const found = createMemo(() => left(all()).filter((file) => file.path.toLowerCase().includes(wanted())));
@@ -200,36 +210,36 @@ export function Files(props: FilesProps): JSX.Element {
         <div class="files">
           <Show when={found().length > 0} fallback={<Empty icon="search" title={t().noneFound} />}>
             <Parts items={found()} to={-1}>
-              {(file) => <Row file={file} list={props} known={known()} />}
+              {(file) => <Row file={file} list={props} known={known()} passing={hiding()} />}
             </Parts>
           </Show>
         </div>
       </Show>
-      <Show when={!wanted() && hiding() && groups().length === 0 && others().length === 0}>
+      <Show when={!wanted() && hiding() && groupsLeft().length === 0 && left(others()).length === 0}>
         <Empty icon="check" title={t().allViewed} />
       </Show>
       {/* Hidden, not gone: the seasons stay open as they were. */}
       <div class="files" hidden={wanted() !== ""}>
-        <Parts items={groups()} to={groups().findIndex((group) => nextIn(group.files, props) >= 0)}>
+        <Parts items={groupsLeft()} to={groupsLeft().findIndex((group) => nextIn(group.files, props) >= 0)}>
           {(group) => (
             <Show
               when={groups().length > 1 && heading(group)}
               fallback={
-                <Parts items={group.files} to={nextIn(group.files, props)}>
+                <Parts items={left(group.files)} to={nextIn(left(group.files), props)}>
                   {(file) => row(file)}
                 </Parts>
               }
             >
               {(title) => (
-                <Section title={title()} files={group.files} list={props}>
+                <Section title={title()} files={left(group.files)} list={props}>
                   {(file) => row(file)}
                 </Section>
               )}
             </Show>
           )}
         </Parts>
-        <Show when={others().length > 0}>
-          <Section title={t().others} files={others()} list={props}>
+        <Show when={left(others()).length > 0}>
+          <Section title={t().others} files={left(others())} list={props}>
             {(file) => row(file)}
           </Section>
         </Show>

@@ -32,6 +32,7 @@ const VIEW_KEY = "tsr-view";
 // Outlive the section: back from a torrent, the list is as it was left.
 const [search, setSearch] = createSignal("");
 const [category, setCategory] = createSignal<string | undefined>();
+const [state, setState] = createSignal<State>("all");
 const [sort, setSort] = createSignal<Sort>(SORTS.find((known) => known === recall(SORT_KEY)) ?? "added");
 const [rows, setRows] = createSignal(recall(VIEW_KEY) === "rows");
 
@@ -58,7 +59,6 @@ export function Torrents(): JSX.Element {
   const categories = createMemo(() => [...new Set(all().map((torrent) => torrent.category))].sort());
   // The last torrent of the category may be gone.
   const chosen = (): string | undefined => categories().find((known) => known === category());
-  const [state, setState] = createSignal<State>("all");
   const found = createMemo(() =>
     pick(all(), { search: search(), category: chosen(), sort: sort(), state: state(), started: started.data() ?? new Map() }),
   );

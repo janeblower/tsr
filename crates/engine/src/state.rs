@@ -1538,9 +1538,11 @@ impl Torrent {
         }
     }
 
+    /// How many trackers are asked, and how many of them answered.
     fn answered(&self) -> (usize, usize) {
-        let answered = self.trackers.iter().filter(|tracker| tracker.answered);
-        (self.trackers.len(), answered.count())
+        let asked = self.trackers.iter().filter(|it| it.task.is_some());
+        let answered = asked.clone().filter(|tracker| tracker.answered);
+        (asked.count(), answered.count())
     }
 
     /// Why nothing comes, once that has lasted.
@@ -2371,6 +2373,8 @@ pub mod tests {
             ..Limits::default()
         });
         assert!(asked().is_empty(), "{:?}", asked());
+        // Nobody is told that it does not answer.
+        assert_eq!(shared.state.borrow().torrents[&id].answered(), (0, 0));
         // One that is listed here too is asked all the same.
         shared.set_trackers(vec![own.to_string()]);
         assert_eq!(asked(), [own]);

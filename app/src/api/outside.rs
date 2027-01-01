@@ -35,8 +35,7 @@ pub async fn ask(
         fetch::get(url, rules, most, patience)
     };
     match only(true).await {
-        // It has no IPv4 address.
-        Err(error) if error.kind() == ErrorKind::PermissionDenied => only(false).await,
+        Err(error) if is_beyond_ipv4(error.kind()) => only(false).await,
         answer => answer,
     }
 }
@@ -47,4 +46,27 @@ pub fn value<'a>(query: &'a str, name: &str) -> Option<&'a str> {
     let (_, text) = pairs.find(|(known, _)| *known == name)?;
     let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&byte);
     (!text.is_empty() && text.bytes().all(safe)).then_some(text)
+}
+
+/// The host has no IPv4 address, or this machine has no way to one.
+fn is_beyond_ipv4(kind: ErrorKind) -> bool {
+    use ErrorKind::{HostUnreachable, NetworkUnreachable, PermissionDenied};
+    matches!(
+        kind,
+        PermissionDenied | NetworkUnreachable | HostUnreachable
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ipv6_is_tried_where_ipv4_leads_nowhere() {
+        assert!(is_beyond_ipv4(ErrorKind::PermissionDenied));
+        assert!(is_beyond_ipv4(ErrorKind::NetworkUnreachable));
+        // Somebody was asked, or all the time is gone.
+        assert!(!is_beyond_ipv4(ErrorKind::InvalidData));
+        assert!(!is_beyond_ipv4(ErrorKind::TimedOut));
+    }
 }
