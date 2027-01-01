@@ -242,6 +242,9 @@ impl Connection {
                     ready?;
                     if self.receive(shared, transport)? {
                         heard = Instant::now();
+                        // A peer that says more than is read in the time is always there to be
+                        // read: the others have their turn after every read.
+                        tokio::task::yield_now().await;
                     }
                 }
                 () = wake.notified() => {
