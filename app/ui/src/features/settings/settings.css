@@ -478,3 +478,6 @@
     overflow: visible;
   }
 }
+.settings .panel > h3 {
+  margin-top: 1rem;
+}

@@ -7,6 +7,16 @@ export const t = dictionary(
     network: "Сеть",
     access: "Доступ",
 
+    players: "Плееры в этом браузере",
+    playersHint: "Действуют сразу и только здесь: у каждого браузера свои.",
+    onPlay: "Кнопка «Смотреть»",
+    onPlayHint: "Что она делает: показывает здесь, отдаёт плееру или только копирует ссылку на файл.",
+    inBrowser: "Смотреть здесь",
+    copiesLink: "Копировать ссылку",
+    anApp: "Открыть в приложении",
+    offers: (name: string) => `Предлагать ${name}`,
+    offersHint: (name: string) =>
+      `Нет — ${name} не будет среди плееров.\nДа — появится в меню у кнопки «Смотреть». Плеер должен быть установлен.`,
     buffer: "Буфер",
     byTime: "По времени",
     bySize: "По размеру",
@@ -214,6 +224,16 @@ export const t = dictionary(
     network: "Network",
     access: "Access",
 
+    players: "Players in this browser",
+    playersHint: "They apply at once and only here: every browser has its own.",
+    onPlay: "The Watch button",
+    onPlayHint: "What it does: plays here, hands the file to a player or only copies its link.",
+    inBrowser: "Watch here",
+    copiesLink: "Copy the link",
+    anApp: "Open in an app",
+    offers: (name: string) => `Offer ${name}`,
+    offersHint: (name: string) =>
+      `Off: ${name} is not among the players.\nOn: it is in the menu of the Watch button. The player has to be installed.`,
     buffer: "Buffer",
     byTime: "By time",
     bySize: "By size",

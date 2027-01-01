@@ -1,5 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, flush, onCleanup, Show, untrack } from "solid-js";
+import { launch } from "../../app/nav.ts";
 import { baseName, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../../shared/api.ts";
 import { stateOf, troubleOf } from "../../shared/torrent.ts";
 import type { Torrent, TorrentFile } from "../../shared/types.ts";
@@ -14,7 +15,7 @@ import { notify, notifyError } from "../../shared/ui/notice.tsx";
 import { save } from "../../shared/ui/save.ts";
 import { ErrorNote } from "../../shared/ui/status.tsx";
 import { createInside, Inside } from "../details/inside.tsx";
-import { kind, playsHere } from "./media.ts";
+import { choice, kind, listPlayers, offered, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
 import { t } from "../details/text.ts";
 import { callOf } from "../details/names.ts";
@@ -109,10 +110,26 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
     const { hash } = props.torrent;
     const from = file();
     const items: Array<MenuItem> = [
-      { label: t().copyLink, icon: "link", onSelect: () => void copyAndTell(url(), (said) => setAnswer({ text: said, bad: false })) },
+      { label: t().openLink, icon: "external", onSelect: () => void window.open(url(), "_blank", "noopener") },
+      { label: t().copyName, icon: "file", onSelect: () => void copyAndTell(name(), (said) => setAnswer({ text: said, bad: false })) },
     ];
+    // The button itself does it then.
+    if (choice() !== "copy" || !media()) {
+      items.unshift({
+        label: t().copyLink,
+        icon: "link",
+        onSelect: () => void copyAndTell(url(), (said) => setAnswer({ text: said, bad: false })),
+      });
+    }
     if (media()) {
       items.push({ label: t().fromHere, icon: "list", onSelect: () => save(playlistUrl(hash, name(), from.id), `${name()}.m3u`) });
+      const rest = props.episodes.slice(props.episodes.findIndex((one) => one.id === from.id));
+      if (rest.length > 1) {
+        const list = rest.map((one) => ({ url: streamUrl(hash, one), path: one.path }));
+        for (const player of offered(listPlayers(playlistUrl(hash, name(), from.id), list, navigator.userAgent))) {
+          items.push({ label: t().fromHereIn(player.name), icon: "external", onSelect: () => launch(player.href) });
+        }
+      }
       if (!playing()) {
         items.push({ label: t().preload, icon: "download", disabled: preloading(), onSelect: () => void preload() });
       }
@@ -215,6 +232,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
               setPlaying(true);
             }}
             onAway={() => setPlaying(false)}
+            tell={(said) => setAnswer({ text: said, bad: false })}
           />
         </Show>
         <Menu label={t().other} items={more()} />

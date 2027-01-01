@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { episodes, folders, grid, players, resumeAt, upNext } from "./media.ts";
+import { episodes, folders, grid, isExtra, listPlayers, players, resumeAt, upNext } from "./media.ts";
 
 const files = ["Show/S2/e1.mkv", "Show/S1/e10.mkv", "Show/S1/e2.mkv", "Show/S1/e2.rus.mka", "Show/info.txt"].map((path, at) => ({
   id: at + 1,
@@ -54,17 +54,40 @@ void test("a device gets links it can open", () => {
   assert.deepEqual(phone, [
     `infuse://x-callback-url/play?${coded}&position=61&filename=a%3B.mkv`,
     `vlc-x-callback://x-callback-url/stream?${coded}`,
+    `senplayer://x-callback-url/play?${coded}`,
+    `open-vidhub://x-callback-url/play?${coded}`,
   ]);
   assert.deepEqual(links("Macintosh; Intel Mac OS X 10_15_7", 61.5, 5), phone);
   assert.deepEqual(links("Macintosh; Intel Mac OS X 10_15_7"), [
     `iina://weblink?${coded}`,
     `infuse://x-callback-url/play?${coded}&filename=a%3B.mkv`,
+    `${url}&m3u`,
+    `senplayer://x-callback-url/play?${coded}`,
+    `open-vidhub://x-callback-url/play?${coded}`,
   ]);
   assert.deepEqual(links("Linux; Tizen 7"), []);
   // What a browser hands over is the address as it writes it.
   for (const link of links("Windows NT 10.0").slice(0, 1).concat(phone)) {
     assert.equal(new URL(link).href, link);
   }
+});
+
+void test("several files go to the players that take them", () => {
+  const files = [1, 2].map((id) => ({ url: `http://tv/${id}`, path: `Show/e${id}.mkv` }));
+  const links = (agent: string, list = files): Array<string> => listPlayers("http://tv/all.m3u", list, agent, 0).map((one) => one.href);
+  assert.deepEqual(links("Macintosh"), [
+    "iina://weblink?url=http%3A%2F%2Ftv%2Fall.m3u",
+    "infuse://x-callback-url/play?url=http%3A%2F%2Ftv%2F1&filename=e1.mkv&url=http%3A%2F%2Ftv%2F2&filename=e2.mkv",
+  ]);
+  assert.deepEqual(links("Windows NT 10.0"), []);
+  // A link too long for the system is cut between files, and never in one.
+  const many = Array.from({ length: 5000 }, (_, id) => ({ url: `http://tv/${id}`, path: "e.mkv" }));
+  const long = links("iPhone", many)[0] || "";
+  assert.ok(long.length <= 65_536 && long.endsWith("&filename=e.mkv"), `${long.length}`);
+  assert.deepEqual(
+    (["Infuse", "VLC", "VidHub"] as const).map((name) => isExtra(name, "Macintosh", 0)),
+    [false, true, true],
+  );
 });
 
 void test("the map holds every piece and stays low", () => {

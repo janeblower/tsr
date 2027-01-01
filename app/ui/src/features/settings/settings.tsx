@@ -12,6 +12,7 @@ import { notify } from "../../shared/ui/notice.tsx";
 import { ErrorNote, Loaded } from "../../shared/ui/status.tsx";
 import { Buffer } from "./buffer.tsx";
 import { createForm, discard, edits, keysOf, setErrors, settle } from "./form.ts";
+import { PlayerRows } from "./players.tsx";
 import { ChoiceRow, HiddenRow, HostsRow, Line, NumberRow, TextRow, TrackersRow } from "./rows.tsx";
 import { dangers, mistakes, newPlace } from "./rules.ts";
 import { Server } from "./server.tsx";
@@ -240,6 +241,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             </Show>
             <NumberRow form={form} name="preload" />
             <NumberRow form={form} name="disconnect_timeout" />
+            <PlayerRows />
           </Match>
           <Match when={tab() === "network"}>
             <NumberRow form={form} name="download_limit" />
