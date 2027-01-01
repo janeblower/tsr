@@ -1101,11 +1101,6 @@ mod tests {
             }
         });
     }
-}
-
-#[cfg(test)]
-mod route_tests {
-    use super::*;
 
     #[test]
     fn requests_are_counted_by_the_start_of_their_path() {
