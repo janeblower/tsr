@@ -24,7 +24,7 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
         .await;
     };
     // An error tells the status, never the address, which has the key.
-    match outside::get(&url, false, 1 << 20).await {
+    match to.wait(outside::get(&url, false, 1 << 20)).await? {
         Ok(Fetched::Body(body)) => {
             let body = String::from_utf8_lossy(&body);
             // The page puts the posters together from there.

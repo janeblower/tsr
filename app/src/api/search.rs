@@ -126,7 +126,8 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
     // It is often at home or on this machine, but is not to send us to others there.
     let rules = |url: &Url| app.library.rules_for(url);
     // An error tells the status, never the address, which has the key.
-    match outside::ask(&url, rules, 8 << 20, PATIENCE).await {
+    let asked = outside::ask(&url, rules, 8 << 20, PATIENCE);
+    match to.wait(asked).await? {
         Ok(Fetched::Body(body)) => {
             let body = String::from_utf8_lossy(&body);
             if tags(&body, "rss").next().is_none() {
@@ -164,11 +165,12 @@ fn address(base: &str, key: &str, query: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
     use tokio::task::spawn_local;
 
     use super::*;
-    use crate::stand::{Directory, Server, post, put, run, serve};
+    use crate::stand::{Client, Directory, Server, post, put, run, serve};
 
     #[test]
     fn nothing_but_the_search_gets_into_the_address() {
@@ -321,6 +323,23 @@ mod tests {
             }
             let (head, _) = add("0").await;
             assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+        });
+    }
+
+    #[test]
+    fn a_search_ends_with_its_client() {
+        run(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = Server::new(Directory::new(), None);
+            let urls = format!(r#"{{"torznab_urls":["http://127.0.0.1:{port}"]}}"#);
+            server.ask(put(&urls)).await;
+            let mut client = Client::new(server.address).await;
+            let ask = "GET /api/search?indexer=0&query=a HTTP/1.1\r\n\r\n";
+            client.send(ask).await;
+            let (mut asked, _) = listener.accept().await.unwrap();
+            drop(client);
+            asked.read_to_end(&mut Vec::new()).await.unwrap();
         });
     }
 
