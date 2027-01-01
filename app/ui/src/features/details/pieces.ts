@@ -43,3 +43,20 @@ export function firstShown(cache: Cache, columns: number, rows: number, before?:
   const last = Math.ceil((cache.PiecesCount || 0) / columns) - rows;
   return Math.max(0, Math.min(last, topRow(cache, columns, rows, before))) * columns;
 }
+
+export type Grid = { cell: number; columns: number; rows: number; /** Pieces in a cell. */ share: number };
+
+const SMALLEST = 4;
+const LARGEST = 16;
+
+/** Cells for all pieces, as large as fit in the width and the height; too many pieces share cells. */
+export function grid(width: number, pieces: number, tallest: number): Grid {
+  for (let cell = LARGEST; ; cell -= 1) {
+    const columns = Math.max(1, Math.floor(width / cell));
+    const share = cell > SMALLEST ? 1 : Math.max(1, Math.ceil(pieces / (columns * Math.floor(tallest / cell))));
+    const rows = Math.ceil(pieces / share / columns);
+    if (cell === SMALLEST || rows * cell <= tallest) {
+      return { cell, columns, rows, share };
+    }
+  }
+}

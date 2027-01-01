@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Cache } from "../../shared/types.ts";
-import { firstShown } from "./pieces.ts";
+import { firstShown, grid } from "./pieces.ts";
 
 const cache = (readers: Array<number>, held: Array<number> = [], count = 1000): Cache => ({
   PiecesCount: count,
@@ -27,4 +27,15 @@ void test("the map keeps within the torrent", () => {
   assert.equal(firstShown(cache([20], [], 25), 10, 4), 0);
   // Turned on its side, a phone has other rows.
   assert.equal(firstShown(cache([505]), 30, 4, 490), 480);
+});
+
+void test("the map holds every piece and stays low", () => {
+  for (const [width, pieces] of [
+    [1300, 1],
+    [1300, 3000],
+    [330, 200_000],
+  ] as const) {
+    const { cell, columns, rows, share } = grid(width, pieces, 240);
+    assert.ok(columns * rows * share >= pieces && rows * cell <= 240 && columns * cell <= width, `${width} ${pieces}`);
+  }
 });

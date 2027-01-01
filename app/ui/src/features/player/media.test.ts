@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canWatch, choosePlayer, episodes, folders, grid, isExtra, listPlayers, players, resumeAt, upNext } from "./media.ts";
+import { canWatch, choosePlayer, episodes, folders, isExtra, listPlayers, players, resumeAt, upNext } from "./media.ts";
 
 const files = ["Show/S2/e1.mkv", "Show/S1/e10.mkv", "Show/S1/e2.mkv", "Show/S1/e2.rus.mka", "Show/info.txt"].map((path, at) => ({
   id: at + 1,
@@ -94,15 +94,4 @@ void test("where watching copies the link, only films and music are watched", ()
   choosePlayer("copy");
   assert.deepEqual(["a.mkv", "a.flac", "a.srt", "a.txt"].map(canWatch), [true, true, false, false]);
   choosePlayer();
-});
-
-void test("the map holds every piece and stays low", () => {
-  for (const [width, pieces] of [
-    [1300, 1],
-    [1300, 3000],
-    [330, 200_000],
-  ] as const) {
-    const { cell, columns, rows, share } = grid(width, pieces, 240);
-    assert.ok(columns * rows * share >= pieces && rows * cell <= 240 && columns * cell <= width, `${width} ${pieces}`);
-  }
 });
