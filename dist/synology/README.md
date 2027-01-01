@@ -4,11 +4,12 @@
 
 ```sh
 dist/build.sh
-dist/synology/build.py target/dist/tsr-linux-x86_64 target/dist/tsr-linux-aarch64
+dist/synology/build.py target/dist/tsr-linux-*
 ```
 
-Получатся `target/dist/tsr-synology-x86_64-ВЕРСИЯ.spk` (Intel и AMD) и `tsr-synology-armv8-ВЕРСИЯ.spk`
-(64-битные ARM). Какой процессор у вашей модели, написано в «Панель управления - Информационный центр».
+В `target/dist` получатся `tsr-synology-x86_64-ВЕРСИЯ.spk` (Intel и AMD), `tsr-synology-armv8-ВЕРСИЯ.spk`
+(64-битные ARM) и `tsr-synology-armv7-ВЕРСИЯ.spk` (32-битные ARM). Какой процессор у вашей модели, написано в «Панель
+управления - Информационный центр».
 
 В DSM откройте «Центр пакетов - Ручная установка» и выберите файл. Мастер спросит имя и пароль для TSR.
 После запуска интерфейс открывается из главного меню DSM или по адресу `http://IP-хранилища:8090`; если
