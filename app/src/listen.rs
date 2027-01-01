@@ -3,9 +3,11 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Arguments;
+use std::future::poll_fn;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::Path;
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -148,7 +150,7 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
                 continue;
             }
         };
-        let full = app.connections.borrow_mut().make_room().is_err();
+        let full = app.connections.borrow_mut().make_room(client).is_err();
         if full {
             tell(format_args!("all {MAX_CONNECTIONS} are taken"));
             if !secret {
@@ -166,7 +168,7 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
             false => None,
         };
         let place = Place::new(&app, client);
-        let id = place.id;
+        let (id, whose) = (place.id, place.client);
         let served = Rc::clone(&app);
         let task = tokio::task::spawn_local(async move {
             let _ = stream.set_nodelay(true);
@@ -189,20 +191,44 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
         });
         let mut connections = app.connections.borrow_mut();
         connections.next = id + 1;
-        let since = Some(Instant::now());
-        connections.open.insert(id, (since, task.abort_handle()));
+        let open = Open {
+            client: whose,
+            silent: Some(Instant::now()),
+            stalled: None,
+            task: task.abort_handle(),
+        };
+        connections.open.insert(id, open);
     }
 }
 
-/// The connections there are: since when each has had nothing asked, if so, and its task.
+/// Whose a connection is, whatever the port. A customer of a provider has 2^64 addresses of IPv6.
+fn holder(client: SocketAddr) -> IpAddr {
+    match client.ip().to_canonical() {
+        IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+        ip => ip,
+    }
+}
+
+/// The connections there are.
 #[derive(Default)]
 pub struct Connections {
     next: u64,
-    pub open: BTreeMap<u64, (Option<Instant>, AbortHandle)>,
+    pub open: BTreeMap<u64, Open>,
     /// Those that a file is given over: to whom, and which of what torrent.
     watched: BTreeMap<u64, (Watched, Rc<Cell<u64>>)>,
     /// For the log: those that were begun and not ended.
     films: BTreeMap<Watched, Film>,
+}
+
+/// One of the connections, and its task.
+pub struct Open {
+    client: SocketAddr,
+    /// Since when it has had nothing asked, if so.
+    silent: Option<Instant>,
+    /// Since when it waits for its client to take or to send more, or for what its client waits
+    /// for, if so.
+    stalled: Option<Instant>,
+    task: AbortHandle,
 }
 
 /// To whom which file of what torrent is given.
@@ -251,8 +277,8 @@ impl Film {
 
 impl Connections {
     pub fn close(&mut self) {
-        for (_, task) in self.open.values() {
-            task.abort();
+        for open in self.open.values() {
+            open.task.abort();
         }
     }
 
@@ -307,17 +333,43 @@ impl Connections {
         }
     }
 
-    /// Sees to it that there may be one more. The one that has asked for nothing the longest makes
-    /// way for it: else whoever can connect could keep all others out by saying nothing.
-    fn make_room(&mut self) -> Result<(), ()> {
+    /// Sees to it that there may be one more, for `client`. Only the address that has the most
+    /// makes way, and for one that has fewer: else whoever can connect could keep all others out,
+    /// by saying nothing or by not taking what it asked for. Of its connections the one goes that
+    /// has asked for nothing the longest, else the one that has waited the longest. None goes that
+    /// is at work: its client could not cut it off there either, and a command would be left half
+    /// done. A client of that address itself gets the place of one of its own that asks for
+    /// nothing, or none: else it would have the places of the others back.
+    fn make_room(&mut self, client: SocketAddr) -> Result<(), ()> {
         if self.open.len() < MAX_CONNECTIONS {
             return Ok(());
         }
-        let silent = self.open.iter();
-        let silent = silent.filter_map(|(&id, (since, _))| Some(((*since)?, id)));
-        let (_, id) = silent.min().ok_or(())?;
-        if let Some((_, task)) = self.open.remove(&id) {
-            task.abort();
+        let mut held = BTreeMap::<IpAddr, usize>::new();
+        for open in self.open.values() {
+            *held.entry(holder(open.client)).or_default() += 1;
+        }
+        let most = held.values().max().copied().unwrap_or_default();
+        let ours = holder(client);
+        let has_fewer = held.get(&ours).copied().unwrap_or_default() < most;
+        let yielding = self.open.iter().filter(|(_, open)| {
+            let theirs = holder(open.client);
+            match has_fewer {
+                true => held.get(&theirs) == Some(&most),
+                false => theirs == ours,
+            }
+        });
+        let turn = |open: &Open| match (open.silent, open.stalled) {
+            (Some(since), _) => Some((false, since)),
+            (None, Some(since)) if has_fewer => Some((true, since)),
+            _ => None,
+        };
+        let waiting = yielding.filter_map(|(&id, open)| Some((turn(open)?, id)));
+        let (_, id) = waiting.min().ok_or(())?;
+        if let Some(open) = self.open.remove(&id) {
+            if open.silent.is_none() {
+                tsr_engine::debug!("http {}: makes way for another", open.client);
+            }
+            open.task.abort();
         }
         Ok(())
     }
@@ -405,9 +457,46 @@ impl Place {
     /// Says whether the client is one that has asked for nothing.
     pub fn set_silent(&self, silent: bool) {
         let mut connections = self.app.connections.borrow_mut();
-        if let Some((since, _)) = connections.open.get_mut(&self.id) {
-            *since = silent.then(Instant::now);
+        if let Some(open) = connections.open.get_mut(&self.id) {
+            open.silent = silent.then(Instant::now);
         }
+    }
+
+    /// Says whether the connection waits, though its client has asked for something.
+    fn set_stalled(&self, stalled: bool) {
+        let mut connections = self.app.connections.borrow_mut();
+        if let Some(open) = connections.open.get_mut(&self.id) {
+            open.stalled = stalled.then(Instant::now);
+        }
+    }
+
+    /// Waits for the client to take or to send more, or for what the client waits for itself, and
+    /// notes that meanwhile: a connection may be closed for another only where its client could
+    /// have closed it.
+    pub async fn stalled<T>(&self, wait: impl Future<Output = T>) -> T {
+        /// What was noted, until dropped: the wait may be given up.
+        struct Noted<'a>(&'a Place, bool);
+
+        impl Drop for Noted<'_> {
+            fn drop(&mut self) {
+                if self.1 {
+                    self.0.set_stalled(false);
+                }
+            }
+        }
+
+        let mut noted = Noted(self, false);
+        let mut wait = pin!(wait);
+        poll_fn(|cx| {
+            let done = wait.as_mut().poll(cx);
+            // Mostly there is no wait at all, and that costs nothing.
+            if done.is_pending() && !noted.1 {
+                noted.1 = true;
+                self.set_stalled(true);
+            }
+            done
+        })
+        .await
     }
 }
 
@@ -428,10 +517,55 @@ impl Drop for Place {
 mod tests {
     use super::*;
     use crate::stand::{
-        Client, Directory, LENGTH, PEM, Server, connector, film, length, put, run, start,
+        Client, Directory, LENGTH, PEM, Server, connector, film, form, length, post, put, run,
+        show, start,
     };
     use rustls::pki_types::ServerName;
     use tokio::net::TcpStream;
+    use tsr_wire::link::hex;
+
+    /// Another address of this machine.
+    const OTHER: [u8; 4] = [127, 0, 0, 2];
+
+    /// A server with a torrent that nobody has, and the request for a file of it.
+    async fn stuck() -> (Server, String) {
+        let server = Server::new(Directory::new(), None);
+        let (head, _) = server.ask(form(&[], &show())).await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+        let hash = hex(&server.engine.list()[0].hash);
+        (server, format!("GET /play/{hash}/1 HTTP/1.1\r\n\r\n"))
+    }
+
+    /// Clients of the first address of this machine with this request each, once all of them wait
+    /// with it, or are at work on it if not `stalled`.
+    async fn crowd(server: &Server, request: &str, count: usize, stalled: bool) -> Vec<Client> {
+        let mut crowd = Vec::new();
+        for _ in 0..count {
+            let mut client = Client::new(server.address).await;
+            client.send(request).await;
+            crowd.push(client);
+        }
+        let connections = || server.app.connections.borrow();
+        let settled = |open: &&Open| open.silent.is_none() && open.stalled.is_some() == stalled;
+        while connections().open.values().filter(settled).count() < count {
+            sleep(Duration::from_millis(5)).await;
+        }
+        crowd
+    }
+
+    async fn is_served(client: &mut Client) {
+        client.send("GET /echo HTTP/1.1\r\n\r\n").await;
+        let head = client.head().await;
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        client.body(length(&head)).await;
+    }
+
+    async fn is_refused(mut one_more: Client) {
+        let head = one_more.head().await;
+        assert!(head.starts_with("HTTP/1.1 503"), "{head}");
+        let body = one_more.body(length(&head)).await;
+        assert_eq!(body, br#"{"error":"too many connections"}"#);
+    }
 
     #[test]
     fn silent_connections_do_not_keep_a_client_out() {
@@ -459,6 +593,115 @@ mod tests {
             }
             assert!(player.body(200_000).await == film()[100_000..]);
             assert!(silent[0].is_closed().await);
+        });
+    }
+
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "needs 127.0.0.2: sudo ifconfig lo0 alias 127.0.0.2"
+    )]
+    fn files_that_are_not_taken_keep_no_other_address_out() {
+        run(async {
+            let server = Server::new(Directory::new(), Some("me:x"));
+            // Given without the password, and more of them than fits on the way to a client.
+            let files = "GET /ac3.wasm HTTP/1.1\r\n\r\n".repeat(100);
+            let _crowd = crowd(&server, &files, MAX_CONNECTIONS, true).await;
+            let mut other = Client::of(OTHER, server.address).await;
+            is_served(&mut other).await;
+            // Though the other one asks for nothing now.
+            is_refused(Client::new(server.address).await).await;
+            is_served(&mut other).await;
+        });
+    }
+
+    /// For a file of a torrent that nobody has, for the files of a magnet that nobody has, and
+    /// for the body of a command that does not come.
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "needs 127.0.0.2: sudo ifconfig lo0 alias 127.0.0.2"
+    )]
+    fn requests_that_wait_keep_no_other_address_out() {
+        run(async {
+            let magnet = format!("GET /stream?link={}&play HTTP/1.1\r\n\r\n", "ab".repeat(20));
+            let command = "POST /torrents HTTP/1.1\r\nContent-Length: 9\r\n\r\n{".to_string();
+            for request in [None, Some(magnet), Some(command)] {
+                let (server, play) = stuck().await;
+                let request = request.unwrap_or(play);
+                let _crowd = crowd(&server, &request, MAX_CONNECTIONS, true).await;
+                let mut other = Client::of(OTHER, server.address).await;
+                is_served(&mut other).await;
+                is_refused(Client::new(server.address).await).await;
+                is_served(&mut other).await;
+            }
+        });
+    }
+
+    /// Else whoever has the most would have the place back at once: on its way in a client is
+    /// silent, and over TLS for long.
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "needs 127.0.0.2: sudo ifconfig lo0 alias 127.0.0.2"
+    )]
+    fn a_client_that_has_not_asked_yet_keeps_its_place() {
+        run(async {
+            let (server, play) = stuck().await;
+            let _crowd = crowd(&server, &play, MAX_CONNECTIONS, true).await;
+            let mut quiet = Client::of(OTHER, server.address).await;
+            is_refused(Client::new(server.address).await).await;
+            is_served(&mut quiet).await;
+        });
+    }
+
+    /// A command that is cut off in the middle would leave its work half done: the site that this
+    /// one leads to says nothing.
+    fn command(site: &TcpListener) -> String {
+        let link = format!("http://{}/", site.local_addr().unwrap());
+        let add = format!(r#"{{"action":"add","link":"{link}"}}"#);
+        post("/torrents", &add)
+    }
+
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "needs 127.0.0.2: sudo ifconfig lo0 alias 127.0.0.2"
+    )]
+    fn a_viewer_makes_no_way_for_an_address_that_has_more() {
+        run(async {
+            let (server, play) = stuck().await;
+            let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut oldest = crowd(&server, &command(&site), 1, false).await;
+            let mut crowd = crowd(&server, &play, MAX_CONNECTIONS - 3, true).await;
+            crowd[0].head().await;
+            let mut film = Client::of(OTHER, server.address).await;
+            film.send(&play).await;
+            film.head().await;
+            let mut quiet = Client::of(OTHER, server.address).await;
+            let mut one_more = Client::of(OTHER, server.address).await;
+            is_served(&mut one_more).await;
+            is_served(&mut quiet).await;
+            // Of the address that has the most, the one that has waited the longest made way.
+            assert!(crowd[0].is_closed().await);
+            for (client, name) in [(&mut film, "the film"), (&mut oldest[0], "the oldest")] {
+                let closed = timeout(Duration::from_millis(100), client.is_closed()).await;
+                assert!(closed.is_err(), "{name} is cut off");
+            }
+        });
+    }
+
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "needs 127.0.0.2: sudo ifconfig lo0 alias 127.0.0.2"
+    )]
+    fn clients_at_work_make_no_way() {
+        run(async {
+            let server = Server::new(Directory::new(), None);
+            let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let _crowd = crowd(&server, &command(&site), MAX_CONNECTIONS, false).await;
+            is_refused(Client::of(OTHER, server.address).await).await;
         });
     }
 
