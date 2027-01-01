@@ -167,9 +167,10 @@ fn failure(status: u16, answer: &str) -> io::Error {
 impl Bucket {
     /// Whether requests can be made of it.
     pub fn check(endpoint: &str) -> Result<(), String> {
-        let url = Url::parse(endpoint)?;
-        match url.target.contains('?') {
-            true => Err("a query has no place here".to_string()),
+        Url::parse(endpoint)?;
+        // The URL is without what follows a `#`, but a path would be added after it.
+        match endpoint.contains(['?', '#']) {
+            true => Err("a query or a # has no place here".to_string()),
             false => Ok(()),
         }
     }

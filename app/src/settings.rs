@@ -614,6 +614,21 @@ fn read_secret(name: &str, text: &str) -> Result<String, Invalid> {
 mod tests {
     use super::*;
 
+    fn check(name: &str, text: &str) -> Result<(), String> {
+        let key = KEYS.iter().find(|key| key.name == name).unwrap();
+        key.check(&text.into())
+    }
+
+    #[test]
+    fn a_path_can_be_added_to_an_endpoint() {
+        for name in ["tmdb_url", "tmdb_image_url", "s3_endpoint"] {
+            assert_eq!(check(name, "https://a.example/b"), Ok(()));
+            for wrong in ["https://a?b", "https://a#b", "https://a#\r\nX-Evil: 1"] {
+                assert!(check(name, wrong).is_err(), "{name} {wrong:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_image_does_not_download_into_its_root() {
         let here = std::env::current_dir().unwrap().join("downloads");
