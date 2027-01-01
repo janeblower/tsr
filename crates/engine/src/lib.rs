@@ -23,6 +23,8 @@ mod keeper;
 mod keystream;
 pub mod log;
 mod metadata;
+#[cfg(target_os = "linux")]
+mod netd;
 mod peer;
 mod pool;
 mod queue;

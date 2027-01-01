@@ -23,7 +23,7 @@ use tokio::task::spawn_local;
 use tsr_utp::Endpoint;
 use tsr_wire::krpc::{Id, MAX_PACKET};
 
-use crate::Mode;
+use crate::{Mode, fetch};
 use lookup::Core;
 pub use udp::Udp;
 
@@ -218,10 +218,11 @@ async fn run(stop: Stop, mut sockets: Sockets) {
 }
 
 async fn resolve(shared: Rc<Shared>, key: u64, name: String) {
-    let found = tokio::net::lookup_host(&name).await;
-    if let Err(error) = &found {
-        crate::debug!("dht {name}: {error}");
-    }
+    let (host, port) = name.rsplit_once(':').unwrap_or((&name, ""));
+    let found = match port.parse() {
+        Ok(port) => fetch::resolve(host, port).await,
+        Err(_) => Err(io::ErrorKind::InvalidInput.into()),
+    };
     shared
         .core
         .borrow_mut()
