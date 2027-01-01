@@ -386,8 +386,9 @@ pub fn torrent(app: &App, hash: &str) -> Option<Value> {
     }
     let engine = &app.library.engine;
     let details = engine.details(&hash);
-    let info = engine.info_bytes(&hash);
-    let info = info.and_then(|bytes| tsr_wire::torrent::Info::parse(&bytes).ok());
+    // Unlike `status` this keeps no torrent open.
+    let status = engine.list().into_iter().find(|it| it.hash == hash);
+    let info = status.and_then(|it| it.info);
     let history = app.history.borrow();
     app.library.with(&hash, |entry| {
         let preload = entry.preload.as_ref().map(|it| {
