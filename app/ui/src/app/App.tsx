@@ -95,19 +95,19 @@ export function App(): JSX.Element {
     },
   );
   // The link that was followed is gone with its page. Back in the list, it is there again.
-  createEffect(
-    route,
-    (_, before) => {
-      const left = before?.page === "torrent" ? main?.querySelector<HTMLElement>(`a[href="${torrentHref(before.hash)}"]`) : undefined;
-      if (left) {
-        left.focus();
-      } else {
-        window.scrollTo(0, 0);
-        main?.focus({ preventScroll: true });
-      }
-    },
-    { defer: true },
-  );
+  createEffect(route, (now, before) => {
+    // At the start nothing has moved. The links between the tabs of statistics stay, and the focus on them.
+    if (!before || (now.page === "stats" && before.page === "stats" && !now.hash && !before.hash)) {
+      return;
+    }
+    const left = before.page === "torrent" ? main?.querySelector<HTMLElement>(`a[href="${torrentHref(before.hash)}"]`) : undefined;
+    if (left) {
+      left.focus();
+    } else {
+      window.scrollTo(0, 0);
+      main?.focus({ preventScroll: true });
+    }
+  });
   createEffect(
     () => locked() === "page",
     () => {
