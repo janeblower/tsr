@@ -85,3 +85,10 @@ oxideav-ac3, oxideav-dts, oxideav-core
   https://github.com/OxideAV
   Copyright (c) 2026 Karpelès Lab Inc.
   MIT, LICENSES/OxideAV.txt, compiled into app/sound/ac3.wasm and dts.wasm
+
+
+Libraries
+---------
+
+The libraries of Rust that the program is linked with, its standard library, musl, and what the
+decoders of sound have besides OxideAV: LICENSES/Rust.txt
