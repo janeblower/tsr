@@ -210,6 +210,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
           peer_port: t().portTaken,
           trackers: t().trackersForm,
           s3_bucket: t().s3_bucketForm,
+          tmdb_url: t().keyAgain,
         };
         refuse({ [key]: forms[key] ?? t().refused(error.message) });
         return;
