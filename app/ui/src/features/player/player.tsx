@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js";
-import { launch } from "../../app/nav.ts";
+import { launch } from "../../shared/nav.ts";
 import { baseName, canProbe, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../../shared/api.ts";
 import { stateOf, troubleOf } from "../../shared/torrent.ts";
 import type { Torrent, TorrentFile } from "../../shared/types.ts";

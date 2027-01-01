@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
-import { handOver, launch } from "../../app/nav.ts";
+import { handOver, launch } from "../../shared/nav.ts";
 import { Button, LinkButton } from "../../shared/ui/button.tsx";
 import { copyAndTell } from "../../shared/ui/copy.ts";
 import { Menu } from "../../shared/ui/menu.tsx";

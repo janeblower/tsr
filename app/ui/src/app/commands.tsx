@@ -9,7 +9,7 @@ import { TextField } from "../shared/ui/field.tsx";
 import type { IconName } from "../shared/ui/icons.tsx";
 import { lastList } from "../features/torrents/listed.ts";
 import { shortTitle } from "../features/torrents/title.ts";
-import { go, torrentHref } from "./nav.ts";
+import { go, torrentHref } from "../shared/nav.ts";
 import { t } from "./text.ts";
 
 /** More than this is not looked through by eye: the search is to be narrowed. */

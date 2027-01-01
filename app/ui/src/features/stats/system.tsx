@@ -2,9 +2,9 @@ import type { JSX } from "@solidjs/web";
 import { date, percent, size, speed } from "../../shared/format.ts";
 import { lang } from "../../shared/i18n.ts";
 import type { Storage } from "../../shared/types.ts";
+import type { Stats, StatsTorrent } from "../../shared/stats.ts";
 import { Bars, Facts, Meters, Ring } from "./chart.tsx";
 import { t } from "./text.ts";
-import type { Stats, StatsTorrent } from "./types.ts";
 import { bytes, millis, worded, yes } from "./values.ts";
 
 const limit = (value?: number): string => (value === undefined ? t().unlimited : speed(value));

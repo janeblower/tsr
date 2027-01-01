@@ -1,10 +1,11 @@
 import type { JSX } from "@solidjs/web";
 import { percent, size, speed } from "../../shared/format.ts";
+import { statsOf } from "../../shared/nav.ts";
+import type { Stats, Watcher } from "../../shared/stats.ts";
 import { Chart, Facts, Ring, Tile } from "./chart.tsx";
 import { Table } from "./table.tsx";
 import { t } from "./text.ts";
-import type { Stats, Watcher } from "./types.ts";
-import { bytes, millis, rate, ratio, statsOf, worded } from "./values.ts";
+import { bytes, millis, rate, ratio, worded } from "./values.ts";
 
 const share = (value: number): string => percent(value / 100);
 

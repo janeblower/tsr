@@ -7,6 +7,8 @@ export type Route = { page: "torrents" } | { page: "torrent"; hash: string } | {
 
 export const TORRENTS = "#/";
 export const STATS = "#/stats";
+/** What they tell of one torrent. */
+export const statsOf = (hash: string): string => `${STATS}/torrents/${hash}`;
 export const torrentHref = (hash: string): string => `#/torrent/${hash}`;
 /** The same page, but it begins to play. */
 export const playHref = (hash: string): string => `${torrentHref(hash)}/play`;

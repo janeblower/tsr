@@ -13,7 +13,7 @@ import {
   streamUrl,
 } from "../../shared/api.ts";
 import { clock, size } from "../../shared/format.ts";
-import { go, launch, playHref, route, torrentHref, TORRENTS } from "../../app/nav.ts";
+import { go, launch, playHref, route, torrentHref, TORRENTS } from "../../shared/nav.ts";
 import type { Poll } from "../../shared/state.ts";
 import { createPoll } from "../../shared/state.ts";
 import { told } from "../../shared/text.ts";

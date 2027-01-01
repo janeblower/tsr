@@ -6,7 +6,7 @@ import { Commands } from "./commands.tsx";
 import { Details } from "../features/details/details.tsx";
 import { lang } from "../shared/i18n.ts";
 import { Login } from "./login.tsx";
-import { go, isHandingOver, parse, route, setRoute, STATS, torrentHref, TORRENTS } from "./nav.ts";
+import { go, isHandingOver, parse, route, setRoute, STATS, torrentHref, TORRENTS } from "../shared/nav.ts";
 import { Preferences } from "./preferences.tsx";
 import { unsaved } from "../features/settings/form.ts";
 import { Settings } from "../features/settings/settings.tsx";

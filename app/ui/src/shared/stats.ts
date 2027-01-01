@@ -1,4 +1,4 @@
-import type { Storage, Trouble } from "../../shared/types.ts";
+import type { Storage, Trouble } from "./types.ts";
 
 /** Numbers the server does not know are left out. */
 export type Counts = Record<string, number>;

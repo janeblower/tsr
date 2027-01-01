@@ -2,8 +2,8 @@ import "./stats.css";
 import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Switch } from "solid-js";
 import { getStats } from "../../shared/api.ts";
-import type { StatsTab } from "../../app/nav.ts";
-import { STATS_TABS } from "../../app/nav.ts";
+import type { StatsTab } from "../../shared/nav.ts";
+import { STATS, STATS_TABS } from "../../shared/nav.ts";
 import { createPoll } from "../../shared/state.ts";
 import { Loaded } from "../../shared/ui/status.tsx";
 import { Overview } from "./overview.tsx";
@@ -53,7 +53,7 @@ export function Statistics(props: { tab: StatsTab; hash?: string }): JSX.Element
       <nav class="stats-tabs">
         <For each={STATS_TABS}>
           {(tab) => (
-            <a href={tab === "overview" ? "#/stats" : `#/stats/${tab}`} aria-current={props.tab === tab ? "page" : undefined}>
+            <a href={tab === "overview" ? STATS : `${STATS}/${tab}`} aria-current={props.tab === tab ? "page" : undefined}>
               {t()[tab]}
             </a>
           )}

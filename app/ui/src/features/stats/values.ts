@@ -22,6 +22,3 @@ export const troubleName = (trouble?: Trouble): string => (trouble ? t()[TROUBLE
 /** Counts under the words people read. */
 export const worded = (counts: Record<string, number>): Record<string, number> =>
   Object.fromEntries(Object.entries(counts).map(([name, count]) => [t().word(name), count]));
-
-/** A page of statistics about one torrent. */
-export const statsOf = (hash: string): string => `#/stats/torrents/${hash}`;

@@ -1,18 +1,18 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { getCache, getTorrentStats } from "../../shared/api.ts";
-import { WholeMap } from "../details/cache.tsx";
 import { date, percent, size, speed } from "../../shared/format.ts";
-import { torrentHref } from "../../app/nav.ts";
+import { STATS, statsOf, torrentHref } from "../../shared/nav.ts";
 import { createPoll } from "../../shared/state.ts";
 import { told } from "../../shared/text.ts";
 import { Button, LinkButton } from "../../shared/ui/button.tsx";
 import { Loaded } from "../../shared/ui/status.tsx";
+import type { Reader, Stats, StatsTorrent, TorrentDetails, Tracker } from "../../shared/stats.ts";
+import { WholeMap } from "../details/cache.tsx";
 import { Chart, Facts, Meters, Tile } from "./chart.tsx";
 import { Table } from "./table.tsx";
 import { t } from "./text.ts";
-import type { Reader, Stats, StatsTorrent, TorrentDetails, Tracker } from "./types.ts";
-import { bytes, millis, rate, ratio, statsOf, troubleName, yes } from "./values.ts";
+import { bytes, millis, rate, ratio, troubleName, yes } from "./values.ts";
 
 export function Torrents(props: { stats: Stats }): JSX.Element {
   return (
@@ -267,7 +267,7 @@ export function OneTorrent(props: { hash: string }): JSX.Element {
   return (
     <>
       <nav class="crumbs">
-        <LinkButton href="#/stats/torrents" kind="quiet" icon="back">
+        <LinkButton href={`${STATS}/torrents`} kind="quiet" icon="back">
           {t().back}
         </LinkButton>
         <LinkButton href={torrentHref(props.hash)} kind="quiet" icon="film">

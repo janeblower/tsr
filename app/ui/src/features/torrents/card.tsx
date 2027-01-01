@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { Show } from "solid-js";
 import { clock, size } from "../../shared/format.ts";
-import { playHref, torrentHref } from "../../app/nav.ts";
+import { playHref, torrentHref } from "../../shared/nav.ts";
 import { t as common, told } from "../../shared/text.ts";
 import { isDownload, isStored, nameOf, stored } from "../../shared/torrent.ts";
 import type { Torrent } from "../../shared/types.ts";

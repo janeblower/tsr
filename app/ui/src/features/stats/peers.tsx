@@ -2,13 +2,14 @@ import type { JSX } from "@solidjs/web";
 import { createSignal } from "solid-js";
 import { getPeerStats } from "../../shared/api.ts";
 import { percent, size, speed } from "../../shared/format.ts";
+import { statsOf } from "../../shared/nav.ts";
 import { createPoll } from "../../shared/state.ts";
 import { TextField } from "../../shared/ui/field.tsx";
 import { Loaded } from "../../shared/ui/status.tsx";
+import type { Peer } from "../../shared/stats.ts";
 import { Table } from "./table.tsx";
 import { t } from "./text.ts";
-import type { Peer } from "./types.ts";
-import { bytes, fraction, millis, rate, statsOf } from "./values.ts";
+import { bytes, fraction, millis, rate } from "./values.ts";
 
 const flags = (peer: Peer): string =>
   [peer.choking && t().chokesUs, peer.choked && t().choked, peer.interested && t().interested, peer.snubbed && t().snubbed]

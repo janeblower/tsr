@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { Peer, Stats, TorrentDetails } from "../features/stats/types.ts";
+import type { Peer, Stats, TorrentDetails } from "./stats.ts";
 import { forget, keep, recall } from "./storage.ts";
 import { t, told as inWords } from "./text.ts";
 import type { Cache, Details, Probe, Result, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed } from "./types.ts";
