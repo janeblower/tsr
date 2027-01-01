@@ -11,7 +11,7 @@ use tsr_wire::magnet::parse_hash;
 
 use super::{App, state};
 use crate::history::{PERIOD, SERVER, Series, TORRENT};
-use crate::status::{member, trouble_name};
+use crate::status::{member, place_name, trouble_name};
 use crate::{host, memory};
 
 fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
@@ -92,7 +92,6 @@ fn server(app: &App) -> Value {
     let Value::Object(mut members) = state::describe(app) else {
         return Value::Null;
     };
-    let usage = app.library.engine.usage();
     for (name, value) in [
         ("memory_total", maybe(memory::total())),
         ("cpu_millis", maybe(host::cpu_millis())),
@@ -103,9 +102,8 @@ fn server(app: &App) -> Value {
             "processors",
             maybe(std::thread::available_parallelism().ok().map(usize::from)),
         ),
-        ("downloaded", number(usage.downloaded)),
     ] {
-        if value != Value::Null && !members.iter().any(|(known, _)| known == name) {
+        if value != Value::Null {
             members.push(member(name, value));
         }
     }
@@ -225,12 +223,7 @@ fn torrents(app: &App) -> Value {
                 ("open", Value::Bool(open.is_some())),
                 (
                     "storage",
-                    storage.map_or(Value::Null, |it| {
-                        text(match it.place {
-                            tsr_engine::Place::Folder(_) => "folder",
-                            tsr_engine::Place::S3(_) => "s3",
-                        })
-                    }),
+                    storage.map_or(Value::Null, |it| text(place_name(&it.place))),
                 ),
                 ("stored", maybe(storage.map(|it| it.stored()))),
                 ("download_speed", maybe(open.map(|it| it.download_rate))),
