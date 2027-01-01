@@ -440,7 +440,10 @@ impl Drop for Place {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stand::{Client, LENGTH, PEM, connector, film, length, put, run, start};
+    use crate::api::WRONG;
+    use crate::stand::{
+        Client, Directory, LENGTH, PEM, Server, connector, film, length, put, run, start,
+    };
     use rustls::pki_types::ServerName;
     use tokio::net::TcpStream;
 
@@ -518,6 +521,28 @@ mod tests {
             for client in &mut others[1..] {
                 is_served(client).await;
             }
+        });
+    }
+
+    #[test]
+    fn a_guesser_that_hangs_up_gets_no_new_place_at_once() {
+        run(async {
+            let server = Server::new(Directory::new(), Some("me:x"));
+            let guess = "GET /api/status HTTP/1.1\r\nAuthorization: Basic bWU6eQ==\r\n\r\n";
+            for _ in 0..SHARE {
+                Client::new(server.address).await.send(guess).await;
+            }
+            let waiting = || {
+                let connections = server.app.connections.borrow();
+                let mut all = connections.open.values();
+                all.len() == SHARE && all.all(|(since, ..)| since.is_none())
+            };
+            while !waiting() {
+                sleep(Duration::from_millis(1)).await;
+            }
+            is_refused(Client::new(server.address).await).await;
+            sleep(WRONG).await;
+            is_served(&mut Client::new(server.address).await).await;
         });
     }
 

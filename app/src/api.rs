@@ -19,6 +19,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
+use tokio::time::sleep;
 use tsr_engine::log::{self, Level};
 use tsr_engine::{Engine, Place, Rules};
 use tsr_wire::head::Request;
@@ -119,11 +120,12 @@ impl App {
         Ok(app)
     }
 
-    /// Whether the client may do what needs the password. One that guesses waits for the answer.
-    async fn admits(&self, to: &mut Connection, request: &Request) -> bool {
+    /// Whether the client may do what needs the password. One that guesses waits for the answer,
+    /// and its place is not free before, though it may be gone: else it would guess on at once.
+    async fn admits(&self, request: &Request) -> bool {
         let admitted = self.accounts.borrow().admit(request);
         if !admitted && request.header("authorization").is_some() {
-            to.delay(WRONG).await;
+            sleep(WRONG).await;
         }
         admitted
     }
@@ -280,7 +282,7 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
         let head = Head::new(405).header("Allow", allowed);
         return to.respond(head, b"").await;
     }
-    let admitted = app.admits(to, request).await;
+    let admitted = app.admits(request).await;
     if command && !admitted {
         return unauthorized(to).await;
     }
@@ -427,7 +429,7 @@ async fn for_interface(
         let head = Head::new(405).header("Allow", allowed);
         return to.respond(head, b"").await;
     }
-    if !app.admits(to, request).await {
+    if !app.admits(request).await {
         return unauthorized(to).await;
     }
     match path {

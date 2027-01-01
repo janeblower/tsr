@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 use tsr_engine::log::{Size, Took};
 use tsr_engine::{InfoHash, Reader};
 use tsr_wire::chunked::{Chunked, Next};
@@ -251,13 +251,6 @@ impl Connection {
         let doors = self.place.app.doors.borrow();
         let local = self.socket.local_addr();
         local.is_ok_and(|local| doors.is_open(local, self.is_secret()))
-    }
-
-    /// Keeps the client waiting, as one that makes way for others.
-    pub async fn delay(&mut self, time: Duration) {
-        self.place.set_silent(true);
-        sleep(time).await;
-        self.place.set_silent(false);
     }
 
     /// Waits for `work`, but not longer than the client does. Not for a request with a long body
@@ -616,7 +609,7 @@ async fn send(
 mod tests {
     use super::*;
     use crate::stand::{Client, Directory, LENGTH, Server, film, form, length, run, show, start};
-    use tokio::time::Instant;
+    use tokio::time::{Instant, sleep};
     use tsr_wire::head::MAX_HEAD;
     use tsr_wire::link::hex;
 
