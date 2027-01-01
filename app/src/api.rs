@@ -89,6 +89,7 @@ impl App {
         let library = Library::open(engine, directory, rules).map_err(|error| {
             format!("cannot use the directory {}: {error}", directory.display())
         })?;
+        config.look_again();
         let app = Rc::new(App {
             started: Instant::now(),
             library: Rc::new(library),
