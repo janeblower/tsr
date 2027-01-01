@@ -6,6 +6,7 @@ pub mod outside;
 mod play;
 mod posters;
 mod probe;
+mod search;
 mod state;
 mod stats;
 mod torrserver;
@@ -65,6 +66,7 @@ pub struct App {
     pub stopping: Cell<bool>,
     /// The list of trackers at `trackers_url`, and what keeps it fresh.
     pub listed: RefCell<trackers::Listed>,
+    found: RefCell<search::Found>,
 }
 
 /// Why a request is not done: a status, and what is told with it.
@@ -110,6 +112,7 @@ impl App {
             announcer: RefCell::default(),
             stopping: Cell::new(false),
             listed: RefCell::default(),
+            found: RefCell::default(),
         });
         apply::apply(&app, &settings, ready);
         tokio::task::spawn_local(history::run(Rc::downgrade(&app)));
@@ -416,7 +419,7 @@ async fn for_interface(
     let allowed = match path {
         "/api/settings" => "GET, PUT",
         "/api/status" | "/api/log" | "/api/sound" | "/api/stats" | "/api/stats/peers"
-        | "/api/posters" | "/metrics" => "GET",
+        | "/api/posters" | "/api/search" | "/metrics" => "GET",
         _ if path.starts_with("/api/stats/torrent/") => "GET",
         _ => return error(to, 404, "not found").await,
     };
@@ -440,6 +443,7 @@ async fn for_interface(
         }
         "/api/sound" => return play::sound(app, to, query).await,
         "/api/posters" => return posters::find(app, to, query).await,
+        "/api/search" => return search::find(app, to, query).await,
         "/metrics" => {
             let kind = "text/plain; version=0.0.4; charset=utf-8";
             let head = Head::new(200).header("Content-Type", kind);

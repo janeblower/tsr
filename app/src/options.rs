@@ -78,6 +78,9 @@ Usage: tsr [OPTIONS]
                              error logs only what does not work until you act, warn also other
                              problems, info also what the server does, debug almost everything, to
                              find the reason of a trouble; info by default
+  --torznab-urls URL,URL     Torznab indexers, as of Jackett or Prowlarr, for the interface to
+                             search for torrents at
+  --torznab-key TEXT         the API key they are asked with, or @FILE
   --allow-loopback           let peers and trackers be on this machine, for tests
   --version                  print the version
   --help                     print this help

@@ -38,19 +38,8 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
 
 /// None if `query` asks for nothing, or something would get into the address that should not.
 fn address(base: &str, key: &str, query: &str) -> Option<String> {
-    let value = |name: &str| {
-        let mut pairs = query.split('&').filter_map(|pair| pair.split_once('='));
-        pairs.find(|(known, _)| *known == name).map(|(_, it)| it)
-    };
-    // As `encodeURIComponent` leaves it.
-    let is_safe = |text: &str| {
-        let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&byte);
-        !text.is_empty() && text.bytes().all(safe)
-    };
-    let wanted = value("query").filter(|text| is_safe(text))?;
-    let language = value("language")
-        .filter(|text| is_safe(text))
-        .unwrap_or("en");
+    let wanted = outside::value(query, "query")?;
+    let language = outside::value(query, "language").unwrap_or("en");
     key.bytes()
         .all(|byte| byte.is_ascii_alphanumeric())
         .then(|| format!("{base}/3/search/multi?api_key={key}&language={language}&query={wanted}"))

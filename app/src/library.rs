@@ -21,6 +21,7 @@ use tsr_wire::json::Value;
 use tsr_wire::link::{Link, hex};
 use tsr_wire::magnet::Magnet;
 use tsr_wire::torrent::{Info, MAX_SIZE, Torrent};
+use tsr_wire::url::Url;
 
 use crate::file;
 use crate::files::Files;
@@ -129,6 +130,8 @@ pub struct Library {
     directory: PathBuf,
     /// Links given by users may lead to these addresses.
     rules: Cell<Rules>,
+    /// The search indexers, which whoever set up the server chose.
+    indexers: RefCell<Vec<Url>>,
     entries: RefCell<BTreeMap<InfoHash, Entry>>,
     fetches: Semaphore,
     searches: Semaphore,
@@ -166,6 +169,7 @@ impl Library {
             viewed: Viewed::open(directory.join("viewed.json"))?,
             directory: directory.to_path_buf(),
             rules: Cell::new(rules),
+            indexers: RefCell::default(),
             entries: RefCell::new(entries),
             fetches: Semaphore::new(MAX_FETCHES),
             searches: Semaphore::new(MAX_SEARCHES),
@@ -413,6 +417,26 @@ impl Library {
         self.rules.set(Rules { private, ..rules });
     }
 
+    /// An indexer gives links to torrent files of its own, wherever it is.
+    pub fn set_indexers(&self, urls: &[String]) {
+        let urls = urls.iter().filter_map(|url| Url::parse(url).ok());
+        self.indexers.replace(urls.collect());
+    }
+
+    /// Other ports of an indexer's host are not the indexer.
+    pub fn rules_for(&self, url: &Url) -> Rules {
+        let rules = self.rules.get();
+        let is_it = |it: &Url| it.port == url.port && it.host.eq_ignore_ascii_case(&url.host);
+        match self.indexers.borrow().iter().any(is_it) {
+            true => Rules {
+                private: true,
+                loopback: true,
+                ..rules
+            },
+            false => rules,
+        }
+    }
+
     #[cfg(test)]
     pub fn is_private(&self) -> bool {
         self.rules.get().private
@@ -441,7 +465,8 @@ impl Library {
         match link {
             Link::Magnet(hash, link) => magnet = Some((hash, link)),
             Link::Url(url) => {
-                let found = fetch::get(&url, |_| self.rules.get(), MAX_SIZE as u64, FETCH).await;
+                let found =
+                    fetch::get(&url, |url| self.rules_for(url), MAX_SIZE as u64, FETCH).await;
                 match found.map_err(|error| format!("error parse link: {error}"))? {
                     Fetched::Body(body) => file = body,
                     Fetched::Magnet(link) => match Link::parse(&link)? {

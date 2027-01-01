@@ -13,6 +13,8 @@ import { Settings } from "../features/settings/settings.tsx";
 import { Statistics } from "../features/stats/stats.tsx";
 import { t as statsText } from "../features/stats/text.ts";
 import { t } from "../shared/text.ts";
+import { openSearch, SearchHost } from "../features/search/search.tsx";
+import { t as searchText } from "../features/search/text.ts";
 import { AddHost, drafted, openAdd } from "../features/torrents/add.tsx";
 import { t as torrentsText } from "../features/torrents/text.ts";
 import { Torrents } from "../features/torrents/torrents.tsx";
@@ -57,6 +59,7 @@ export function App(): JSX.Element {
   };
   const actions = (): Array<Command> => [
     { label: torrentsText().add, icon: "add", run: () => openAdd() },
+    { label: searchText().title, icon: "search", run: () => openSearch() },
     { label: t().torrents, icon: "film", run: () => go(TORRENTS) },
     { label: statsText().title, icon: "pulse", run: () => go(STATS) },
     { label: t().settings, icon: "settings", run: () => setSettings(true) },
@@ -128,6 +131,7 @@ export function App(): JSX.Element {
         </span>
         <Preferences />
         <Show when={!locked()}>
+          <IconButton icon="search" label={searchText().title} onClick={openSearch} />
           <IconButton icon="pulse" label={statsText().title} onClick={() => go(STATS)} />
           <div class="marked">
             <IconButton
@@ -153,6 +157,7 @@ export function App(): JSX.Element {
         </Switch>
       </main>
       <AddHost />
+      <SearchHost />
       <Show when={commanding() && !locked()}>
         <Commands actions={actions()} onClose={() => setCommanding(false)} />
       </Show>

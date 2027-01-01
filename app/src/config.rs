@@ -20,7 +20,7 @@ use crate::settings::{
 };
 
 /// Keys, and the settings with the addresses they are sent to.
-const SENT: [(&str, &str); 1] = [("tmdb_key", "tmdb_url")];
+const SENT: [(&str, &str); 2] = [("tmdb_key", "tmdb_url"), ("torznab_key", "torznab_urls")];
 
 /// The settings given at the start, each with where: `flag` or `env`.
 pub type Fixed = BTreeMap<&'static str, (&'static str, Value)>;
@@ -342,9 +342,14 @@ impl<'a> Sources<'a> {
                 (_, "session" | "file", value) => value == Some(&Value::Null),
                 _ => true,
             };
+            // Of several addresses some may go without the key being typed.
+            let is_within = |old: &Value| match (to, old) {
+                (Value::Array(to), Value::Array(old)) => to.iter().all(|url| old.contains(url)),
+                _ => to == old,
+            };
             let is_known = known
                 .iter()
-                .any(|old| old[key] == *secret && old[address] == *to);
+                .any(|old| old[key] == *secret && is_within(&old[address]));
             if *secret != Value::Null && !is_typed && !is_given && !is_known {
                 let text = format!("{key} has to be typed again, as it would be sent there");
                 return Err(Invalid::new(address, text));
@@ -620,6 +625,13 @@ mod tests {
             change(&config, r#"{"cache":64}"#, &[]).await.unwrap();
             assert_eq!(about(&config, "tmdb_url"), "http://mirror file");
             change(&config, r#"{"tmdb_url":null}"#, &[]).await.unwrap();
+
+            let two = r#"{"torznab_urls":["http://a","http://b"],"torznab_key":"real"}"#;
+            change(&config, two, &[]).await.unwrap();
+            let more = r#"{"torznab_urls":["http://a","http://evil"]}"#;
+            refused(change(&config, more, &[]).await);
+            let fewer = r#"{"torznab_urls":["http://b"]}"#;
+            change(&config, fewer, &[]).await.unwrap();
         });
     }
 

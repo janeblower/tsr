@@ -46,6 +46,8 @@ services:
       TSR_TMDB_KEY:
       TSR_TMDB_URL:
       TSR_TMDB_IMAGE_URL:
+      TSR_TORZNAB_URLS:
+      TSR_TORZNAB_KEY:
       TSR_TRACKERS_URL:
       TSR_OWN_TRACKERS:
       TSR_LOG:

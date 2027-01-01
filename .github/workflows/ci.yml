@@ -179,7 +179,7 @@ jobs:
         run: "! helm template deploy/helm"
       - name: Refuses to show a key in the ConfigMap
         run: |
-          for key in s3_secret_key tmdb_key; do
+          for key in s3_secret_key tmdb_key torznab_key; do
             if helm template deploy/helm --set auth.accounts=user:password --set "config.$key=key"; then exit 1; fi
           done
       - name: Has the version of the program

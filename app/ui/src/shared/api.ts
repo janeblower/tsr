@@ -2,7 +2,7 @@ import { createSignal } from "solid-js";
 import type { Peer, Stats, TorrentDetails } from "../features/stats/types.ts";
 import { forget, keep, recall } from "./storage.ts";
 import { t, told as inWords } from "./text.ts";
-import type { Cache, Details, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed, Probe } from "./types.ts";
+import type { Cache, Details, Probe, Result, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed } from "./types.ts";
 
 const KEY = "tsr-auth";
 const TIMEOUT_MS = 15_000;
@@ -257,6 +257,10 @@ export async function findPosters(query: string, language: string): Promise<Arra
   );
   return (results || []).flatMap(({ poster_path }) => (poster_path ? [`${images}/t/p/w342${poster_path}`] : []));
 }
+
+/** What indexer number `indexer` of the settings finds. */
+export const searchIndexer = (indexer: number, query: string): Promise<Array<Result>> =>
+  ask(`/api/search?indexer=${indexer}&query=${encodeURIComponent(query)}`, { method: "GET", slow: true });
 
 export const getServerState = (): Promise<ServerState> => ask("/api/status", { method: "GET" });
 

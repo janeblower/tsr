@@ -11,6 +11,7 @@ use tsr_engine::{Bucket, Keys, Limits, Mode, Time};
 use tsr_wire::authority;
 use tsr_wire::json::Value;
 use tsr_wire::tracker::parse_list;
+use tsr_wire::url::Url;
 
 use crate::access::Accounts;
 use crate::file;
@@ -73,13 +74,15 @@ enum Kind {
     Port,
     Names,
     Trackers,
+    /// Of Torznab indexers.
+    Indexers,
 }
 
 const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 40] = [
+pub const KEYS: [Key; 42] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -122,6 +125,8 @@ pub const KEYS: [Key; 40] = [
     key("tmdb_key", Kind::Secret),
     key("tmdb_url", Kind::Endpoint),
     key("tmdb_image_url", Kind::Endpoint),
+    key("torznab_urls", Kind::Indexers),
+    key("torznab_key", Kind::Secret),
     key("log", Kind::Level),
 ];
 
@@ -173,7 +178,7 @@ impl Key {
     pub fn default(&self, values: &Values) -> Value {
         match self.name {
             "listen" => "127.0.0.1:8090".into(),
-            "hosts" => Value::Array(Vec::new()),
+            "hosts" | "torznab_urls" => Value::Array(Vec::new()),
             "cache" => 64.into(),
             "read_ahead" => 75.into(),
             "seconds_ahead" => 45.into(),
@@ -229,6 +234,11 @@ impl Key {
                 let list = list.map_err(|error| format!("{text}: {error}"))?;
                 let list = parse_list(&list);
                 Value::Array(list.iter().map(|url| url.as_str().into()).collect())
+            }
+            Kind::Indexers => {
+                let urls = text.split(|c: char| c == ',' || c.is_whitespace());
+                let urls = urls.filter(|url| !url.is_empty());
+                Value::Array(urls.map(Value::from).collect())
             }
             _ => text.into(),
         };
@@ -307,6 +317,14 @@ impl Key {
                 };
             }
             (Kind::Trackers, _) => "a list of URLs".to_string(),
+            (Kind::Indexers, Value::Array(urls)) => {
+                return match urls.iter().find(|url| !is_indexer(url)) {
+                    // Not shown: a key may have been pasted with it.
+                    Some(_) => Err("not the http URL of an indexer, without ? and #".to_string()),
+                    None => Ok(()),
+                };
+            }
+            (Kind::Indexers, _) => "a list of URLs".to_string(),
         };
         Err(format!("{} is not {expected}", shown(value)))
     }
@@ -366,6 +384,11 @@ fn is_tracker(url: &Value) -> bool {
     matches!(url, Value::String(url) if parse_list(url) == [url.as_str()])
 }
 
+fn is_indexer(url: &Value) -> bool {
+    let unwanted = |c: char| c == '?' || c == '#' || c.is_whitespace() || c.is_control();
+    matches!(url, Value::String(url) if Url::parse(url).is_ok() && !url.contains(unwanted))
+}
+
 fn number(values: &Values, name: &str) -> Option<u64> {
     match values.get(name) {
         Some(Value::Number(number)) => number.parse().ok(),
@@ -402,6 +425,9 @@ pub struct Settings {
     /// Of TMDB or a mirror of it, without a slash at the end.
     pub tmdb_url: String,
     pub tmdb_image_url: String,
+    /// Asked when the interface searches for torrents.
+    pub torznab_urls: Vec<String>,
+    torznab_key: String,
     pub log: Level,
 }
 
@@ -529,6 +555,8 @@ impl Settings {
             tmdb_key: owned("tmdb_key"),
             tmdb_url: owned("tmdb_url").trim_end_matches('/').to_string(),
             tmdb_image_url: owned("tmdb_image_url").trim_end_matches('/').to_string(),
+            torznab_urls: list("torznab_urls").unwrap_or_default(),
+            torznab_key: owned("torznab_key"),
             log: text("log").and_then(level).unwrap_or(Level::Info),
         })
     }
@@ -553,6 +581,11 @@ impl Settings {
     /// The key posters are looked for with; empty if nobody has given one.
     pub fn tmdb_key(&self) -> Result<String, Invalid> {
         read_secret("tmdb_key", &self.tmdb_key)
+    }
+
+    /// The key the indexers are asked with; empty if they want none.
+    pub fn torznab_key(&self) -> Result<String, Invalid> {
+        read_secret("torznab_key", &self.torznab_key)
     }
 
     pub fn accounts(&self) -> Result<Accounts, Invalid> {

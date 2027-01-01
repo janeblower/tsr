@@ -1,0 +1,27 @@
+.searching form {
+  display: flex;
+  gap: 0.6rem;
+}
+.searching form > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.searching ul {
+  padding: 0;
+  list-style: none;
+}
+.searching li {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.searching li div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.searching .title {
+  overflow-wrap: anywhere;
+}

@@ -29,8 +29,8 @@ type TextKey =
   | "s3_region"
   | "s3_prefix"
   | "s3_access_key";
-type HiddenKey = "auth" | "s3_secret_key" | "tmdb_key";
-type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "log";
+type HiddenKey = "auth" | "s3_secret_key" | "tmdb_key" | "torznab_key";
+type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "torznab_urls" | "log";
 
 const switches = () => [
   { value: false, label: t().off },
@@ -78,7 +78,8 @@ function textOf(name: SettingKey, value: Settings[SettingKey]): string {
   return [value, unitOf(name)].filter(Boolean).join(" ");
 }
 
-const isSecret = (name: SettingKey): boolean => name === "auth" || name === "s3_secret_key" || name === "tmdb_key";
+const isSecret = (name: SettingKey): boolean =>
+  name === "auth" || name === "s3_secret_key" || name === "tmdb_key" || name === "torznab_key";
 
 /** What sets it when the server starts, by its name; empty for a default. */
 export function originOf(form: Form, name: SettingKey): string {
@@ -343,7 +344,7 @@ const partsOf = (text: string, end: RegExp): Array<string> =>
     .filter(Boolean);
 
 /** A list as a text. As typed: the setting itself has no empty parts, and the next one starts empty. */
-function createList(form: Form, name: "hosts" | "trackers", end: RegExp, joint: string) {
+function createList(form: Form, name: "hosts" | "trackers" | "torznab_urls", end: RegExp, joint: string) {
   const [typed, setTyped] = createSignal("");
   const value = (): string => {
     const now = (form.now(name) || []).join(joint);
@@ -365,6 +366,23 @@ export function HostsRow(props: { form: Form }): JSX.Element {
         label={t().hosts}
         placeholder="tsr.example.com"
         describedby={wrongId("hosts")}
+        value={list.value()}
+        onValue={list.change}
+      />
+    </Row>
+  );
+}
+
+export function IndexersRow(props: { form: Form }): JSX.Element {
+  const list = createList(props.form, "torznab_urls", /[\s,]+/, "\n");
+  return (
+    <Row form={props.form} name="torznab_urls" long>
+      <TextArea
+        bare
+        label={t().torznab_urls}
+        describedby={wrongId("torznab_urls")}
+        placeholder="http://192.168.1.2:9117/api/v2.0/indexers/all/results/torznab/"
+        rows={3}
         value={list.value()}
         onValue={list.change}
       />
