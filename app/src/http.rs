@@ -25,7 +25,8 @@ const IDLE: Duration = Duration::from_secs(120);
 const STEP: Duration = Duration::from_secs(30);
 /// How long all of a body may take.
 const BODY: Duration = Duration::from_secs(60);
-/// How long a client may take to read an error before the connection is closed.
+/// How long a client may take to be told that nothing more will come, and then to read an error
+/// before the connection is closed.
 const LINGER: Duration = Duration::from_secs(1);
 /// After so many bytes without a pause others get their turn.
 const TURN: usize = 4 << 20;
@@ -230,7 +231,8 @@ impl Connection {
             // The rest of a body nobody read would pass for the next request.
             self.keep &= self.body == Unread::Length(0);
         }
-        self.socket.finish().await?;
+        // Over TLS this is written too, and a client that takes nothing would hold it up for good.
+        timeout(LINGER, self.socket.finish()).await??;
         // Closing at once would destroy the response while the client still sends.
         let drain = async {
             while self.socket.read().await.is_ok_and(|count| count > 0) {
