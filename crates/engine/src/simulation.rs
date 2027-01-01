@@ -634,6 +634,32 @@ fn a_peer_that_lets_us_in_again_is_asked_at_the_next_tick() {
     assert!(owed(&world) > 0);
 }
 
+/// A piece that is new to a peer is asked for at once. One it is known to have is not, even if it
+/// has refused that before: the two could go on forever, and so it waits for the next tick.
+#[test]
+fn a_piece_a_peer_names_again_is_no_news() {
+    let mut world = World::new(400, 4, 64, &[FAST]);
+    let pieces = world.info.pieces.len() as u32;
+    world.peers.get_mut(&0).unwrap().pieces = Pieces::default();
+    world.play(0);
+    assert_eq!(owed(&world), 0);
+    world.swarm().have(0, 0, pieces);
+    assert_eq!(owed(&world), 4);
+    let asked: Vec<_> = world.peers[&0].owes().collect();
+    for (index, _, begin) in asked {
+        let block = Block {
+            index,
+            begin,
+            length: BLOCK,
+        };
+        world.swarm().reject(0, &block);
+    }
+    world.swarm().have(0, 0, pieces);
+    assert_eq!(owed(&world), 0);
+    world.swarm().tick();
+    assert_eq!(owed(&world), 4);
+}
+
 /// A piece that is wrong is fetched again, and who was given some of it is told.
 #[test]
 fn wrong_pieces_are_fetched_again() {

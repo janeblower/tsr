@@ -89,11 +89,14 @@ impl Pieces {
         byte.is_some_and(|byte| byte << (piece % 8) & 0x80 != 0)
     }
 
-    /// Adds a piece of a torrent of `pieces`, which it is checked to be one of.
-    pub fn add(&mut self, piece: u32, pieces: u32) {
+    /// Adds a piece of a torrent of `pieces`, which it is checked to be one of. Says whether it
+    /// is new.
+    pub fn add(&mut self, piece: u32, pieces: u32) -> bool {
         self.bits.resize(pieces.div_ceil(8) as usize, 0);
-        self.count += u32::from(!self.has(piece));
+        let new = !self.has(piece);
+        self.count += u32::from(new);
         self.bits[piece as usize / 8] |= 0x80 >> (piece % 8);
+        new
     }
 
     pub fn count(&self) -> u32 {
@@ -816,12 +819,13 @@ impl Swarm<'_> {
         }
     }
 
-    /// Another piece a peer has.
+    /// Another piece a peer has. One it is known to have is no reason to look for a block: peers
+    /// can say so as often as they like.
     pub fn have(&mut self, id: PeerId, piece: u32, pieces: u32) {
         if let Some(peer) = self.peers.get_mut(&id) {
-            peer.pieces.add(piece, pieces);
+            let new = peer.pieces.add(piece, pieces);
             peer.refused.remove(&piece);
-            if peer.starved {
+            if new && peer.starved {
                 self.fill(id);
             }
         }
