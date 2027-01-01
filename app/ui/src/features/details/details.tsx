@@ -24,6 +24,7 @@ import { TorrentMenu } from "../torrents/menu.tsx";
 import { shortTitle } from "../torrents/title.ts";
 import type { Cache, Torrent, TorrentFile } from "../../shared/types.ts";
 import { LinkButton } from "../../shared/ui/button.tsx";
+import { copyAndTell } from "../../shared/ui/copy.ts";
 import type { MenuItem } from "../../shared/ui/menu.tsx";
 import { notifyError } from "../../shared/ui/notice.tsx";
 import { Poster } from "../../shared/ui/poster.tsx";
@@ -33,7 +34,7 @@ import { NearMap } from "./cache.tsx";
 import { FactsDialog } from "./facts.tsx";
 import { Files } from "./files.tsx";
 import type { Player } from "../player/media.ts";
-import { chosenPlayer, episodes, folders, playsHere, upNext } from "../player/media.ts";
+import { canWatch, choice, chosenPlayer, episodes, folders, listPlayers, offered, playsHere, upNext } from "../player/media.ts";
 import { readNames, shared, titleOf } from "./names.ts";
 import { Now } from "./now.tsx";
 import { FileDialog } from "../player/player.tsx";
@@ -123,7 +124,9 @@ export function Details(props: { hash: string }): JSX.Element {
   const playerOf = (file: TorrentFile): Player | undefined => chosenPlayer(streamUrl(props.hash, file), file.path, viewed().get(file.id));
   const play = (file: TorrentFile): void => {
     const player = playerOf(file);
-    if (player) {
+    if (choice() === "copy") {
+      void copyAndTell(streamUrl(props.hash, file));
+    } else if (player) {
       launch(player.href);
     } else {
       setOpened({ file, play: true });
@@ -152,6 +155,7 @@ export function Details(props: { hash: string }): JSX.Element {
       ...(watchable().length > 1 ? [titleOf(file, names().get(file.id), true)] : []),
       ...(time ? [t().from(clock(time))] : []),
       ...(player && player !== "app" ? [player] : []),
+      ...(choice() === "copy" ? [t().copyLink] : []),
     ].join(" · ");
   };
 
@@ -159,7 +163,16 @@ export function Details(props: { hash: string }): JSX.Element {
     const name = nameOf(torrent);
     const items: Array<MenuItem> = [{ label: t().facts, icon: "info", onSelect: () => setAsking(true) }];
     if (watchable().length > 0) {
-      items.push({ label: t().playlist, icon: "list", onSelect: () => save(playlistUrl(props.hash, name), `${name}.m3u`) });
+      items.push(
+        { label: t().playlist, icon: "list", onSelect: () => save(playlistUrl(props.hash, name), `${name}.m3u`) },
+        { label: t().copyPlaylist, icon: "link", onSelect: () => void copyAndTell(playlistUrl(props.hash, name)) },
+      );
+    }
+    if (watchable().length > 1) {
+      const list = watchable().map((file) => ({ url: streamUrl(props.hash, file), path: file.path }));
+      for (const player of offered(listPlayers(playlistUrl(props.hash, name), list, navigator.userAgent))) {
+        items.push({ label: t().allIn(player.name), icon: "external", onSelect: () => launch(player.href) });
+      }
     }
     if (viewed().size > 0) {
       if (watchable().length > 1) {
@@ -229,7 +242,7 @@ export function Details(props: { hash: string }): JSX.Element {
                   names={names()}
                   viewed={viewed()}
                   next={next()}
-                  playable={(file) => playsHere(file.path) || playerOf(file) !== undefined}
+                  playable={(file) => canWatch(file.path)}
                   onOpen={(file) => setOpened({ file, play: false })}
                   onPlay={play}
                   onMark={(file, seen) => void mark(file.id, seen)}
