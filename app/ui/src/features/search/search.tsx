@@ -24,6 +24,8 @@ const [found, setFound] = createSignal<ReadonlyArray<Result> | undefined>();
 const [problems, setProblems] = createSignal("");
 const [busy, setBusy] = createSignal(false);
 const [added, setAdded] = createSignal<ReadonlySet<string>>(new Set());
+/** What could not be added, and why: under the dialog a notice is not seen. */
+const [refused, setRefused] = createSignal<{ link: string; why: string } | undefined>();
 let latest = 0;
 
 export const openSearch = (): void => void setSearching(true);
@@ -80,6 +82,7 @@ async function add({ link, title }: Result): Promise<void> {
   const mark = (on: boolean): void =>
     void setAdded((before) => new Set(on ? [...before, link] : [...before].filter((other) => other !== link)));
   mark(true);
+  setRefused(undefined);
   try {
     const { hash } = await addTorrent(link, { title, category: "", poster: "" }, { save: true });
     notify(isListed(hash) ? torrentsText().already : torrentsText().addedCount(1));
@@ -87,7 +90,11 @@ async function add({ link, title }: Result): Promise<void> {
     setChanges((times) => times + 1);
   } catch (error) {
     mark(false);
-    notifyError(`${title}: ${errorMessage(error)}`);
+    if (searching()) {
+      setRefused({ link, why: errorMessage(error) });
+    } else {
+      notifyError(`${title}: ${errorMessage(error)}`);
+    }
   }
 }
 
@@ -125,6 +132,7 @@ function SearchDialog(): JSX.Element {
                           .filter(Boolean)
                           .join(" · ")}
                       </span>
+                      <ErrorNote text={refused()?.link === result.link ? refused()?.why || "" : ""} />
                     </div>
                     <IconButton
                       icon={added().has(result.link) ? "check" : "add"}
