@@ -3,5 +3,5 @@ name: tsr
 description: Streaming torrent server with the TorrServer API
 type: application
 # Both are the version of TSR, and appVersion is the tag of the image.
-version: 0.11.0
-appVersion: "0.11.0"
+version: 0.12.0-dancers.1
+appVersion: "0.12.0-dancers.1"
