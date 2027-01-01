@@ -1259,6 +1259,8 @@ fn peers_connect_to_the_port_trackers_are_told() {
             let mut reader = open(&engine, &hash, 0..LENGTH).await;
             read(&mut reader, &film, 0, LENGTH).await.unwrap();
             assert_eq!(engine.status(&hash).unwrap().peers.connected, 1);
+            // All it says of itself is an id of control characters.
+            assert_eq!(engine.peers()[0].client, "");
             // Those that come for something get it.
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();

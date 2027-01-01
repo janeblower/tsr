@@ -284,7 +284,7 @@ impl State {
                 let client = link.client.clone().unwrap_or_else(|| {
                     String::from_utf8_lossy(&link.peer_id[..8])
                         .trim_matches('-')
-                        .to_string()
+                        .replace(char::is_control, "")
                 });
                 peers.push(PeerStats {
                     hash: torrent.hash,
