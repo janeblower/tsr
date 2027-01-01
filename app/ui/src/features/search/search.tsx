@@ -2,6 +2,7 @@ import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { addTorrent, errorMessage, getSettings, locked, searchIndexer } from "../../shared/api.ts";
 import { size } from "../../shared/format.ts";
+import type { Result } from "../../shared/types.ts";
 import { Button, IconButton } from "../../shared/ui/button.tsx";
 import { Dialog } from "../../shared/ui/dialog.tsx";
 import { TextField } from "../../shared/ui/field.tsx";
@@ -9,8 +10,7 @@ import { notify, notifyError } from "../../shared/ui/notice.tsx";
 import { ErrorNote } from "../../shared/ui/status.tsx";
 import { expect, isListed, setChanges } from "../torrents/listed.ts";
 import { t as torrentsText } from "../torrents/text.ts";
-import type { Result } from "./results.ts";
-import { merge, toResult } from "./results.ts";
+import { merge } from "./results.ts";
 import { t } from "./text.ts";
 import "./search.css";
 
@@ -27,38 +27,6 @@ const [added, setAdded] = createSignal<ReadonlySet<string>>(new Set());
 let latest = 0;
 
 export const openSearch = (): void => void setSearching(true);
-
-function read(xml: string): Array<Result> {
-  const document = new DOMParser().parseFromString(xml, "text/xml");
-  const root = document.documentElement;
-  if (root.nodeName === "error") {
-    throw new Error(root.getAttribute("description") || t().noAnswer);
-  }
-  if (root.nodeName !== "rss") {
-    throw new Error(t().noAnswer);
-  }
-  return [...document.querySelectorAll("item")].flatMap((element) => {
-    const children = [...element.children];
-    const text = (name: string): string => children.find((child) => child.nodeName === name)?.textContent?.trim() ?? "";
-    const enclosure = children.find((child) => child.nodeName === "enclosure");
-    const attrs: Record<string, string> = {};
-    for (const child of children) {
-      if (child.localName === "attr") {
-        attrs[(child.getAttribute("name") ?? "").toLowerCase()] = child.getAttribute("value") ?? "";
-      }
-    }
-    const result = toResult({
-      title: text("title"),
-      link: text("link"),
-      size: text("size"),
-      url: enclosure?.getAttribute("url") ?? "",
-      length: enclosure?.getAttribute("length") ?? "",
-      indexer: text("jackettindexer") || text("prowlarrindexer"),
-      attrs,
-    });
-    return result ? [result] : [];
-  });
-}
 
 /** Asks all indexers at once, and shows what each answers as it comes. */
 async function search(): Promise<void> {
@@ -82,7 +50,7 @@ async function search(): Promise<void> {
     await Promise.all(
       indexers.map(async (_, number) => {
         try {
-          const more = read(await searchIndexer(number, wanted));
+          const more = await searchIndexer(number, wanted);
           if (mine === latest) {
             all = merge(all, more);
             setFound(all);
@@ -150,8 +118,8 @@ function SearchDialog(): JSX.Element {
                       <span class="muted">
                         {[
                           result.bytes ? size(result.bytes) : "",
-                          result.seeders === undefined ? "" : t().seeders(result.seeders),
-                          result.peers === undefined ? "" : t().peers(result.peers),
+                          result.seeders === null ? "" : t().seeders(result.seeders),
+                          result.peers === null ? "" : t().peers(result.peers),
                           result.indexer,
                         ]
                           .filter(Boolean)

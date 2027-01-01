@@ -66,6 +66,7 @@ pub struct App {
     pub stopping: Cell<bool>,
     /// The list of trackers at `trackers_url`, and what keeps it fresh.
     pub listed: RefCell<trackers::Listed>,
+    found: RefCell<search::Found>,
 }
 
 /// Why a request is not done: a status, and what is told with it.
@@ -111,6 +112,7 @@ impl App {
             announcer: RefCell::default(),
             stopping: Cell::new(false),
             listed: RefCell::default(),
+            found: RefCell::default(),
         });
         apply::apply(&app, &settings, ready);
         tokio::task::spawn_local(history::run(Rc::downgrade(&app)));

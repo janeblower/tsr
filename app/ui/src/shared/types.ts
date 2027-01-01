@@ -213,3 +213,14 @@ export type Probe = {
   streams?: Array<ProbeStream>;
   format?: { format_long_name?: string; duration?: string; bit_rate?: string };
 };
+
+/** A torrent found at an indexer. */
+export type Result = {
+  title: string;
+  /** What it is added by: a magnet, a hash, or a name only the server knows the address by. */
+  link: string;
+  bytes: number;
+  seeders: number | null;
+  peers: number | null;
+  indexer: string;
+};

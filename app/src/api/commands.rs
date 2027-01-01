@@ -58,6 +58,9 @@ pub async fn torrents(app: &App, request: &Request, body: &Value) -> Outcome<Opt
             if link.is_empty() {
                 return refuse(400, "link is empty");
             }
+            let Some(link) = app.found.borrow().link(link) else {
+                return refuse(404, "this was found too long ago: search again");
+            };
             let bad = |text| Refusal(400, text);
             let link = Link::parse(&link).map_err(bad)?;
             // Clients that have the word from a form send it as a text.
