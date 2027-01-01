@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, flush, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js";
 import { launch } from "../../app/nav.ts";
-import { baseName, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../../shared/api.ts";
+import { baseName, canProbe, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../../shared/api.ts";
 import { stateOf, troubleOf } from "../../shared/torrent.ts";
 import type { Torrent, TorrentFile } from "../../shared/types.ts";
 import { LinkButton } from "../../shared/ui/button.tsx";
@@ -15,6 +15,7 @@ import { notify, notifyError } from "../../shared/ui/notice.tsx";
 import { save } from "../../shared/ui/save.ts";
 import { ErrorNote } from "../../shared/ui/status.tsx";
 import { createInside, Inside } from "../details/inside.tsx";
+import { TracksDialog } from "../details/tracks-dialog.tsx";
 import { choice, kind, listPlayers, offered, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
 import { t } from "../details/text.ts";
@@ -78,6 +79,13 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
   const [answer, setAnswer] = createSignal<{ text: string; bad: boolean } | undefined>();
   const preloading = (): boolean => props.torrent.stat === 2;
   let actions: HTMLDivElement | undefined;
+  /** The file whose tracks are asked about. */
+  const [looking, setLooking] = createSignal<number | undefined>();
+  /** Without `ffprobe` there is nothing to ask. */
+  const [probes, setProbes] = createSignal(false);
+  onSettled(() => {
+    canProbe().then(setProbes, () => undefined);
+  });
 
   // Another button takes the place of the one that had the focus.
   createEffect(elsewhere, () => focusIfLost(actions), { defer: true });
@@ -133,6 +141,9 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
       if (!playing()) {
         items.push({ label: t().preload, icon: "download", disabled: preloading(), onSelect: () => void preload() });
       }
+    }
+    if (media() && probes()) {
+      items.push({ label: t().tracks, icon: "info", onSelect: () => setLooking(from.id) });
     }
     return items;
   };
@@ -237,6 +248,9 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
         </Show>
         <Menu label={t().other} items={more()} />
       </div>
+      <Show when={looking()} keyed>
+        {(id) => <TracksDialog hash={props.torrent.hash} file={id} onClose={() => setLooking(undefined)} />}
+      </Show>
       <Inside inside={inside} here={here() && failure() !== "wrongFormat"} />
     </Dialog>
   );

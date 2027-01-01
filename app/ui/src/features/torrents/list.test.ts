@@ -37,6 +37,10 @@ void test("the list is searched, filtered and sorted", () => {
   assert.equal(hashes({ category: "tv" }), "ab");
   assert.equal(hashes({ category: "" }), "d");
   assert.equal(hashes({ search: " 10 SHOW " }), "b");
+  assert.equal(hashes({ state: "unwatched" }), "cb");
+  // All are closed and have no poster.
+  assert.equal(hashes({ state: "active" }), "");
+  assert.equal(hashes({ state: "noPoster" }), "cabd");
 });
 
 void test("links are read line by line", () => {

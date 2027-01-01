@@ -334,3 +334,20 @@ button.track {
 .files[hidden] {
   display: none;
 }
+.details .bar .only {
+  margin-left: auto;
+}
+.tracks ul {
+  margin: 0.3rem 0 0.9rem;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.tracks li + li {
+  margin-top: 0.3rem;
+}
+.details .bar .only button {
+  width: auto;
+  padding: 0 0.8rem;
+  white-space: nowrap;
+}
