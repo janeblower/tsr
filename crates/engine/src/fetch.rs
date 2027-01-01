@@ -139,6 +139,12 @@ pub async fn resolve(host: &str, port: u16) -> io::Result<Vec<SocketAddr>> {
     let name = (host.to_owned(), port);
     let lookup = move || {
         let _turn = turn;
+        #[cfg(target_os = "linux")]
+        if name.0.parse::<std::net::IpAddr>().is_err()
+            && let Some(netd) = crate::netd::connect()
+        {
+            return crate::netd::lookup(netd, &name.0, name.1);
+        }
         Ok(name.to_socket_addrs()?.collect())
     };
     let begun = Instant::now();
