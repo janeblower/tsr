@@ -468,6 +468,9 @@ impl Shared {
             self.udp.changed.notify_waiters();
         }
         for torrent in state.torrents.values_mut() {
+            if limits.own_trackers != old.own_trackers {
+                torrent.retrack(self, &state.cache, limits.own_trackers);
+            }
             if !v6 {
                 let why = "IPv6 is off";
                 torrent.forget(&mut state.cache, now, SocketAddr::is_ipv6, why);
@@ -510,9 +513,10 @@ impl Shared {
     }
 
     pub fn set_trackers(self: &Rc<Shared>, trackers: Vec<String>) {
+        self.trackers.replace(trackers.clone());
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
-        for (&id, torrent) in &mut state.torrents {
+        for torrent in state.torrents.values_mut() {
             if torrent.is_private() {
                 continue;
             }
@@ -527,14 +531,10 @@ impl Shared {
                 if torrent.trackers.iter().any(|tracker| tracker.url == *url) {
                     continue;
                 }
-                let mut tracker = Tracker::new(url, Source::Retracker);
-                if torrent.joined {
-                    tracker.start(self, id);
-                }
-                torrent.trackers.push(tracker);
+                torrent.trackers.push(Tracker::new(url, Source::Retracker));
             }
+            torrent.retrack(self, &state.cache, state.limits.own_trackers);
         }
-        self.trackers.replace(trackers);
     }
 
     /// Runs the clock while a torrent is open.
@@ -743,9 +743,7 @@ impl Shared {
             return;
         }
         self.listen(state.limits.utp);
-        for tracker in &mut torrent.trackers {
-            tracker.start(self, id);
-        }
+        torrent.retrack(self, &state.cache, state.limits.own_trackers);
         if state.limits.dht {
             self.search(torrent);
         }
@@ -914,6 +912,8 @@ impl Shared {
                 tracker.stop(self, announce);
             }
         }
+        // Now it is known whether it is private.
+        torrent.retrack(self, &state.cache, state.limits.own_trackers);
         for link in torrent.links.values() {
             link.wake.notify_one();
         }
@@ -1411,6 +1411,29 @@ impl Tracker {
 }
 
 impl Torrent {
+    /// Starts and stops asking trackers, as it is now to be. Until the files of a magnet link are
+    /// known it may be private, and then its own trackers are the only way to it.
+    fn retrack(&mut self, shared: &Rc<Shared>, cache: &Cache, own: bool) {
+        if !self.joined {
+            return;
+        }
+        let public = self.info.as_ref().is_some_and(|info| !info.private);
+        let listed = shared.trackers.borrow();
+        let announce = self.announce(shared, cache);
+        let id = self.id;
+        for tracker in &mut self.trackers {
+            let asked = own
+                || !public
+                || tracker.source != Source::Tracker
+                || listed.contains(&tracker.url);
+            match (asked, tracker.task.is_some()) {
+                (true, false) => tracker.start(shared, id),
+                (false, true) => tracker.stop(shared, announce),
+                _ => {}
+            }
+        }
+    }
+
     /// Counts the seconds without wanted data and logs once why there is none.
     fn watch(&mut self, wanted: bool) {
         self.silent = match self.joined && wanted && self.rate == 0 {
@@ -2321,6 +2344,40 @@ pub mod tests {
                     .eq(urls.iter().copied())
             );
         }
+        shared.close(&mut shared.state.borrow_mut(), id);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn own_trackers_of_a_torrent_can_be_left_out() {
+        let (shared, id) = torrent();
+        shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
+        let own = "udp://own:1";
+        shared
+            .state
+            .borrow_mut()
+            .torrents
+            .get_mut(&id)
+            .unwrap()
+            .trackers = vec![Tracker::new(own, Source::Tracker)];
+        shared.join_swarm(&mut shared.state.borrow_mut(), id);
+        let asked = || {
+            let state = shared.state.borrow();
+            let trackers = state.torrents[&id].trackers.iter();
+            let asked = trackers.filter(|tracker| tracker.task.is_some());
+            asked.map(|tracker| tracker.url.clone()).collect::<Vec<_>>()
+        };
+        shared.configure(Limits {
+            own_trackers: false,
+            ..Limits::default()
+        });
+        assert!(asked().is_empty(), "{:?}", asked());
+        // One that is listed here too is asked all the same.
+        shared.set_trackers(vec![own.to_string()]);
+        assert_eq!(asked(), [own]);
+        shared.set_trackers(Vec::new());
+        assert!(asked().is_empty());
+        shared.configure(Limits::default());
+        assert_eq!(asked(), [own]);
         shared.close(&mut shared.state.borrow_mut(), id);
     }
 

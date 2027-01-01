@@ -112,6 +112,9 @@ pub struct Limits {
     pub ipv6: Mode,
     /// Where peers can connect to us, over TCP too. With 0 it is any port, and only over uTP.
     pub port: u16,
+    /// Ask the trackers a torrent names. Turned off, only those set here are asked about it,
+    /// unless it is private.
+    pub own_trackers: bool,
 }
 
 /// Seconds of a film, at the pace its player takes it.
@@ -155,6 +158,7 @@ impl Default for Limits {
             encryption_thread: false,
             ipv6: Mode::Auto,
             port: 0,
+            own_trackers: true,
         }
     }
 }

@@ -79,7 +79,7 @@ const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 36] = [
+pub const KEYS: [Key; 40] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -110,6 +110,8 @@ pub const KEYS: [Key; 36] = [
     key("encryption_thread", Kind::Switch),
     key("ipv6", Kind::Mode),
     key("trackers", Kind::Trackers),
+    key("trackers_url", Kind::Endpoint),
+    key("own_trackers", Kind::Switch),
     key("downloads", Kind::Folder),
     key("s3_endpoint", Kind::Endpoint),
     key("s3_region", Kind::Text),
@@ -118,6 +120,8 @@ pub const KEYS: [Key; 36] = [
     key("s3_access_key", Kind::Text),
     key("s3_secret_key", Kind::Secret),
     key("tmdb_key", Kind::Secret),
+    key("tmdb_url", Kind::Endpoint),
+    key("tmdb_image_url", Kind::Endpoint),
     key("log", Kind::Level),
 ];
 
@@ -182,7 +186,9 @@ impl Key {
             "no_auth" | "by_time" | "encryption_thread" => Value::Bool(false),
             "encryption" | "ipv6" => "auto".into(),
             "log" => "info".into(),
-            "dht" | "pex" | "utp" | "mdns" => Value::Bool(true),
+            "dht" | "pex" | "utp" | "mdns" | "own_trackers" => Value::Bool(true),
+            "tmdb_url" => "https://api.themoviedb.org".into(),
+            "tmdb_image_url" => "https://image.tmdb.org".into(),
             "mdns_name" => mdns::usual_name().as_str().into(),
             "downloads" => {
                 let program = std::env::current_exe().unwrap_or_default();
@@ -384,6 +390,8 @@ pub struct Settings {
     pub preload: u64,
     /// None: those built in.
     pub trackers: Option<Vec<String>>,
+    /// A list of more of them, fetched from time to time.
+    pub trackers_url: Option<String>,
     /// Where torrents are stored, from the root on.
     pub downloads: PathBuf,
     /// None: they cannot be stored in S3.
@@ -391,6 +399,9 @@ pub struct Settings {
     s3_access_key: String,
     s3_secret_key: String,
     tmdb_key: String,
+    /// Of TMDB or a mirror of it, without a slash at the end.
+    pub tmdb_url: String,
+    pub tmdb_image_url: String,
     pub log: Level,
 }
 
@@ -505,15 +516,19 @@ impl Settings {
                 encryption_thread: is("encryption_thread"),
                 ipv6: mode("ipv6"),
                 port: count("peer_port") as u16,
+                own_trackers: is("own_trackers"),
             },
             // More would push out what was fetched first.
             preload: (count("preload") << 20).min(cache),
             trackers: list("trackers"),
+            trackers_url: text("trackers_url").map(str::to_string),
             downloads,
             s3,
             s3_access_key: owned("s3_access_key"),
             s3_secret_key: owned("s3_secret_key"),
             tmdb_key: owned("tmdb_key"),
+            tmdb_url: owned("tmdb_url").trim_end_matches('/').to_string(),
+            tmdb_image_url: owned("tmdb_image_url").trim_end_matches('/').to_string(),
             log: text("log").and_then(level).unwrap_or(Level::Info),
         })
     }

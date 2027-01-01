@@ -56,6 +56,8 @@ Usage: tsr [OPTIONS]
                              has it; auto by default
   --trackers URL,URL         ask these trackers instead of the built-in ones about every torrent
                              that is not private; or a file with one URL per line
+  --trackers-url URL         a list of trackers to ask too, one per line; fetched twice a day
+  --own-trackers true|false  ask the trackers a torrent names; a private one always; true by default
   --downloads PATH           folder for downloaded torrents; downloads next to this program by
                              default
   --s3-endpoint URL          S3 server to download torrents to
@@ -67,6 +69,9 @@ Usage: tsr [OPTIONS]
                              processes
   --tmdb-key TEXT            API key of themoviedb.org, for the interface to find posters with;
                              @FILE reads it from a file
+  --tmdb-url URL             TMDB or a mirror of it, which gets the key; https://api.themoviedb.org
+                             by default
+  --tmdb-image-url URL       where posters are taken from; https://image.tmdb.org by default
   --dir PATH                 folder for the list of torrents; ./torrents by default
   --config FILE              file with settings; config.json in --dir by default
   --log error|warn|info|debug
