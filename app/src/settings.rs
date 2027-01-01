@@ -224,18 +224,13 @@ impl Key {
                 let names = names.filter(|name| !name.is_empty());
                 Value::Array(names.map(Value::from).collect())
             }
-            Kind::Trackers if text.contains("://") => {
-                let urls = text.split(|c: char| c == ',' || c.is_whitespace());
-                let urls = urls.filter(|url| !url.is_empty());
-                Value::Array(urls.map(Value::from).collect())
-            }
-            Kind::Trackers => {
+            Kind::Trackers if !text.contains("://") => {
                 let list = std::fs::read_to_string(text);
                 let list = list.map_err(|error| format!("{text}: {error}"))?;
                 let list = parse_list(&list);
                 Value::Array(list.iter().map(|url| url.as_str().into()).collect())
             }
-            Kind::Indexers => {
+            Kind::Trackers | Kind::Indexers => {
                 let urls = text.split(|c: char| c == ',' || c.is_whitespace());
                 let urls = urls.filter(|url| !url.is_empty());
                 Value::Array(urls.map(Value::from).collect())
