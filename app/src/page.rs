@@ -12,7 +12,7 @@ use crate::http::{Connection, Head};
 
 const PAGE: &str = include_str!("../ui/dist/index.html");
 /// Path, type and content.
-const FILES: [(&str, &str, &[u8]); 5] = [
+const FILES: [(&str, &str, &[u8]); 12] = [
     ("/", "text/html; charset=utf-8", PAGE.as_bytes()),
     (
         "/manifest.webmanifest",
@@ -30,6 +30,42 @@ const FILES: [(&str, &str, &[u8]); 5] = [
         "/dts.wasm",
         "application/wasm",
         include_bytes!("../sound/dts.wasm"),
+    ),
+    // Only asked for by who has turned the dancers on, by the height of a dancer in dots.
+    (
+        "/dancers/80.json",
+        "application/json",
+        include_bytes!("page/dancers/80.json"),
+    ),
+    (
+        "/dancers/120.json",
+        "application/json",
+        include_bytes!("page/dancers/120.json"),
+    ),
+    (
+        "/dancers/160.json",
+        "application/json",
+        include_bytes!("page/dancers/160.json"),
+    ),
+    (
+        "/dancers/200.json",
+        "application/json",
+        include_bytes!("page/dancers/200.json"),
+    ),
+    (
+        "/dancers/250.json",
+        "application/json",
+        include_bytes!("page/dancers/250.json"),
+    ),
+    (
+        "/dancers/320.json",
+        "application/json",
+        include_bytes!("page/dancers/320.json"),
+    ),
+    (
+        "/dancers/400.json",
+        "application/json",
+        include_bytes!("page/dancers/400.json"),
     ),
 ];
 
@@ -49,7 +85,7 @@ impl File {
 }
 
 pub struct Page {
-    files: [File; 5],
+    files: [File; FILES.len()],
     policy: String,
 }
 

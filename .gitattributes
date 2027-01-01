@@ -1,3 +1,5 @@
 app/tests/0.4.0/** -text
+# Pictures in text: nobody reads how they differ.
+app/src/page/dancers/*.json -text -diff linguist-generated
 # Git on Windows would give them line ends that break the build in Docker.
 *.sh text eol=lf
