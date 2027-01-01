@@ -4,6 +4,7 @@ import { findPosters, isApiError } from "../../shared/api.ts";
 import { lang } from "../../shared/i18n.ts";
 import { createAction } from "../../shared/state.ts";
 import { Button } from "../../shared/ui/button.tsx";
+import { Poster } from "../../shared/ui/poster.tsx";
 import { ErrorNote } from "../../shared/ui/status.tsx";
 import { t } from "./text.ts";
 
@@ -43,7 +44,7 @@ export function PosterSearch(props: PosterSearchProps): JSX.Element {
                     disabled={props.disabled}
                     onClick={() => props.onChoose(poster)}
                   >
-                    <img src={poster} alt="" loading="lazy" />
+                    <Poster src={poster} category="" />
                   </button>
                 </li>
               )}

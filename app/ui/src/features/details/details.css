@@ -17,7 +17,7 @@
   gap: 1rem 1.5rem;
   align-items: start;
 }
-.details .poster {
+.details .head .poster {
   grid-row: span 5;
   width: 11rem;
   aspect-ratio: 2 / 3;
@@ -260,7 +260,7 @@ button.track {
   .details h1 {
     font-size: 1.25rem;
   }
-  .details .poster {
+  .details .head .poster {
     grid-row: auto;
     width: 6rem;
   }

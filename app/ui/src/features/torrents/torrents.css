@@ -404,9 +404,6 @@ html:has(.picking) {
 .posters li button[aria-pressed="true"] {
   border-color: var(--accent);
 }
-.posters img {
-  display: block;
-  width: 100%;
+.posters .poster {
   height: 100%;
-  object-fit: cover;
 }
