@@ -165,6 +165,7 @@ async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, F
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
     use crate::stand::{Directory, Server, run};
 
