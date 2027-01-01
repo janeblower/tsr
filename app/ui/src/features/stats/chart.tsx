@@ -1,7 +1,8 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { clock, percent } from "../../shared/format.ts";
-import { Progress } from "../../shared/ui/status.tsx";
+import type { Fact } from "../../shared/ui/status.tsx";
+import { FactList, Progress } from "../../shared/ui/status.tsx";
 import { area, line, SAMPLES, slices } from "./math.ts";
 import type { Slice } from "./math.ts";
 import { t } from "./text.ts";
@@ -119,21 +120,11 @@ export function Bars(props: { title: string; counts: Record<string, number>; for
   );
 }
 
-/** Names with their numbers; what has no value is left out. */
-export function Facts(props: { title: string; items: ReadonlyArray<readonly [string, string | number | undefined]> }): JSX.Element {
+export function Facts(props: { title: string; items: ReadonlyArray<Fact> }): JSX.Element {
   return (
     <section class="card-box">
       <h3>{props.title}</h3>
-      <dl class="facts">
-        <For each={props.items.filter(([, value]) => value !== undefined && value !== "")} keyed={([name]) => name}>
-          {(item) => (
-            <div>
-              <dt>{item()[0]}</dt>
-              <dd>{item()[1]}</dd>
-            </div>
-          )}
-        </For>
-      </dl>
+      <FactList items={props.items} />
     </section>
   );
 }

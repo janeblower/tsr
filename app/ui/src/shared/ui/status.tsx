@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import type { Accessor } from "solid-js";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { speed } from "../format.ts";
 import type { Poll } from "../state.ts";
 import { t as common } from "../text.ts";
@@ -69,6 +69,24 @@ export function Loaded<T extends object>(props: { poll: Poll<T>; children: (data
         {(data) => props.children(data)}
       </Show>
     </>
+  );
+}
+
+export type Fact = readonly [name: string, value: string | number | undefined];
+
+/** Names with their values; what has none is left out. */
+export function FactList(props: { items: ReadonlyArray<Fact> }): JSX.Element {
+  return (
+    <dl class="facts">
+      <For each={props.items.filter(([, value]) => value !== undefined && value !== "")} keyed={([name]) => name}>
+        {(item) => (
+          <div>
+            <dt>{item()[0]}</dt>
+            <dd>{item()[1]}</dd>
+          </div>
+        )}
+      </For>
+    </dl>
   );
 }
 
