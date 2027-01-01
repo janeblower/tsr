@@ -199,8 +199,14 @@ impl Record {
             uploads.as_chunks::<2>().0.iter().filter_map(|pair| {
                 Some((number(pair[0])?.try_into().ok()?, text(pair[1].bytes()?)))
             });
+        let name = bytes("name").filter(|name| !name.is_empty()).map(text);
+        // It was given out here as one name. Any other is of a file put in the place of the
+        // notes, and leads to what is not ours.
+        if name.as_deref().is_some_and(|name| !names::is_top(name)) {
+            return Err("a name that leads elsewhere");
+        }
         let mut record = Record {
-            name: bytes("name").filter(|name| !name.is_empty()).map(text),
+            name,
             part: int("part").unwrap_or(0) as u64,
             saved: unpack(bytes("saved").ok_or("no list of what is stored")?),
             made: unpack(bytes("made").ok_or("no list of files")?),
@@ -1272,6 +1278,35 @@ mod tests {
         record.made[0] = true;
         assert_eq!(Record::parse(&bytes), Ok((record, 9, false)));
         assert!(Record::parse(b"").is_err() && Record::parse(b"de").is_err());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn notes_that_lead_out_of_the_folder_are_not_ours() {
+        let root = std::env::temp_dir().join(format!("tsr-notes-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let downloads = root.join("downloads");
+        fs::create_dir_all(&downloads).unwrap();
+        fs::write(root.join("theirs"), [1; 10]).unwrap();
+        // As if the torrent were stored whole in a file above the folder.
+        let mut record = Record {
+            saved: vec![true; 2],
+            made: vec![true],
+            ..Record::default()
+        };
+        for name in ["..", ".", "Show/..", "a/b", "a\\b", "../theirs"] {
+            record.name = Some(name.to_string());
+            assert!(Record::parse(&record.encode(10, true)).is_err(), "{name}");
+        }
+        fs::write(root.join("notes"), record.encode(10, true)).unwrap();
+
+        let info = show(&[("theirs", 10)]);
+        let place = Place::Folder(downloads.clone());
+        let storage = Storage::open(place, root.join("notes"), Rc::default()).unwrap();
+        let (_, saved, readable) = storage.prepare(&info, &[0; 20]).await.unwrap();
+        assert_eq!((saved, readable), (vec![false; 2], vec![false; 2]));
+        assert!(downloads.join("theirs").exists());
+        assert_eq!(fs::read(root.join("theirs")).unwrap(), [1; 10]);
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

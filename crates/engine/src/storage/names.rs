@@ -54,6 +54,11 @@ fn split(name: &str) -> (&str, &str) {
     }
 }
 
+/// Whether `name` is one that [`tops`] gives: a single name, which leads neither up nor down.
+pub fn is_top(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\\'])
+}
+
 fn last(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or_default()
 }
