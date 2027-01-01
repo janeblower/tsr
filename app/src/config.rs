@@ -164,6 +164,11 @@ impl Config {
         Value::Object(members)
     }
 
+    /// Tries the file again: on the first start its directory is made only after `open`.
+    pub fn look_again(&self) {
+        self.state.borrow_mut().writable = writable(&self.path);
+    }
+
     /// What the settings become once those of `reset` are again what the next start would make them
     /// and `changes` are made, a `null` being as if nobody had set it.
     pub fn draft(&self, changes: &[(String, Value)], reset: &[String]) -> Result<Draft, Failure> {
@@ -515,6 +520,24 @@ mod tests {
         let values = parse(bytes).unwrap();
         assert_eq!((values.len(), &values["cache"]), (12, &96.into()));
         assert_eq!(encode(&values), bytes);
+    }
+
+    #[test]
+    fn a_directory_made_at_the_start_can_keep_the_settings() {
+        crate::stand::run(async {
+            let directory = crate::stand::Directory::new();
+            let new = directory.0.join("torrents");
+            let path = new.display().to_string();
+            let flags = ["--mdns", "false", "--listen", "127.0.0.1:0", "--dir", &path];
+            let flags = flags.into_iter().map(Into::into);
+            let Ok(crate::options::Command::Run(options)) = crate::options::parse(flags, |_| None)
+            else {
+                panic!("the flags are refused");
+            };
+            let app = crate::api::App::open(&new, Config::open(options).unwrap()).unwrap();
+            let document = app.config.document();
+            assert_eq!(document.get("writable"), Some(&Value::Bool(true)));
+        });
     }
 
     #[test]
