@@ -107,8 +107,16 @@ fn engine(app: &App, page: &mut Page) {
     let usage = engine.usage();
     let it = engine.network();
     page.gauge("tsr_cache_bytes", "Pieces in memory.", usage.held);
-    page.gauge("tsr_cache_limit_bytes", "Most of them.", usage.limit);
-    page.gauge("tsr_cache_readers", "Readers.", it.cache.readers);
+    page.gauge(
+        "tsr_cache_limit_bytes",
+        "Most that pieces in memory may take.",
+        usage.limit,
+    );
+    page.gauge(
+        "tsr_cache_readers",
+        "Open readers of files.",
+        it.cache.readers,
+    );
     page.counter(
         "tsr_downloaded_bytes_total",
         "Received from peers.",
@@ -172,36 +180,68 @@ fn engine(app: &App, page: &mut Page) {
         dials.encrypted,
     );
     page.gauge("tsr_dht_nodes", "Nodes of the DHT known.", it.dht.nodes);
-    page.gauge("tsr_dht_searches", "Searches going on.", it.dht.searches);
-    page.counter("tsr_dht_queries_total", "Questions asked.", it.dht.queries);
-    page.counter("tsr_dht_answers_total", "Answers got.", it.dht.answers);
+    page.gauge(
+        "tsr_dht_searches",
+        "Searches in the DHT going on.",
+        it.dht.searches,
+    );
+    page.counter(
+        "tsr_dht_queries_total",
+        "Questions asked in the DHT.",
+        it.dht.queries,
+    );
+    page.counter(
+        "tsr_dht_answers_total",
+        "Answers got from the DHT.",
+        it.dht.answers,
+    );
     page.gauge(
         "tsr_utp_connections",
         "uTP connections.",
         it.utp_connections,
     );
-    page.gauge("tsr_utp_buffer_bytes", "Their buffers.", it.utp_memory);
+    page.gauge(
+        "tsr_utp_buffer_bytes",
+        "Buffers of uTP connections.",
+        it.utp_memory,
+    );
     page.gauge("tsr_announces", "Trackers asked now.", it.announcing);
-    page.gauge("tsr_cache_slabs", "Blocks of 1 MiB taken.", it.cache.slabs);
+    page.gauge(
+        "tsr_cache_slabs",
+        "Blocks of 1 MiB taken for pieces.",
+        it.cache.slabs,
+    );
     page.gauge(
         "tsr_pieces_unjudged",
-        "Waiting for a check.",
+        "Pieces waiting for a check.",
         it.cache.unjudged,
     );
     let (ordered, done) = it.cache.batches;
     page.counter(
         "tsr_hasher_batches_total",
-        "Handed to the hashing thread.",
+        "Batches handed to the hashing thread.",
         ordered,
     );
-    page.counter("tsr_hasher_batches_done_total", "Done by it.", done);
+    page.counter(
+        "tsr_hasher_batches_done_total",
+        "Batches the hashing thread has done.",
+        done,
+    );
     let limits = app.config.settings().limits;
     // No sample where there is no limit.
     if let Some(limit) = limits.download {
-        page.gauge("tsr_download_limit_bytes_per_second", "Limit.", limit);
+        page.gauge(
+            "tsr_download_limit_bytes_per_second",
+            "Limit of receiving.",
+            limit,
+        );
     }
     if let Some(limit) = limits.upload {
-        page.gauge("tsr_upload_limit_bytes_per_second", "Limit.", limit);
+        page.gauge(
+            "tsr_upload_limit_bytes_per_second",
+            "Limit of sending.",
+            limit,
+        );
     }
     page.gauge(
         "tsr_torrent_connections_limit",
@@ -266,9 +306,12 @@ fn torrents(app: &App, page: &mut Page) {
         "Speed of sending.",
         &|at| Some(open[at].1.upload_rate),
     );
-    family("tsr_torrent_cache_bytes", "gauge", "In memory.", &|at| {
-        open[at].2.as_ref().map(|it| it.held)
-    });
+    family(
+        "tsr_torrent_cache_bytes",
+        "gauge",
+        "Its pieces in memory.",
+        &|at| open[at].2.as_ref().map(|it| it.held),
+    );
     family(
         "tsr_torrent_downloaded_bytes_total",
         "counter",
@@ -333,18 +376,20 @@ fn trackers<'a>(torrents: impl Iterator<Item = &'a TorrentStats>, page: &mut Pag
         let samples = samples.filter_map(|(labels, tracker)| Some((labels.clone(), of(tracker)?)));
         page.labelled(name, "gauge", help, samples);
     };
-    family("tsr_tracker_up", "1 if it has answered.", |it| {
+    family("tsr_tracker_up", "1 if the tracker has answered.", |it| {
         Some(u64::from(it.answered && it.error.is_none()))
     });
-    family("tsr_tracker_peers", "Peers it named.", |it| {
+    family("tsr_tracker_peers", "Peers the tracker named.", |it| {
         Some(it.peers as u64)
     });
-    family("tsr_tracker_seeds", "Seeds it counts.", |it| {
+    family("tsr_tracker_seeds", "Seeds the tracker counts.", |it| {
         it.seeds.map(u64::from)
     });
-    family("tsr_tracker_leechers", "Leechers it counts.", |it| {
-        it.leechers.map(u64::from)
-    });
+    family(
+        "tsr_tracker_leechers",
+        "Leechers the tracker counts.",
+        |it| it.leechers.map(u64::from),
+    );
 }
 
 fn http(app: &App, page: &mut Page) {
@@ -378,7 +423,7 @@ fn http(app: &App, page: &mut Page) {
     );
     page.counter(
         "tsr_http_denied_total",
-        "Without or with a wrong password.",
+        "Requests without or with a wrong password.",
         it.denied,
     );
     page.counter(
