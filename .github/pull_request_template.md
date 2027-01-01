@@ -1,7 +1,12 @@
-What and why:
+<!-- Опишите своими словами, без ИИ. Лучше на русском, можно на английском. Правила: CONTRIBUTING.md -->
 
-Checked with:
+Что меняется и зачем:
 
-- [ ] `cargo test --workspace --locked` and `cargo clippy --workspace --all-targets --locked -- -D warnings`
-- [ ] `pnpm check` and `pnpm build` in `app/ui` (if the interface changed)
-- [ ] a test that fails without the change (for a fix)
+Как проверено:
+
+- [ ] `cargo test --workspace --locked` и `cargo clippy --workspace --all-targets --locked -- -D warnings`
+- [ ] `pnpm check` и `pnpm build` в `app/ui` (если менялся интерфейс)
+- [ ] тест, который без изменения падает (для исправления)
+- [ ] размер программы до и после (для новой зависимости или заметной функции)
+
+<!-- Если заметную часть кода написал ИИ, упомяните это, пожалуйста. Это просьба, а не требование. -->
