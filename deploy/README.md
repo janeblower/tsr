@@ -30,6 +30,16 @@ docker compose up -d      # готовый образ; собрать свой: 
   ```yaml
   services: { tsr: { volumes: ["/srv/video:/data/downloads"] } }
   ```
+- **[Сведения о дорожках](../docs/clients.md#сведения-о-дорожках).** Нужен `ffprobe`, собранный статически: библиотек в образе
+  нет. Такой, на 150 МБ, есть в образе `mwader/static-ffmpeg`. Возьмите его оттуда и подключите в `compose.override.yaml`:
+
+  ```sh
+  docker create --name ffmpeg mwader/static-ffmpeg && docker cp ffmpeg:/ffprobe . && docker rm ffmpeg
+  ```
+
+  ```yaml
+  services: { tsr: { volumes: ["./ffprobe:/ffprobe:ro"] } }
+  ```
 - **Собрать образ отдельно:** `docker build -t tsr .` в корне репозитория. Rust и Node не нужны, нужен BuildKit: он включён в
   Docker с версии 23.
 
