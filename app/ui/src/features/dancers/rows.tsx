@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { Button } from "../../shared/ui/button.tsx";
-import { copyAndTell } from "../../shared/ui/copy.ts";
+import { CopyButton } from "../../shared/ui/copy-button.tsx";
 import { Choices, NumberField, Select } from "../../shared/ui/field.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Line } from "../settings/rows.tsx";
@@ -197,7 +197,7 @@ export function DancerRows(): JSX.Element {
         />
         <For each={WHO}>{(who) => <Moves who={who} />}</For>
         <div class="leave bar">
-          <Button onClick={() => void copyAndTell(numbers())}>{t().copy}</Button>
+          <CopyButton text={numbers()}>{t().copy}</CopyButton>
           <Button onClick={usual}>{t().usual}</Button>
         </div>
       </Show>
