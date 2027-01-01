@@ -70,18 +70,18 @@ pub fn tops(info: &Info, hash: &[u8; 20]) -> [String; 2] {
     [name, second]
 }
 
-/// Where each file goes, below `top`. No two are the same even where case is not told apart, and
-/// none is in the place of a folder of another.
-pub fn paths(info: &Info, top: &str) -> Vec<String> {
-    if info.files.len() == 1 {
-        return vec![top.to_string()];
-    }
+/// Where each file goes, below `top`, and how many folders there are by then. No two are the same
+/// even where case is not told apart, and none is in the place of a folder of another.
+pub fn paths(info: &Info, top: &str) -> impl Iterator<Item = (String, usize)> {
     // What is taken is known by the folder it is in and its name there. By whole paths a deep
     // one would be kept again for each of its folders, which is megabytes for a single file.
     let (mut files, mut folders) = (BTreeSet::new(), BTreeMap::new());
-    let mut paths = Vec::with_capacity(info.files.len());
-    for (at, file) in info.files.iter().enumerate() {
+    let single = info.files.len() == 1;
+    info.files.iter().enumerate().map(move |(at, file)| {
         let mut path = top.to_string();
+        if single {
+            return (path, 0);
+        }
         let mut folder = 0;
         let mut parts = file.path.split('/').peekable();
         while let Some(part) = parts.next() {
@@ -107,9 +107,8 @@ pub fn paths(info: &Info, top: &str) -> Vec<String> {
                 folder = *folders.entry(key).or_insert(next);
             }
         }
-        paths.push(path);
-    }
-    paths
+        (path, folders.len())
+    })
 }
 
 #[cfg(test)]
@@ -131,6 +130,11 @@ mod tests {
             files: files.iter().map(file).collect(),
             private: false,
         }
+    }
+
+    fn laid(files: &[&str]) -> Vec<String> {
+        let info = info("Top", files);
+        paths(&info, "Top").map(|(path, _)| path).collect()
     }
 
     #[test]
@@ -169,7 +173,7 @@ mod tests {
     #[test]
     fn no_two_files_share_a_place() {
         let files = ["a", "A", "a/b", "c/d", "c", "e?", "e*", "5 c"];
-        let paths = paths(&info("Top", &files), "Top");
+        let paths = laid(&files);
         let expected = [
             "Top/a",
             "Top/1 A",
@@ -186,7 +190,7 @@ mod tests {
     #[test]
     fn folders_of_one_name_in_different_places_are_different() {
         let files = ["a/x/f", "b/x/f", "B/X/F", "b/x", "a/x/g/f", "x", "x/f"];
-        let paths = paths(&info("Top", &files), "Top");
+        let paths = laid(&files);
         let expected = [
             "Top/a/x/f",
             "Top/b/x/f",

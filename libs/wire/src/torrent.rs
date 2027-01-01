@@ -1,7 +1,5 @@
 //! Torrent files and their info dictionaries, version 1 (BEP 3, 12, 27).
 
-use std::collections::BTreeMap;
-
 use sha1::{Digest, Sha1};
 
 use crate::bencode::{self, Dict, Value};
@@ -12,8 +10,6 @@ pub const MAX_SIZE: usize = 10 << 20;
 pub const BLOCK: u32 = 16 << 10;
 const MAX_PIECE: u32 = 128 << 20;
 const MAX_FILES: usize = 100_000;
-/// The most folders its files are in. Each is made on the disk, even for a file of no bytes.
-const MAX_FOLDERS: usize = MAX_FILES;
 /// The most bytes the path of a file takes, and the name of the torrent.
 const MAX_PATH: usize = 4096;
 /// The most trackers taken from one source.
@@ -139,17 +135,14 @@ fn read_info(info: Dict<'_>) -> Result<Info, &'static str> {
             });
         }
         Some(list) => {
-            let mut folders = BTreeMap::new();
             for file in list.list().ok_or("malformed file list")?.iter() {
                 let file = file.dict().ok_or("malformed file list")?;
                 if files.len() == MAX_FILES {
                     return Err("too many files");
                 }
                 let size = file_length(file)?;
-                let path = path(file)?;
-                enter(&mut folders, &path)?;
                 files.push(File {
-                    path,
+                    path: path(file)?,
                     offset: length,
                     length: size,
                 });
@@ -205,24 +198,6 @@ fn path(file: Dict<'_>) -> Result<String, &'static str> {
         }
     }
     Ok(path)
-}
-
-/// Counts the folders on the way to a file. Each is known by the one it is in and by its name: a
-/// long path is not kept whole for every folder of it.
-fn enter(folders: &mut BTreeMap<(usize, String), usize>, path: &str) -> Result<(), &'static str> {
-    let mut parts = path.split('/').peekable();
-    let mut folder = 0;
-    while let Some(part) = parts.next() {
-        if parts.peek().is_none() {
-            break;
-        }
-        let next = folders.len() + 1;
-        folder = *folders.entry((folder, part.to_string())).or_insert(next);
-    }
-    match folders.len() > MAX_FOLDERS {
-        true => Err("too many folders"),
-        false => Ok(()),
-    }
 }
 
 /// `name` as one component of a path. It ends up in HTTP headers, playlists and players that
@@ -432,21 +407,6 @@ mod tests {
         ] {
             assert!(Info::parse(&bytes).is_err(), "{case}");
         }
-        // Two folders to a file, none of them shared.
-        let apart = |count: usize| {
-            let file = |at| {
-                let (one, other) = (format!("a{at}"), format!("b{at}"));
-                let length = if at == 0 { 40_000 } else { 0 };
-                let (one, other) = (
-                    format!("{}:{one}", one.len()),
-                    format!("{}:{other}", other.len()),
-                );
-                format!("d6:lengthi{length}e4:pathl{one}{other}1:cee")
-            };
-            Info::parse(&files(&(0..count).map(file).collect::<String>()))
-        };
-        assert!(apart(MAX_FOLDERS / 2).is_ok());
-        assert_eq!(apart(MAX_FOLDERS / 2 + 1).err(), Some("too many folders"));
         let good = info(good, 40_000, 16384);
         for end in 0..good.len() {
             assert!(Info::parse(&good[..end]).is_err(), "cut at {end}");
