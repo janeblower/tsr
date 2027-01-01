@@ -172,6 +172,8 @@ export type TorrentDetails = {
   piece_length?: number;
   preload?: { planned: number; given: number; running: boolean };
   storage?: { path: string; stored: number; whole: boolean; error?: string };
+  /** Seconds between two values of the history. */
+  period: number;
   history: History;
   engine?: {
     open: boolean;

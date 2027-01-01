@@ -99,7 +99,7 @@ function Trackers(props: { trackers: ReadonlyArray<Tracker> }): JSX.Element {
   );
 }
 
-function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
+function Details(props: { data: TorrentDetails }): JSX.Element {
   const engine = (): TorrentDetails["engine"] => props.data.engine;
   const history = (name: string): Array<number> => props.data.history[name] ?? [];
   const length = (): number => props.data.size || 1;
@@ -136,15 +136,20 @@ function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
       <div class="charts">
         <Chart
           title={t().speeds}
-          period={props.period}
+          period={props.data.period}
           format={speed}
           series={[
             { name: t().download, values: history("download") },
             { name: t().upload, values: history("upload") },
           ]}
         />
-        <Chart title={t().peerCount} period={props.period} format={String} series={[{ name: t().peerCount, values: history("peers") }]} />
-        <Chart title={t().buffer} period={props.period} format={size} series={[{ name: t().buffer, values: history("buffer") }]} />
+        <Chart
+          title={t().peerCount}
+          period={props.data.period}
+          format={String}
+          series={[{ name: t().peerCount, values: history("peers") }]}
+        />
+        <Chart title={t().buffer} period={props.data.period} format={size} series={[{ name: t().buffer, values: history("buffer") }]} />
       </div>
       <div class="boxes">
         <Show when={progress().length > 0}>
@@ -256,7 +261,7 @@ function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
   );
 }
 
-export function OneTorrent(props: { hash: string; period: number }): JSX.Element {
+export function OneTorrent(props: { hash: string }): JSX.Element {
   const poll = createPoll(() => getTorrentStats(props.hash), { every: 2000 });
   const [map, setMap] = createSignal(false);
   return (
@@ -273,7 +278,7 @@ export function OneTorrent(props: { hash: string; period: number }): JSX.Element
         {(data) => (
           <>
             <h2>{data().title || data().name || props.hash}</h2>
-            <Details data={data()} period={props.period} />
+            <Details data={data()} />
           </>
         )}
       </Loaded>

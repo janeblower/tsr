@@ -12,9 +12,35 @@ import { Cache, Network, System } from "./system.tsx";
 import { t } from "./text.ts";
 import { OneTorrent, Torrents } from "./torrents.tsx";
 
-export function Statistics(props: { tab: StatsTab; hash?: string }): JSX.Element {
-  // The list of peers asks for itself.
+/** The tabs that show one answer. It tells of everything, so it is asked for only while one of them is open. */
+function Live(props: { tab: StatsTab }): JSX.Element {
   const poll = createPoll(getStats, { every: 2000 });
+  return (
+    <Loaded poll={poll}>
+      {(stats) => (
+        <Switch>
+          <Match when={props.tab === "overview"}>
+            <Overview stats={stats()} />
+          </Match>
+          <Match when={props.tab === "torrents"}>
+            <Torrents stats={stats()} />
+          </Match>
+          <Match when={props.tab === "network"}>
+            <Network stats={stats()} />
+          </Match>
+          <Match when={props.tab === "cache"}>
+            <Cache stats={stats()} />
+          </Match>
+          <Match when={props.tab === "server"}>
+            <System stats={stats()} />
+          </Match>
+        </Switch>
+      )}
+    </Loaded>
+  );
+}
+
+export function Statistics(props: { tab: StatsTab; hash?: string }): JSX.Element {
   createEffect(
     () => t().title,
     (title) => {
@@ -38,30 +64,10 @@ export function Statistics(props: { tab: StatsTab; hash?: string }): JSX.Element
           <Peers />
         </Match>
         <Match when={props.hash} keyed>
-          {(hash) => <OneTorrent hash={hash} period={poll.data()?.period ?? 5} />}
+          {(hash) => <OneTorrent hash={hash} />}
         </Match>
         <Match when={true}>
-          <Loaded poll={poll}>
-            {(stats) => (
-              <Switch>
-                <Match when={props.tab === "overview"}>
-                  <Overview stats={stats()} />
-                </Match>
-                <Match when={props.tab === "torrents"}>
-                  <Torrents stats={stats()} />
-                </Match>
-                <Match when={props.tab === "network"}>
-                  <Network stats={stats()} />
-                </Match>
-                <Match when={props.tab === "cache"}>
-                  <Cache stats={stats()} />
-                </Match>
-                <Match when={props.tab === "server"}>
-                  <System stats={stats()} />
-                </Match>
-              </Switch>
-            )}
-          </Loaded>
+          <Live tab={props.tab} />
         </Match>
       </Switch>
     </div>

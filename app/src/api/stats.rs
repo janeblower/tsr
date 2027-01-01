@@ -413,6 +413,7 @@ pub fn torrent(app: &App, hash: &str) -> Option<Value> {
             ),
             ("preload", preload.unwrap_or(Value::Null)),
             ("storage", storage.unwrap_or(Value::Null)),
+            ("period", number(PERIOD)),
             ("history", series(TORRENT, history.torrents.get(&hash))),
             ("engine", details.map_or(Value::Null, |it| live(&it))),
         ])
@@ -559,6 +560,7 @@ mod tests {
             }
             let hash = hex(&hash);
             let one = told(&server, &format!("/api/stats/torrent/{hash}")).await;
+            assert_eq!(number(&one, "period"), PERIOD);
             let engine = one.get("engine").unwrap();
             assert!(number(engine.get("tally").unwrap(), "verified") > 0);
             assert_eq!(number(engine.get("addresses").unwrap(), "connected"), 1);
