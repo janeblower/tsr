@@ -1,5 +1,6 @@
-# A `v*` tag builds everything and makes a draft release: publish it by hand, after the CI of the tag
-# has passed. The image gets the version at once and `latest` when the release is published.
+# A `v*` tag builds everything and makes a draft release: publish it by hand, after CI has passed for the
+# commit. If it has not run there, for a tag off master or after a newer push, start it by hand on the
+# tag. The image gets the version at once and `latest` when the release is published.
 
 name: Release
 
