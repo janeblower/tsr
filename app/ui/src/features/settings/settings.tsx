@@ -211,6 +211,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
           trackers: t().trackersForm,
           s3_bucket: t().s3_bucketForm,
           tmdb_url: t().keyAgain,
+          torznab_urls: t().keyAgain,
         };
         refuse({ [key]: forms[key] ?? t().refused(error.message) });
         return;
