@@ -16,8 +16,10 @@ use tsr_wire::magnet::parse_hash;
 use super::{App, error, raw};
 use crate::http::{Connection, Head};
 
-/// FFprobe processes at once, like TorrServer.
+/// FFprobe processes at once.
 pub const SLOTS: usize = 4;
+/// How long a request may wait for one of them to end.
+const PATIENCE: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = Duration::from_secs(60);
 /// One socket read, in microseconds: stock ffprobe waits forever on a silent one.
 const RW_TIMEOUT: &str = "30000000";
@@ -112,10 +114,10 @@ enum Failure {
 
 /// Reads the file through the server's own `/play`, as TorrServer does.
 async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, Failure> {
+    let Ok(Ok(_slot)) = timeout(PATIENCE, slots.acquire()).await else {
+        return Err(Failure::Busy);
+    };
     let work = async {
-        let Ok(_slot) = slots.acquire().await else {
-            return Err(Failure::Busy);
-        };
         let mut command = Command::new(binary);
         command
             .args(["-v", "error", "-max_alloc", "67108864"])
@@ -228,6 +230,9 @@ mod tests {
             );
             let error = probe(&bad, "http://127.0.0.1:1/play/x/1", &slots).await;
             assert!(matches!(error, Err(Failure::Status(text)) if text == "no such stream"));
+            tokio::time::pause();
+            let error = probe(&good, "http://127.0.0.1:1/play/x/1", &Semaphore::new(0)).await;
+            assert!(matches!(error, Err(Failure::Busy)));
         });
     }
 }
