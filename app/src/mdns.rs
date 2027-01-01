@@ -271,9 +271,10 @@ impl Changes {
 /// A network this machine is in.
 #[derive(PartialEq)]
 struct Network {
-    /// By which the system knows the interface.
-    index: u32,
+    /// Of the interface.
     name: String,
+    /// The number of the interface, for IPv6. Android does not tell it without root.
+    index: Option<u32>,
     /// With the length of the prefix that all of the network share.
     addresses: Vec<(IpAddr, u8)>,
 }
@@ -326,8 +327,8 @@ struct Announcement {
     /// Of the name, more than 1 if others have it.
     number: u32,
     links: Vec<Link>,
-    /// The networks it was said of that nothing can be announced there. 0 is all of them.
-    failed: BTreeSet<u32>,
+    /// The networks it was said of that nothing can be announced there. "" is all of them.
+    failed: BTreeSet<String>,
 }
 
 impl Announcement {
@@ -336,7 +337,7 @@ impl Announcement {
         let interfaces = match if_addrs::get_if_addrs() {
             Ok(interfaces) => interfaces,
             Err(error) => {
-                if self.failed.insert(0) {
+                if self.failed.insert(String::new()) {
                     tsr_engine::warning!(
                         "mdns: cannot announce the server: no list of networks: {error}"
                     );
@@ -352,7 +353,7 @@ impl Announcement {
             }
             let known = old
                 .iter()
-                .position(|link| link.network.index == network.index);
+                .position(|link| link.network.name == network.name);
             let known = known.map(|at| old.swap_remove(at));
             let mut link = match known {
                 Some(link) if link.network == network => link,
@@ -363,8 +364,8 @@ impl Announcement {
                         responder: known.map_or(Responder::new(now), |link| link.responder),
                     },
                     Err(error) => {
-                        if self.failed.insert(network.index) {
-                            let name = network.name;
+                        let name = network.name;
+                        if self.failed.insert(name.clone()) {
                             tsr_engine::warning!(
                                 "mdns: cannot announce the server at {name}: {error}"
                             );
@@ -373,7 +374,7 @@ impl Announcement {
                     }
                 },
             };
-            self.failed.remove(&link.network.index);
+            self.failed.remove(&link.network.name);
             if let Some(farewell) = link.responder.replace(records, now) {
                 link.send(&farewell);
             }
@@ -381,9 +382,9 @@ impl Announcement {
         }
         old.iter().for_each(Link::leave);
         if !self.links.is_empty() {
-            self.failed.remove(&0);
+            self.failed.remove("");
         } else if self.failed.is_empty() {
-            self.failed.insert(0);
+            self.failed.insert(String::new());
             tsr_engine::info!(
                 "mdns: not announced: no network has an address the server answers at"
             );
@@ -480,29 +481,34 @@ fn networks(interfaces: Vec<Interface>) -> Vec<Network> {
     let mut networks = Vec::<Network>::new();
     // It may have an address that others know, but there is nobody in it.
     let own = interfaces.iter().find(|it| it.is_loopback());
-    let own = own.and_then(|it| it.index);
+    let own = own.map(|it| system_name(&it.name).to_string());
     for interface in interfaces {
-        let Interface { name, index, .. } = &interface;
-        let Some(index) = *index else {
-            continue;
-        };
-        if interface.index == own || interface.is_p2p || cfg!(unix) && is_virtual(name) {
+        let name = system_name(&interface.name);
+        if own.as_deref() == Some(name) || interface.is_p2p || cfg!(unix) && is_virtual(name) {
             continue;
         }
         let address = match &interface.addr {
             IfAddr::V4(it) => (IpAddr::from(it.ip), it.prefixlen),
             IfAddr::V6(it) => (IpAddr::from(it.ip), it.prefixlen),
         };
-        match networks.iter_mut().find(|known| known.index == index) {
+        match networks.iter_mut().find(|known| known.name == name) {
             Some(known) => known.addresses.push(address),
             None => networks.push(Network {
-                index,
-                name: interface.name,
+                name: name.to_string(),
+                index: interface.index,
                 addresses: vec![address],
             }),
         }
     }
     networks
+}
+
+/// Linux may call further addresses of `eth0` `eth0:1`.
+fn system_name(name: &str) -> &str {
+    match name.split_once(':') {
+        Some((name, _)) if cfg!(target_os = "linux") => name,
+        _ => name,
+    }
 }
 
 fn is_virtual(name: &str) -> bool {
@@ -561,7 +567,8 @@ fn open_v4(ip: Ipv4Addr) -> io::Result<(UdpSocket, SocketAddr)> {
     share(socket, (at, PORT).into(), (GROUP, PORT).into())
 }
 
-fn open_v6(index: u32) -> io::Result<(UdpSocket, SocketAddr)> {
+fn open_v6(index: Option<u32>) -> io::Result<(UdpSocket, SocketAddr)> {
+    let index = index.ok_or_else(|| io::Error::other("IPv6 needs the number of the interface"))?;
     let socket = Socket::new(Domain::IPV6, Type::DGRAM, None)?;
     let all = SocketAddrV6::new(GROUP_V6, PORT, 0, index).into();
     let at = match cfg!(all(unix, not(target_vendor = "apple"))) {
@@ -640,8 +647,8 @@ mod tests {
     fn only_neighbours_are_answered() {
         let link = Link {
             network: Network {
-                index: 1,
                 name: "lan0".to_string(),
+                index: None,
                 addresses: ["10.0.0.1", "fd00::1"]
                     .map(|ip| (ip.parse().unwrap(), 24))
                     .into(),
@@ -660,6 +667,37 @@ mod tests {
         ] {
             assert_eq!(link.is_near(ip.parse().unwrap()), is_near, "{ip}");
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn networks_are_known_without_numbers() {
+        use if_addrs::{IfOperStatus, Ifv4Addr};
+        let interface = |name: &str, ip: &str| Interface {
+            name: name.to_string(),
+            addr: IfAddr::V4(Ifv4Addr {
+                ip: ip.parse().unwrap(),
+                netmask: Ipv4Addr::new(255, 255, 255, 0),
+                prefixlen: 24,
+                broadcast: None,
+            }),
+            index: None,
+            oper_status: IfOperStatus::Up,
+            is_p2p: false,
+            mac_addr: None,
+        };
+        let found = networks(vec![
+            interface("lo", "127.0.0.1"),
+            interface("lo", "10.9.9.9"),
+            interface("eth0", "10.0.0.1"),
+            interface("eth0:1", "10.0.1.1"),
+            interface("wlan0", "10.0.2.1"),
+        ]);
+        let found: Vec<_> = found
+            .iter()
+            .map(|it| (it.name.as_str(), it.addresses.len()))
+            .collect();
+        assert_eq!(found, [("eth0", 2), ("wlan0", 1)]);
     }
 
     #[test]
