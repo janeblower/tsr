@@ -126,7 +126,8 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     for path in sys.argv[1:]:
         try:
-            name, data = package(Path(path).read_bytes(), version)
+            # DSM knows nothing of pre-releases.
+            name, data = package(Path(path).read_bytes(), version.partition("-")[0])
         except (OSError, ValueError) as error:
             sys.exit(f"{path}: {error}")
         file = out / f"tsr-synology-{name}-{version}.spk"
