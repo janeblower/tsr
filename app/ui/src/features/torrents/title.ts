@@ -99,3 +99,10 @@ export function labels(torrents: ReadonlyArray<Torrent>): Map<string, Label> {
   }
   return found;
 }
+
+/** What TMDB may know a torrent by: its title up to the season or the year. */
+export function searchTitle(name: string): string {
+  const title = shortTitle(name);
+  // Not at the very start: `1917` and `2012` are films.
+  return title.replace(/(?<=\S)\s+\(?(S\d+|(19|20)\d\d)\b.*$/i, "").trim();
+}

@@ -377,3 +377,36 @@ html:has(.picking) {
     display: none;
   }
 }
+
+/* Under the picture and the fields beside it, over their whole width. */
+.posters {
+  grid-column: 1 / -1;
+}
+.posters ul {
+  display: flex;
+  gap: 0.5rem;
+  margin: 0.6rem 0 0;
+  padding: 0.2rem;
+  overflow-x: auto;
+  list-style: none;
+}
+.posters li button {
+  display: block;
+  width: 5.5rem;
+  padding: 0;
+  overflow: hidden;
+  background: var(--sunk);
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+  aspect-ratio: 2 / 3;
+}
+.posters li button[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+.posters img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}

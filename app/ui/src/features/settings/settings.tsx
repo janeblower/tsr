@@ -47,7 +47,7 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
   },
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
-  { name: "server", icon: "pulse", keys: ["log"] },
+  { name: "server", icon: "pulse", keys: ["tmdb_key", "log"] },
 ];
 
 /** The sections. On a phone they are one line that scrolls. */
@@ -289,6 +289,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="key" />
           </Match>
           <Match when={tab() === "server"}>
+            <HiddenRow form={form} name="tmdb_key" />
             <Server form={form} onSignOut={props.onSignOut} />
           </Match>
         </Switch>

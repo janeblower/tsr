@@ -19,6 +19,7 @@ const given = (writable: boolean): SettingsDocument => ({
       : { value: 500, default: null, source: "session", config: { value: null, source: "file" } },
     auth: { value: "***", default: null, source: "session", config: { source: "env" } },
     s3_secret_key: { value: "***", default: null, source: "session", config: { source: "default" } },
+    tmdb_key: plain(null),
     connections: plain(50),
     peer_port: plain(0),
     listen: plain("127.0.0.1:8090"),

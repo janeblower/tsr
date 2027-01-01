@@ -26,7 +26,7 @@ type TextKey =
   | "s3_region"
   | "s3_prefix"
   | "s3_access_key";
-type HiddenKey = "auth" | "s3_secret_key";
+type HiddenKey = "auth" | "s3_secret_key" | "tmdb_key";
 type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "log";
 
 const switches = () => [
@@ -75,7 +75,7 @@ function textOf(name: SettingKey, value: Settings[SettingKey]): string {
   return [value, unitOf(name)].filter(Boolean).join(" ");
 }
 
-const isSecret = (name: SettingKey): boolean => name === "auth" || name === "s3_secret_key";
+const isSecret = (name: SettingKey): boolean => name === "auth" || name === "s3_secret_key" || name === "tmdb_key";
 
 /** What sets it when the server starts, by its name; empty for a default. */
 export function originOf(form: Form, name: SettingKey): string {
