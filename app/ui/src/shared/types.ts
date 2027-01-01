@@ -126,8 +126,12 @@ export type Settings = {
   encryption_thread: boolean;
   ipv6: Mode;
   trackers: Array<string> | null;
+  trackers_url: string | null;
+  own_trackers: boolean;
   downloads: string;
   s3_endpoint: string | null;
+  tmdb_url: string;
+  tmdb_image_url: string;
   s3_region: string | null;
   s3_bucket: string | null;
   s3_prefix: string | null;

@@ -43,12 +43,14 @@ const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<S
       "ipv6",
       "encryption",
       "encryption_thread",
+      "own_trackers",
       "trackers",
+      "trackers_url",
     ],
   },
   { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
   { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
-  { name: "server", icon: "pulse", keys: ["tmdb_key", "log"] },
+  { name: "server", icon: "pulse", keys: ["tmdb_key", "tmdb_url", "tmdb_image_url", "log"] },
 ];
 
 /** The sections. On a phone they are one line that scrolls. */
@@ -254,7 +256,9 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <ChoiceRow form={form} name="ipv6" />
             <ChoiceRow form={form} name="encryption" />
             <ChoiceRow form={form} name="encryption_thread" />
+            <ChoiceRow form={form} name="own_trackers" />
             <TrackersRow form={form} />
+            <TextRow form={form} name="trackers_url" />
           </Match>
           <Match when={tab() === "downloading" && !inside()}>
             <TextRow form={form} name="downloads" />
@@ -292,6 +296,8 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
           </Match>
           <Match when={tab() === "server"}>
             <HiddenRow form={form} name="tmdb_key" />
+            <TextRow form={form} name="tmdb_url" />
+            <TextRow form={form} name="tmdb_image_url" />
             <Server form={form} onSignOut={props.onSignOut} />
           </Match>
         </Switch>
