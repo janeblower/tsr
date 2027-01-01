@@ -194,7 +194,7 @@ export function Details(props: { hash: string }): JSX.Element {
       <Loaded poll={poll}>
         {(torrent) => (
           <>
-            <div class="hall">
+            <div class={["hall", { danced: dancers().on }]}>
               <header class="head">
                 <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
                 <div class="about">

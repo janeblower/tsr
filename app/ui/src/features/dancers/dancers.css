@@ -14,13 +14,19 @@
 
 /* On the page of a torrent she stands at its right edge, on the line over the files. */
 .details .hall {
+  /* How far she reaches under it: there may be buttons on that line. */
+  --under: 3rem;
   position: relative;
+}
+/* A TV set without :has keeps her above the buttons, be they there or not. */
+.details .hall:not(:has(+ section .only)) {
+  --under: 5.6rem;
 }
 .details .hall .dancers {
   --tall: 32rem;
   position: absolute;
   right: -3.75rem;
-  bottom: -5.6rem;
+  bottom: calc(0rem - var(--under));
   width: 20rem;
   height: var(--tall);
 }
@@ -28,23 +34,16 @@
   width: auto;
   height: 100%;
 }
-.details .hall:has(.dancers) .head {
-  min-height: 20.75rem;
+.details .hall.danced .head {
+  min-height: calc(26.35rem - var(--under));
   padding-right: 16.5rem;
-}
-/* There are buttons on that line. */
-.details .hall:has(+ section .only) .dancers {
-  bottom: -3rem;
-}
-.details .hall:has(.dancers):has(+ section .only) .head {
-  min-height: 23.35rem;
 }
 /* No room beside the page. */
 @media (max-width: 1040px) {
   .details .hall .dancers {
     right: -1rem;
   }
-  .details .hall:has(.dancers) .head {
+  .details .hall.danced .head {
     padding-right: 18rem;
   }
 }
@@ -55,7 +54,7 @@
     height: 17rem;
     margin-top: 1rem;
   }
-  .details .hall:has(.dancers) .head {
+  .details .hall.danced .head {
     min-height: 0;
     padding-right: 0;
   }
