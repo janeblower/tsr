@@ -2389,6 +2389,19 @@ pub mod tests {
     }
 
     #[tokio::test(flavor = "local")]
+    async fn a_tracker_that_cannot_be_asked_says_why() {
+        let (shared, id) = torrent();
+        let url = "wss://a";
+        if let Some(torrent) = shared.state.borrow_mut().torrents.get_mut(&id) {
+            torrent.trackers = vec![Tracker::new(url, Source::Tracker)];
+        }
+        announce::run(Rc::clone(&shared), id, url.to_string(), Source::Tracker).await;
+        let report = &shared.state.borrow().torrents[&id].trackers[0].report;
+        let error = report.error.as_deref();
+        assert_eq!(error, Some("unsupported protocol scheme \"wss\""));
+    }
+
+    #[tokio::test(flavor = "local")]
     async fn we_call_ourselves_only_once() {
         let (shared, id) = torrent();
         shared.open(&mut shared.state.borrow_mut(), id, Instant::now());

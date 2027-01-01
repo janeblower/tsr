@@ -69,6 +69,11 @@ pub async fn run(shared: Rc<Shared>, id: TorrentId, url: String, source: Source)
         Ok(Tracker::Http(url) | Tracker::Udp(url)) => url.host,
         Err(error) => {
             crate::debug!("tracker {url}: cannot be asked: {error}");
+            if let Some(torrent) = shared.state.borrow_mut().torrents.get_mut(&id)
+                && let Some(tracker) = torrent.tracker(&url)
+            {
+                tracker.report.error = Some(error);
+            }
             return;
         }
     };
@@ -117,7 +122,6 @@ pub async fn run(shared: Rc<Shared>, id: TorrentId, url: String, source: Source)
                 crate::debug!("tracker {hash} {url}: peers: {count}, in {took}, next in {wait} s");
                 wait
             }
-            Err(error) if error.kind() == ErrorKind::Unsupported => return,
             Err(error) => {
                 let refused = error.kind() == ErrorKind::InvalidData;
                 let error = without_key(&error.to_string(), &url);
