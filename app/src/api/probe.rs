@@ -62,7 +62,7 @@ pub async fn answer(app: &App, to: &mut Connection, rest: &str) -> io::Result<()
         hex(&hash),
         number
     );
-    match probe(&binary, &url, &app.probes).await {
+    match to.wait(probe(&binary, &url, &app.probes)).await? {
         Ok(stdout) => {
             let Ok(text) = String::from_utf8(stdout) else {
                 return error(to, 502, "ffprobe returned invalid JSON").await;
