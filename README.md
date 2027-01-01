@@ -44,6 +44,7 @@ docker run -d --name tsr -p 8090:8090 -v tsr:/data -e TSR_AUTH=имя:парол
 - [Быстродействие](docs/performance.md): сравнение с другими серверами
 - [Ограничения](docs/limits.md)
 - [Сборка](docs/building.md)
+- [Как помочь проекту](CONTRIBUTING.md)
 
 ## Лицензия
 
