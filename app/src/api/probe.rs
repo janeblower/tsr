@@ -136,6 +136,8 @@ async fn probe(binary: &Path, url: &str, slots: &Semaphore) -> Result<Vec<u8>, F
                 "json",
             ])
             .arg(url)
+            // A proxy would be asked even for this machine.
+            .env_remove("http_proxy")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
