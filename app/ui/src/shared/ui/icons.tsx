@@ -7,6 +7,7 @@ const PATHS = {
   alert: "M12 4 2.8 20h18.4zM12 10v4M12 17h.01",
   back: "M19 12H5M11 6l-6 6 6 6",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  circle: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16z",
   close: "M6 6l12 12M18 6 6 18",
   copy: "M9 9h11v11H9zM5 15H4V4h11v1",
   down: "M6 9l6 6 6-6",

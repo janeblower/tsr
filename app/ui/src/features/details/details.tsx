@@ -80,7 +80,7 @@ export function Details(props: { hash: string }): JSX.Element {
     },
     (name) => {
       if (name) {
-        document.title = `${name} · TSR`;
+        document.title = `${shortTitle(name)} · TSR`;
       }
     },
   );
