@@ -268,3 +268,66 @@
 .player.touch .offer > span {
   display: none;
 }
+
+/* What is inside a file, under the film. */
+.inside {
+  display: grid;
+  gap: 0.5rem;
+}
+.tracks h4 {
+  margin: 0.7rem 0.75rem 0.1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+.tracks li {
+  border-bottom: 1px solid var(--line);
+}
+.track {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1rem;
+  width: 100%;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+}
+button.track {
+  position: relative;
+  padding-left: 2.6rem;
+  cursor: pointer;
+}
+.track .icon {
+  position: absolute;
+  left: 0.75rem;
+  color: var(--accent);
+}
+.track[aria-pressed="false"] .icon {
+  visibility: hidden;
+}
+@media (hover: hover) {
+  button.track:hover {
+    background: var(--sunk);
+  }
+}
+.tracks bdi {
+  flex: 1;
+  min-width: 60%;
+  overflow-wrap: anywhere;
+}
+.tracks .unheard {
+  flex-basis: 100%;
+  color: var(--warn);
+  font-size: 0.85rem;
+}
+.probed ul {
+  margin: 0.3rem 0 0.9rem;
+  overflow-wrap: anywhere;
+}
+.probed li + li {
+  margin-top: 0.3rem;
+}

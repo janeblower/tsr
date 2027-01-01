@@ -17,11 +17,11 @@ import { ErrorNote } from "../../shared/ui/status.tsx";
 import { kind } from "../../shared/files.ts";
 import { t as common } from "../../shared/text.ts";
 import { callOf } from "../../shared/names.ts";
-import { createInside, Inside } from "../details/inside.tsx";
-import { TracksDialog } from "../details/tracks-dialog.tsx";
+import { createInside, Inside } from "./inside.tsx";
+import { TracksDialog } from "./tracks-dialog.tsx";
 import { choice, listPlayers, offered, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
-import { t } from "../details/text.ts";
+import { t } from "./text.ts";
 import type { Lack } from "./video.tsx";
 import { Video } from "./video.tsx";
 

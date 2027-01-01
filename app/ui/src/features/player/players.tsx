@@ -7,7 +7,7 @@ import { Menu } from "../../shared/ui/menu.tsx";
 import { t as common } from "../../shared/text.ts";
 import type { Player } from "./media.ts";
 import { choice, chosenPlayer, choosePlayer, offered, players } from "./media.ts";
-import { t } from "../details/text.ts";
+import { t } from "./text.ts";
 
 const opens = (name: Player["name"]): string => (name === "app" ? t().openInApp : t().openIn(name));
 

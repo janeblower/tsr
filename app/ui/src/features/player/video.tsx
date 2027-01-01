@@ -16,8 +16,8 @@ import { kind } from "../../shared/files.ts";
 import { callOf } from "../../shared/names.ts";
 import { resumeAt } from "./media.ts";
 import { openEmbedded } from "./embedded.ts";
-import type { InsideOf } from "../details/inside.tsx";
-import { labelOf } from "../details/inside.tsx";
+import type { InsideOf } from "./inside.tsx";
+import { labelOf } from "./inside.tsx";
 import type { Read } from "./media-info.ts";
 import type { Command } from "./playback.ts";
 import { commandOf, loadedTo, nearEnd, otherSpeed, SPEEDS } from "./playback.ts";
@@ -26,7 +26,7 @@ import type { Film, Source } from "./sound.ts";
 import { playSound } from "./sound.ts";
 import type { Subtitles } from "./subtitles.ts";
 import { loadSubtitles } from "./subtitles.ts";
-import { t } from "../details/text.ts";
+import { t } from "./text.ts";
 
 /** How often the place is kept while a film goes on, in seconds. */
 const KEEP = 15;
