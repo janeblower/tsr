@@ -9,7 +9,7 @@ use std::time::Duration;
 use tsr_engine::fetch::Fetched;
 use tsr_wire::json::Value;
 use tsr_wire::url::Url;
-use tsr_wire::xml::{attribute, tags, unescape};
+use tsr_wire::xml::{attribute, tags, text};
 
 use super::{App, error, json, outside};
 use crate::http::Connection;
@@ -56,7 +56,6 @@ impl Found {
 
 /// What an `item` of a Torznab answer says; None if there is nothing to add it by.
 fn result(item: &str, found: &mut Found) -> Option<Value> {
-    let text = |name| tags(item, name).next().and_then(|(_, it)| unescape(it));
     let attributes = tags(item, "torznab:attr").chain(tags(item, "newznab:attr"));
     let attributes: Vec<_> = attributes
         .filter_map(|(it, _)| Some((attribute(it, "name")?, attribute(it, "value")?)))
@@ -69,13 +68,13 @@ fn result(item: &str, found: &mut Found) -> Option<Value> {
     let enclosure = tags(item, "enclosure").next().map(|(it, _)| it);
     let of_file = |name| enclosure.and_then(|it| attribute(it, name));
     let count = |text: Option<String>| text?.trim().parse::<u64>().ok();
-    let title = text("title").filter(|it| !it.trim().is_empty())?;
+    let title = text(item, "title").filter(|it| !it.trim().is_empty())?;
     let starts = |text: &str, with: &str| {
         let start = text.get(..with.len());
         start.is_some_and(|start| start.eq_ignore_ascii_case(with))
     };
     // A magnet needs no key. A file is next: of a private tracker a bare hash finds nobody.
-    let links = [attr("magneturl"), of_file("url"), text("link")];
+    let links = [attr("magneturl"), of_file("url"), text(item, "link")];
     let link = links.into_iter().flatten().find_map(|link| {
         let link = link.trim();
         if starts(link, "magnet:") {
@@ -86,10 +85,10 @@ fn result(item: &str, found: &mut Found) -> Option<Value> {
     });
     let is_hash = |it: &String| it.len() == 40 && it.bytes().all(|it| it.is_ascii_hexdigit());
     let link = link.or_else(|| attr("infohash").filter(is_hash))?;
-    let size = count(text("size")).or_else(|| count(attr("size")));
+    let size = count(text(item, "size")).or_else(|| count(attr("size")));
     let size = size.or_else(|| count(of_file("length")));
     let peers = count(attr("leechers")).or_else(|| count(attr("peers")));
-    let indexer = text("jackettindexer").or_else(|| text("prowlarrindexer"));
+    let indexer = text(item, "jackettindexer").or_else(|| text(item, "prowlarrindexer"));
     let number = |it: Option<u64>| it.map_or(Value::Null, Value::from);
     let members = [
         ("title", title.trim().into()),

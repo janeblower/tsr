@@ -1,17 +1,5 @@
 //! What the answers of S3 and of Torznab take of XML: elements and attributes, by their names.
 
-/// The insides of all elements of this name, one after another.
-pub fn elements<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
-    let (open, close) = (format!("<{name}>"), format!("</{name}>"));
-    let mut rest = xml;
-    std::iter::from_fn(move || {
-        let (_, inside) = rest.split_once(&open)?;
-        let (inside, after) = inside.split_once(&close)?;
-        rest = after;
-        Some(inside)
-    })
-}
-
 /// The attributes and the insides of all elements of this name, which may have attributes.
 pub fn tags<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = (&'a str, &'a str)> {
     let (open, close) = (format!("<{name}"), format!("</{name}>"));
@@ -61,7 +49,7 @@ pub fn attribute(attributes: &str, name: &str) -> Option<String> {
 
 /// The text of the first element of this name.
 pub fn text(xml: &str, name: &str) -> Option<String> {
-    unescape(elements(xml, name).next()?)
+    unescape(tags(xml, name).next()?.1)
 }
 
 /// The text an inside of an element stands for.
@@ -110,8 +98,8 @@ mod tests {
     fn elements_are_found_and_their_texts_read() {
         let xml = "<?xml version=\"1.0\"?><List xmlns=\"a\"><Part><PartNumber>1</PartNumber>\
                    <ETag>&#34;a&quot;</ETag></Part><Part><ETag>&#x3c;&lt;b</ETag></Part></List>";
-        let tags: Vec<_> = elements(xml, "Part")
-            .map(|part| text(part, "ETag"))
+        let tags: Vec<_> = tags(xml, "Part")
+            .map(|(_, part)| text(part, "ETag"))
             .collect();
         assert_eq!(tags, [Some("\"a\"".to_string()), Some("<<b".to_string())]);
         assert_eq!(text(xml, "PartNumber").as_deref(), Some("1"));

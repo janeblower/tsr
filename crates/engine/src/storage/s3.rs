@@ -335,9 +335,9 @@ impl Bucket {
         let (head, answer) = self.ask(keys, "GET", "", &query, None, STEP).await?;
         match head.status {
             // The list is sorted: the object itself comes before longer names.
-            200 => Ok(xml::elements(&answer, "Contents")
+            200 => Ok(xml::tags(&answer, "Contents")
                 .next()
-                .is_some_and(|first| {
+                .is_some_and(|(_, first)| {
                     name.ends_with('/') || xml::text(first, "Key") == Some(self.key(name))
                 })),
             status => Err(failure(status, &answer)),
@@ -368,7 +368,7 @@ impl Bucket {
                 return Err(failure(head.status, &answer));
             }
             let number = |xml: &str, name| xml::text(xml, name)?.parse::<u64>().ok();
-            for part in xml::elements(&answer, "Part") {
+            for (_, part) in xml::tags(&answer, "Part") {
                 parts.extend((|| {
                     Some(Part {
                         number: number(part, "PartNumber")?.try_into().ok()?,
