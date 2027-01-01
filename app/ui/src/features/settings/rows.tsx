@@ -8,7 +8,7 @@ import { cameByKeys, focusable } from "../../shared/ui/focus.ts";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Lines } from "../../shared/ui/lines.tsx";
 import type { Form } from "./form.ts";
-import { errors, HIDDEN, isFixed, sourceAtStart } from "./form.ts";
+import { errors, HIDDEN, isFixed, SECRETS, sourceAtStart } from "./form.ts";
 import { t } from "./text.ts";
 
 type NumberKey = "cache" | "preload" | "connections" | "peer_port" | "disconnect_timeout" | "download_limit" | "upload_limit";
@@ -29,7 +29,7 @@ type TextKey =
   | "s3_region"
   | "s3_prefix"
   | "s3_access_key";
-type HiddenKey = "auth" | "s3_secret_key" | "tmdb_key" | "torznab_key";
+type HiddenKey = (typeof SECRETS)[number];
 type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "torznab_urls" | "log";
 
 const switches = () => [
@@ -78,8 +78,7 @@ function textOf(name: SettingKey, value: Settings[SettingKey]): string {
   return [value, unitOf(name)].filter(Boolean).join(" ");
 }
 
-const isSecret = (name: SettingKey): boolean =>
-  name === "auth" || name === "s3_secret_key" || name === "tmdb_key" || name === "torznab_key";
+const isSecret = (name: SettingKey): boolean => SECRETS.some((secret) => secret === name);
 
 /** What sets it when the server starts, by its name; empty for a default. */
 export function originOf(form: Form, name: SettingKey): string {

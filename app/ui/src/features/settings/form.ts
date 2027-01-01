@@ -45,6 +45,9 @@ export function settle(sent: SettingsChange): void {
 const isKey = (name: string, sent: SettingsChange): name is SettingKey => name in sent;
 export const keysOf = (sent: SettingsChange): Array<SettingKey> => Object.keys(sent).filter((name) => isKey(name, sent));
 
+/** What the server never tells, only whether it is there. */
+export const SECRETS = ["auth", "s3_secret_key", "tmdb_key", "torznab_key"] as const;
+
 /** What the server says instead of a password. */
 export const HIDDEN = "***";
 
@@ -78,6 +81,8 @@ export function createForm(document: () => SettingsDocument): Form {
       ...all,
       auth: withHidden(all.auth),
       s3_secret_key: withHidden(all.s3_secret_key),
+      tmdb_key: withHidden(all.tmdb_key),
+      torznab_key: withHidden(all.torznab_key),
       preload: { ...all.preload, value, default: half },
     };
   };
