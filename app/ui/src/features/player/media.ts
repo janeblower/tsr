@@ -239,6 +239,9 @@ export const choice = (): Choice => {
 export const chosenPlayer = (url: string, path: string, time?: number): Player | undefined =>
   players(url, path, navigator.userAgent, time).find((player) => player.name === choice());
 
+/** Whether there is a way to watch a file at once: none for what is no film or music, even where watching only copies. */
+export const canWatch = (path: string): boolean => kind(path) !== "other" && (choice() !== undefined || playsHere(path));
+
 /** Makes it the one for all files; without a name, the browser. */
 export function choosePlayer(name?: Choice): void {
   setChosen(name ?? null);
