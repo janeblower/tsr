@@ -238,7 +238,7 @@ export function Details(props: { hash: string }): JSX.Element {
                 </Show>
               </header>
               <Show when={dancers().on}>
-                <Stage speed={torrent().download_speed ?? 0} />
+                <Stage speed={torrent().download_speed ?? 0} paused={opened() !== undefined} />
               </Show>
             </div>
             <Show when={ready()} fallback={<Spinner label={files() ? undefined : t().asking} />}>
