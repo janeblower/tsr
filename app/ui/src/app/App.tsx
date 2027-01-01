@@ -1,6 +1,8 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, Match, onSettled, Show, Switch } from "solid-js";
 import { locked, online } from "../shared/api.ts";
+import type { Command } from "./commands.tsx";
+import { Commands } from "./commands.tsx";
 import { Details } from "../features/details/details.tsx";
 import { lang } from "../shared/i18n.ts";
 import { Login } from "./login.tsx";
@@ -11,11 +13,12 @@ import { Settings } from "../features/settings/settings.tsx";
 import { Statistics } from "../features/stats/stats.tsx";
 import { t as statsText } from "../features/stats/text.ts";
 import { t } from "../shared/text.ts";
-import { AddHost, drafted } from "../features/torrents/add.tsx";
+import { AddHost, drafted, openAdd } from "../features/torrents/add.tsx";
+import { t as torrentsText } from "../features/torrents/text.ts";
 import { Torrents } from "../features/torrents/torrents.tsx";
 import { IconButton } from "../shared/ui/button.tsx";
 import { ConfirmHost, Dialog } from "../shared/ui/dialog.tsx";
-import { notePress, walkWithArrows } from "../shared/ui/focus.ts";
+import { notePress, topDialog, walkWithArrows } from "../shared/ui/focus.ts";
 import { Icon } from "../shared/ui/icons.tsx";
 import { NoticeHost } from "../shared/ui/notice.tsx";
 
@@ -37,6 +40,7 @@ function leaving(event: BeforeUnloadEvent): void {
 
 export function App(): JSX.Element {
   const [settings, setSettings] = createSignal(false);
+  const [commanding, setCommanding] = createSignal(false);
   let main: HTMLElement | undefined;
 
   const moved = (): void => {
@@ -44,13 +48,29 @@ export function App(): JSX.Element {
     setSettings(false);
   };
 
+  const shortcut = (event: KeyboardEvent): void => {
+    // By the key, not the letter: with a Russian layout it types another one.
+    if (event.code === "KeyK" && (event.ctrlKey || event.metaKey) && !locked() && !topDialog()) {
+      event.preventDefault();
+      setCommanding(true);
+    }
+  };
+  const actions = (): Array<Command> => [
+    { label: torrentsText().add, icon: "add", run: () => openAdd() },
+    { label: t().torrents, icon: "film", run: () => go(TORRENTS) },
+    { label: statsText().title, icon: "pulse", run: () => go(STATS) },
+    { label: t().settings, icon: "settings", run: () => setSettings(true) },
+  ];
+
   onSettled(() => {
+    window.addEventListener("keydown", shortcut);
     window.addEventListener("hashchange", moved);
     window.addEventListener("beforeunload", leaving);
     window.addEventListener("keydown", notePress, true);
     window.addEventListener("pointerdown", notePress, true);
     window.addEventListener("keydown", walkWithArrows);
     return () => {
+      window.removeEventListener("keydown", shortcut);
       window.removeEventListener("hashchange", moved);
       window.removeEventListener("beforeunload", leaving);
       window.removeEventListener("keydown", notePress, true);
@@ -133,6 +153,9 @@ export function App(): JSX.Element {
         </Switch>
       </main>
       <AddHost />
+      <Show when={commanding() && !locked()}>
+        <Commands actions={actions()} onClose={() => setCommanding(false)} />
+      </Show>
       <Show when={settings() && !locked()}>
         <Settings onClose={() => setSettings(false)} />
       </Show>
