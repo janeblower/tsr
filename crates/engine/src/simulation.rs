@@ -613,6 +613,27 @@ fn a_peer_that_flaps_holds_up_nobody() {
     }
 }
 
+/// How many blocks the first peer is waited for.
+fn owed(world: &World) -> usize {
+    world.peers[&0].owes().count()
+}
+
+/// A peer that lets us in is asked at once. If it chokes and lets us in again right away, that
+/// waits for the next tick: it can do so as often as it likes.
+#[test]
+fn a_peer_that_lets_us_in_again_is_asked_at_the_next_tick() {
+    let mut world = World::new(400, 16, 64, &[FAST]);
+    world.play(0);
+    world.swarm().choke(0, false);
+    world.swarm().unchoke(0);
+    assert_eq!(owed(&world), 2);
+    world.swarm().choke(0, false);
+    world.swarm().unchoke(0);
+    assert_eq!(owed(&world), 0);
+    world.swarm().tick();
+    assert!(owed(&world) > 0);
+}
+
 /// A piece that is wrong is fetched again, and who was given some of it is told.
 #[test]
 fn wrong_pieces_are_fetched_again() {

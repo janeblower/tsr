@@ -133,6 +133,8 @@ pub struct Peer {
     refused: BTreeSet<u32>,
     /// It has choked us since then, as seen by the ticks.
     choked_since: Option<Instant>,
+    /// It has let us in since the last tick, and was asked at once then.
+    let_in: bool,
     /// The shortest wait for a block.
     round_trip: Option<Duration>,
     /// The time between two blocks while it had more to send, of how many that is known, and when
@@ -168,6 +170,7 @@ impl Default for Peer {
             snubbed: false,
             refused: BTreeSet::new(),
             choked_since: None,
+            let_in: false,
             round_trip: None,
             pace: None,
             paced: 0,
@@ -780,6 +783,11 @@ impl Swarm<'_> {
         };
         peer.choked = false;
         peer.choked_since = None;
+        // One that chokes and lets us in again and again would have us look for blocks every
+        // time: it is asked at once the first time, and then at the next tick.
+        if std::mem::replace(&mut peer.let_in, true) {
+            return;
+        }
         // Peers come one after another, and the first is not to take all that is needed first.
         // The next tick shares out the rest.
         for _ in peer.waiting..DEPTH.0.min(peer.limit) {
@@ -843,6 +851,7 @@ impl Swarm<'_> {
             if peer.choked {
                 peer.choked_since.get_or_insert(now);
             }
+            peer.let_in = false;
             let (mut old, mut begun) = (LOST, GONE);
             if silence > patience && peer.waiting > 0 {
                 // One that fell silent long ago still has the time for a new request.
