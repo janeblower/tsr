@@ -65,6 +65,8 @@ Usage: tsr [OPTIONS]
   --s3-access-key TEXT       access key
   --s3-secret-key TEXT       secret key; @FILE reads it from a file and keeps it out of the list of
                              processes
+  --tmdb-key TEXT            API key of themoviedb.org, for the interface to find posters with;
+                             @FILE reads it from a file
   --dir PATH                 folder for the list of torrents; ./torrents by default
   --config FILE              file with settings; config.json in --dir by default
   --log error|warn|info|debug

@@ -43,6 +43,7 @@ services:
       TSR_S3_PREFIX:
       TSR_S3_ACCESS_KEY:
       TSR_S3_SECRET_KEY:
+      TSR_TMDB_KEY:
       TSR_LOG:
     volumes:
       # The list of torrents, config.json and downloads.

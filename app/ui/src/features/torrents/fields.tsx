@@ -3,7 +3,9 @@ import { Show } from "solid-js";
 import type { Details as Description } from "../../shared/types.ts";
 import { Select, TextField } from "../../shared/ui/field.tsx";
 import { Poster } from "../../shared/ui/poster.tsx";
+import { PosterSearch } from "./posters.tsx";
 import { categoryOptions, t } from "./text.ts";
+import { searchTitle } from "./title.ts";
 
 type FieldsProps = {
   value: Description;
@@ -44,6 +46,14 @@ export function DescriptionFields(props: FieldsProps): JSX.Element {
         onValue={(category) => change({ category })}
         disabled={props.disabled}
       />
+      <Show when={!props.many}>
+        <PosterSearch
+          query={searchTitle(props.value.title.trim() || props.placeholder || "")}
+          chosen={props.value.poster}
+          onChoose={(poster) => change({ poster })}
+          disabled={props.disabled}
+        />
+      </Show>
     </div>
   );
 }

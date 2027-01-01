@@ -133,6 +133,7 @@ export type Settings = {
   s3_prefix: string | null;
   s3_access_key: string | null;
   s3_secret_key: string | null;
+  tmdb_key: string | null;
   log: LogLevel | "warning";
 };
 

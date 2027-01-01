@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Torrent } from "../../shared/types.ts";
-import { labels, shortTitle } from "./title.ts";
+import { labels, searchTitle, shortTitle } from "./title.ts";
 
 const hash = "0123456789abcdef0123456789abcdef01234567";
 
@@ -52,4 +52,10 @@ void test("a name without end does not hold the list up", () => {
     assert.equal(marks(...names).length, 3);
   }
   assert.ok(performance.now() - start < 2000);
+});
+
+void test("a poster is looked for without the season and the year", () => {
+  assert.equal(searchTitle("Sintel.2010.2160p.BluRay.x265"), "Sintel");
+  assert.equal(searchTitle("Breaking.Open.S01-S02.1080p.WEB-DL"), "Breaking Open");
+  assert.equal(searchTitle("1917.2019.1080p.BluRay"), "1917");
 });

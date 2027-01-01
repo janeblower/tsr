@@ -3,6 +3,7 @@
 mod commands;
 mod metrics;
 mod play;
+mod posters;
 mod probe;
 mod state;
 mod stats;
@@ -410,7 +411,7 @@ async fn for_interface(
     let allowed = match path {
         "/api/settings" => "GET, PUT",
         "/api/status" | "/api/log" | "/api/sound" | "/api/stats" | "/api/stats/peers"
-        | "/metrics" => "GET",
+        | "/api/posters" | "/metrics" => "GET",
         _ if path.starts_with("/api/stats/torrent/") => "GET",
         _ => return error(to, 404, "not found").await,
     };
@@ -433,6 +434,7 @@ async fn for_interface(
             return to.respond(head, lines.as_bytes()).await;
         }
         "/api/sound" => return play::sound(app, to, query).await,
+        "/api/posters" => return posters::find(app, to, query).await,
         "/metrics" => {
             let kind = "text/plain; version=0.0.4; charset=utf-8";
             let head = Head::new(200).header("Content-Type", kind);

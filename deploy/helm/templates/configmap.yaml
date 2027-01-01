@@ -6,7 +6,7 @@
 {{- $_ := set $config . (get $config . | ternary "on" "off") }}
 {{- end }}
 {{- end }}
-{{- range $name, $where := dict "auth" "auth.accounts" "s3_secret_key" "TSR_S3_SECRET_KEY in env, from a Secret" }}
+{{- range $name, $where := dict "auth" "auth.accounts" "s3_secret_key" "TSR_S3_SECRET_KEY in env, from a Secret" "tmdb_key" "TSR_TMDB_KEY in env, from a Secret" }}
 {{- $value := get $.Values.config $name }}
 {{- if and $value (not (hasPrefix "@" $value)) }}
 {{- fail (printf "config.%s would be readable in a ConfigMap: use %s" $name $where) }}

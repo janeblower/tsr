@@ -241,6 +241,15 @@ export async function saveSettings(change: SettingsChange): Promise<SettingsDocu
   }
 }
 
+/** Addresses of posters TMDB has for what is looked for. The server asks, and has the key. */
+export async function findPosters(query: string, language: string): Promise<Array<string>> {
+  const { results } = await ask<{ results?: Array<{ poster_path?: string | null }> }>(
+    `/api/posters?query=${encodeURIComponent(query)}&language=${language}`,
+    { method: "GET" },
+  );
+  return (results || []).flatMap(({ poster_path }) => (poster_path ? [`https://image.tmdb.org/t/p/w342${poster_path}`] : []));
+}
+
 export const getServerState = (): Promise<ServerState> => ask("/api/status", { method: "GET" });
 
 export const getStats = (): Promise<Stats> => ask("/api/stats", { method: "GET" });

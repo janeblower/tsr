@@ -40,6 +40,7 @@ const DEFAULTS: Settings = {
   s3_prefix: null,
   s3_access_key: null,
   s3_secret_key: null,
+  tmdb_key: null,
   log: "info",
 };
 
