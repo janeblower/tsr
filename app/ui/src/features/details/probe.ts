@@ -1,4 +1,4 @@
-import { clock } from "../../shared/format.ts";
+import { clock, number } from "../../shared/format.ts";
 import type { Probe, ProbeStream } from "../../shared/types.ts";
 import { t } from "./text.ts";
 
@@ -7,7 +7,7 @@ export type Part = { title: string; lines: Array<string> };
 /** Of `24000/1001`; empty for what says nothing. */
 function rate(fraction = ""): string {
   const [frames, seconds] = fraction.split("/").map(Number);
-  return frames && seconds ? t().fps(String(Math.round((frames / seconds) * 1000) / 1000)) : "";
+  return frames && seconds ? t().fps(number(frames / seconds, 3)) : "";
 }
 
 const speed = (bits: string | undefined): string => {
@@ -15,7 +15,7 @@ const speed = (bits: string | undefined): string => {
   if (!value) {
     return "";
   }
-  return value >= 1_000_000 ? t().mbit((value / 1_000_000).toFixed(1)) : t().kbit(Math.round(value / 1000));
+  return value >= 1_000_000 ? t().mbit(number(value / 1_000_000, 1)) : t().kbit(Math.round(value / 1000));
 };
 
 const joined = (parts: ReadonlyArray<string | undefined>): string => parts.filter(Boolean).join(" · ");
