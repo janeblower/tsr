@@ -117,7 +117,7 @@ function Details(props: { data: TorrentDetails }): JSX.Element {
     }
     if (props.data.storage) {
       const { stored } = props.data.storage;
-      items.push({ name: t().stored_, value: `${size(stored)} / ${size(props.data.size)}`, share: stored / length() });
+      items.push({ name: t().storedShare, value: `${size(stored)} / ${size(props.data.size)}`, share: stored / length() });
     }
     return items;
   };
