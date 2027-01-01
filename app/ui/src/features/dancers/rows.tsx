@@ -77,26 +77,27 @@ function AmountRow(props: {
 }
 
 function TempoRow(props: { who: Who; level: number }): JSX.Element {
-  const [wrong, setWrong] = createSignal(false);
+  const [wrongLow, setWrongLow] = createSignal(false);
+  const [wrongHigh, setWrongHigh] = createSignal(false);
   const range = (): readonly [number, number] => dancers().tunes[props.who].tempo[props.level] ?? LIMITS.tempo;
   const change = (low: number, high: number): void =>
     tune(props.who, { tempo: dancers().tunes[props.who].tempo.map((old, level) => (level === props.level ? [low, high] : old)) });
   return (
-    <Line label={t().tempo} hint={t().tempoHint} error={wrong() ? t().between(...LIMITS.tempo) : undefined}>
+    <Line label={t().tempo} hint={t().tempoHint} error={wrongLow() || wrongHigh() ? t().between(...LIMITS.tempo) : undefined}>
       <div class="pair field">
         <Amount
           label={`${t().tempo}: ${t().from}`}
           value={range()[0]}
           limits={LIMITS.tempo}
           onValue={(low) => change(low, Math.max(low, range()[1]))}
-          onWrong={setWrong}
+          onWrong={setWrongLow}
         />
         <Amount
           label={`${t().tempo}: ${t().to}`}
           value={range()[1]}
           limits={LIMITS.tempo}
           onValue={(high) => change(Math.min(high, range()[0]), high)}
-          onWrong={setWrong}
+          onWrong={setWrongHigh}
         />
       </div>
     </Line>
