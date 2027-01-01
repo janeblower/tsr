@@ -13,7 +13,7 @@ use rustls::pki_types::CertificateDer;
 use rustls::pki_types::pem::PemObject;
 use rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::{Builder, LocalOptions};
 use tokio::task::spawn_local;
 use tokio::time::timeout;
@@ -292,13 +292,6 @@ pub struct Client<S = TcpStream> {
 impl Client {
     pub async fn new(address: SocketAddr) -> Client {
         Client::over(TcpStream::connect(address).await.unwrap())
-    }
-
-    /// One that comes from this address of the machine, not from the one it calls.
-    pub async fn of(ip: [u8; 4], address: SocketAddr) -> Client {
-        let socket = TcpSocket::new_v4().unwrap();
-        socket.bind((ip, 0).into()).unwrap();
-        Client::over(socket.connect(address).await.unwrap())
     }
 }
 

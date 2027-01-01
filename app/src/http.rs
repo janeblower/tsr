@@ -266,7 +266,7 @@ impl Connection {
     pub async fn wait<T>(&mut self, work: impl Future<Output = T>) -> io::Result<T> {
         tokio::select! {
             biased;
-            done = self.place.stalled(work) => Ok(done),
+            done = work => Ok(done),
             error = self.socket.gone() => Err(error),
         }
     }
@@ -401,11 +401,7 @@ impl Connection {
 
     /// Reads more of a body, unless there is some.
     async fn fill(&mut self) -> io::Result<()> {
-        if !self.socket.buffer.is_empty() {
-            return Ok(());
-        }
-        let read = self.place.stalled(self.socket.read());
-        if timeout(STEP, read).await?? == 0 {
+        if self.socket.buffer.is_empty() && timeout(STEP, self.socket.read()).await?? == 0 {
             return Err(ErrorKind::UnexpectedEof.into());
         }
         Ok(())
@@ -462,13 +458,12 @@ impl Connection {
             all: reader.left(),
             reader,
         };
-        let (socket, place) = (&mut self.socket, giving.place);
-        let sent = send(socket, place, &mut giving.reader, end, hidden, &live).await;
+        let sent = send(&mut self.socket, &mut giving.reader, end, hidden, &live).await;
         self.answered.1 = giving.given();
         drop(giving);
-        // Counted with the request from here on, also when that has failed.
+        sent?;
         self.place.set_watched(None);
-        sent
+        Ok(())
     }
 
     /// A response with so many zeros.
@@ -529,8 +524,7 @@ impl Connection {
 
     async fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
         for part in bytes.chunks(PART) {
-            let written = self.place.stalled(self.socket.write(part));
-            timeout(STEP, written).await??;
+            timeout(STEP, self.socket.write(part)).await??;
         }
         Ok(())
     }
@@ -570,7 +564,6 @@ fn content_length(request: &Request) -> Option<u64> {
 /// likes: that is a pause. A track whose type is `hidden` becomes one that players pass over.
 async fn send(
     socket: &mut Socket,
-    place: &Place,
     reader: &mut Reader,
     end: u64,
     hidden: &[u64],
@@ -582,7 +575,7 @@ async fn send(
     while reader.left() > 0 {
         tokio::select! {
             biased;
-            ready = place.stalled(reader.ready()) => ready?,
+            ready = reader.ready() => ready?,
             error = socket.gone() => return Err(error),
         }
         let at = end - reader.left();
@@ -610,14 +603,14 @@ async fn send(
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 tokio::select! {
                     biased;
-                    room = place.stalled(socket.room()) => room?,
+                    room = socket.room() => room?,
                     () = reader.closed() => return Err(ErrorKind::ConnectionAborted.into()),
                 }
             }
             Err(error) => return Err(error),
         }
     }
-    place.stalled(socket.flush()).await
+    socket.flush().await
 }
 
 #[cfg(test)]
