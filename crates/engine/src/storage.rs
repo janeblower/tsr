@@ -47,6 +47,8 @@ const READ: u64 = 256 << 10;
 /// S3 takes no smaller parts of a file, but for the last, and no more of them.
 const MIN_PART: u64 = 5 << 20;
 const MAX_PARTS: u64 = 10_000;
+/// The most folders of a torrent, as many as it may have files. A few megabytes can name millions.
+const MAX_FOLDERS: usize = 100_000;
 /// How long a reader waits for the next part from S3, and for how long it retries: a player waits.
 const ANSWER: Duration = Duration::from_secs(15);
 const GIVE_UP: Duration = Duration::from_secs(30);
@@ -257,7 +259,7 @@ impl Layout {
         };
         Layout {
             info: Rc::clone(info),
-            paths: names::paths(info, name),
+            paths: names::paths(info, name).map(|(path, _)| path).collect(),
             units,
         }
     }
@@ -492,6 +494,10 @@ impl Storage {
 
     /// Finds a name nobody has taken.
     async fn claim(&self, info: &Rc<Info>, hash: &InfoHash) -> io::Result<()> {
+        // Only what is new is refused: what was stored before is to be found and deleted.
+        if names::paths(info, "").any(|(_, folders)| folders > MAX_FOLDERS) {
+            return Err(io::Error::other("the torrent has too many folders"));
+        }
         let names = names::tops(info, hash);
         let single = info.files.len() == 1;
         let (name, part) = match &self.place {
@@ -1532,6 +1538,26 @@ mod tests {
             assert!(storage.prepare(&info, &[0; 20]).await.is_err());
             assert!(!disk.join("Show").exists());
         }
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A file is called as the first of the folders, so each of the others gets folders of its own.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_torrent_of_too_many_folders_is_not_stored() {
+        let root = std::env::temp_dir().join(format!("tsr-folders-{}", std::process::id()));
+        let deep = format!("{}f", "a/".repeat(1000));
+        let mut files = vec![("a", 5)];
+        files.resize(MAX_FOLDERS / 1000 + 2, (deep.as_str(), 0));
+        let prepare = async |files: &[_]| {
+            let place = Place::Folder(root.join("downloads"));
+            let storage = Storage::open(place, root.join("notes"), Rc::default()).unwrap();
+            storage.prepare(&show(files), &[0; 20]).await.map(drop)
+        };
+        let error = prepare(&files).await.unwrap_err().to_string();
+        assert!(error.contains("too many folders"), "{error}");
+        assert!(!root.exists());
+        fs::create_dir_all(&root).unwrap();
+        prepare(&files[..files.len() - 1]).await.unwrap();
         fs::remove_dir_all(&root).unwrap();
     }
 

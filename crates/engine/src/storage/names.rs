@@ -2,7 +2,7 @@
 //! they may be such as Windows has no files by, differ in nothing but case, or be too long. The
 //! rules are the same everywhere, as folders are shared and moved.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use tsr_wire::link::hex;
 use tsr_wire::torrent::Info;
@@ -88,24 +88,26 @@ pub fn tops(info: &Info, hash: &[u8; 20]) -> [String; 2] {
     [name, second]
 }
 
-/// Where each file goes, below `top`. No two are the same even where case is not told apart, and
-/// none is in the place of a folder of another.
-pub fn paths(info: &Info, top: &str) -> Vec<String> {
-    if info.files.len() == 1 {
-        return vec![top.to_string()];
-    }
-    let (mut files, mut folders) = (BTreeSet::new(), BTreeSet::new());
-    let mut paths = Vec::with_capacity(info.files.len());
-    for (at, file) in info.files.iter().enumerate() {
+/// Where each file goes, below `top`, and how many folders there are by then. No two are the same
+/// even where case is not told apart, and none is in the place of a folder of another.
+pub fn paths(info: &Info, top: &str) -> impl Iterator<Item = (String, usize)> {
+    // What is taken is known by the folder it is in and its name there. By whole paths a deep
+    // one would be kept again for each of its folders, which is megabytes for a single file.
+    let (mut files, mut folders) = (BTreeSet::new(), BTreeMap::new());
+    let single = info.files.len() == 1;
+    info.files.iter().enumerate().map(move |(at, file)| {
         let mut path = top.to_string();
-        let mut key = String::new();
+        if single {
+            return (path, 0);
+        }
+        let mut folder = 0;
         let mut parts = file.path.split('/').peekable();
         while let Some(part) = parts.next() {
             let mut name = safe(part);
             let is_file = parts.peek().is_none();
             let taken = |name: &str| {
-                let key = format!("{key}/{}", name.to_lowercase());
-                files.contains(&key) || is_file && folders.contains(&key)
+                let key = (folder, name.to_lowercase());
+                files.contains(&key) || is_file && folders.contains_key(&key)
             };
             if taken(&name) {
                 name = safe(&format!("{at} {name}"));
@@ -115,16 +117,16 @@ pub fn paths(info: &Info, top: &str) -> Vec<String> {
             }
             path.push('/');
             path.push_str(&name);
-            key.push('/');
-            key.push_str(&name.to_lowercase());
-            match is_file {
-                true => files.insert(key.clone()),
-                false => folders.insert(key.clone()),
-            };
+            let key = (folder, name.to_lowercase());
+            if is_file {
+                files.insert(key);
+            } else {
+                let next = folders.len() + 1;
+                folder = *folders.entry(key).or_insert(next);
+            }
         }
-        paths.push(path);
-    }
-    paths
+        (path, folders.len())
+    })
 }
 
 #[cfg(test)]
@@ -146,6 +148,11 @@ mod tests {
             files: files.iter().map(file).collect(),
             private: false,
         }
+    }
+
+    fn laid(files: &[&str]) -> Vec<String> {
+        let info = info("Top", files);
+        paths(&info, "Top").map(|(path, _)| path).collect()
     }
 
     #[test]
@@ -212,7 +219,7 @@ mod tests {
     #[test]
     fn no_two_files_share_a_place() {
         let files = ["a", "A", "a/b", "c/d", "c", "e?", "e*", "5 c"];
-        let paths = paths(&info("Top", &files), "Top");
+        let paths = laid(&files);
         let expected = [
             "Top/a",
             "Top/1 A",
@@ -222,6 +229,22 @@ mod tests {
             "Top/e_",
             "Top/6 e_",
             "Top/5 c",
+        ];
+        assert_eq!(paths, expected);
+    }
+
+    #[test]
+    fn folders_of_one_name_in_different_places_are_different() {
+        let files = ["a/x/f", "b/x/f", "B/X/F", "b/x", "a/x/g/f", "x", "x/f"];
+        let paths = laid(&files);
+        let expected = [
+            "Top/a/x/f",
+            "Top/b/x/f",
+            "Top/B/X/2 F",
+            "Top/b/3 x",
+            "Top/a/x/g/f",
+            "Top/x",
+            "Top/6 x/f",
         ];
         assert_eq!(paths, expected);
     }
