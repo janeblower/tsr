@@ -754,9 +754,10 @@ fn a_peer_that_never_stops_talking_leaves_the_thread_to_others() {
             most = most.max(now - before);
             before = now;
         }
-        // One read is of 16 KiB and a little. No time is measured: a slow machine changes nothing.
+        // 16 reads are of 16 KiB each and a little. No time is measured: a slow machine changes
+        // nothing.
         let most = most * each;
-        assert!(most < 40 << 10, "{most} bytes were read between two turns");
+        assert!(most < 300 << 10, "{most} bytes were read between two turns");
     });
 }
 

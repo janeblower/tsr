@@ -311,7 +311,8 @@ impl Peer {
             };
             let left = match taken {
                 _ if taken < whole => whole - taken,
-                _ if taken < whole * 2 => taken,
+                // It may have come and not be read yet: the thread has others to read from.
+                _ if taken < SOON.max(whole * 2) => taken,
                 _ => Duration::MAX,
             };
             (request.want, left, taken >= whole)

@@ -578,6 +578,17 @@ fn silent_peers_are_worked_around() {
     assert_eq!(world.peers.keys().copied().collect::<Vec<_>>(), [0, 4]);
 }
 
+/// What nobody had the time to read is not late, however quick the peers are.
+#[test]
+fn a_busy_thread_makes_no_peer_late() {
+    let mut world = World::new(4000, 16, 512, &[FAST; 2]);
+    world.play(0);
+    world.run(Duration::from_millis(250));
+    world.now += 60 * MS;
+    world.swarm().tick();
+    assert_eq!(world.schedule.repeats, 0);
+}
+
 /// A peer that chokes us and lets us in again all the time, dropping what it was asked for, does
 /// not get the nearest blocks each time.
 #[test]
