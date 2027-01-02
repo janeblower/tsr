@@ -336,6 +336,8 @@ impl World {
         }
         let mut owed = BTreeMap::new();
         for (&id, film) in &self.films {
+            let wronged = film.peers.iter().find(|(_, peer)| peer.wronged());
+            assert!(wronged.is_none(), "owes nothing: {wronged:?}");
             for (piece, life, begin) in film.peers.values().flat_map(Peer::owes) {
                 *owed.entry((id, piece, life, begin)).or_insert(0) += 1;
             }

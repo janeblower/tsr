@@ -467,6 +467,7 @@ impl Peer {
                 released.push(request.want.block);
             }
         }
+        self.settle();
         released
     }
 }
@@ -705,6 +706,7 @@ impl Swarm<'_> {
             peer.stale = Some(request.at);
         } else if let Some(request) = peer.take(block, |_| true) {
             self.cache.release(self.torrent, &request.want, id);
+            peer.settle();
         }
         ticket
     }
@@ -763,7 +765,6 @@ impl Swarm<'_> {
                 };
                 peer.requests.remove(at);
             }
-            peer.settle();
         }
     }
 
@@ -893,5 +894,10 @@ impl Peer {
             let Want { block, generation } = request.want;
             (block.index, generation, block.begin)
         })
+    }
+
+    /// Whether it counts as silent or late though nothing was asked of it, or taken from it.
+    pub fn wronged(&self) -> bool {
+        self.waiting == 0 && (self.owes.is_some() || self.silent.is_some() && !self.snubbed)
     }
 }
