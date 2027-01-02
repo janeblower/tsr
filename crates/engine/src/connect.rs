@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use tokio::net::TcpSocket;
 use tokio::sync::Mutex;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 use tsr_wire::mse::{self, KEY, MAX_CHOICE, MAX_OFFER, MAX_PAD};
 use tsr_wire::peer::Handshake;
 
@@ -23,9 +23,12 @@ use crate::transport::{Stream, Transport};
 
 /// Most addresses are dead, and one that is not answers sooner.
 const CONNECT: Duration = Duration::from_secs(1);
-/// The same where a peer is likely to be. If it is about to call us, the first datagram of ours
-/// may get lost at its router, and the next goes out only after a second.
+/// The same where a peer is likely to be, or while no other address waits for the place. The first
+/// datagram may get lost, if only at the router of a peer about to call us, and the next goes out
+/// only after a second.
 const RECONNECT: Duration = Duration::from_secs(2);
+/// How often to look whether others have come to wait.
+const LOOK: Duration = Duration::from_millis(100);
 const HANDSHAKE: Duration = Duration::from_secs(5);
 /// Requests wait behind the blocks that are in the socket already. The system doubles this.
 pub const SEND_BUFFER: u32 = 64 << 10;
@@ -156,7 +159,7 @@ async fn connect(
     utp: bool,
     patience: Duration,
 ) -> io::Result<Stream> {
-    timeout(patience, async {
+    let call = async {
         let stream = match utp {
             false => {
                 let socket = match peer.is_ipv6() {
@@ -175,8 +178,18 @@ async fn connect(
         };
         shared.reached(&ours.info_hash, peer);
         Ok(stream)
-    })
-    .await?
+    };
+    let enough = async {
+        let begun = tokio::time::Instant::now();
+        sleep(patience).await;
+        while begun.elapsed() < RECONNECT && !shared.is_crowded(&ours.info_hash) {
+            sleep(LOOK).await;
+        }
+    };
+    tokio::select! {
+        stream = call => stream,
+        () = enough => Err(ErrorKind::TimedOut.into()),
+    }
 }
 
 /// The data is invalid only if the peer has understood us and is not one for us.

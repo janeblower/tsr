@@ -1017,6 +1017,14 @@ impl Shared {
         self.start(torrent, peer, |member| peer::run(member, way));
     }
 
+    /// Whether addresses may have to wait for others that are being called.
+    pub fn is_crowded(&self, hash: &InfoHash) -> bool {
+        let state = self.state.borrow();
+        let mut torrents = state.torrents.values();
+        let torrent = torrents.find(|torrent| torrent.hash == *hash);
+        torrent.is_some_and(|torrent| torrent.addresses.len() > state.limits.connections)
+    }
+
     /// A call of ours to a peer has got through.
     pub fn reached(&self, hash: &InfoHash, peer: SocketAddr) {
         let mut state = self.state.borrow_mut();
@@ -2447,6 +2455,41 @@ pub mod tests {
         assert_eq!(called(ENOUGH - 1, false), 2);
         assert_eq!(called(ENOUGH, false), 0);
         assert_eq!(called(ENOUGH, true), 2);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn a_silent_address_is_given_up_sooner_when_others_wait() {
+        crate::steady_clock();
+        let (shared, id) = torrent();
+        shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
+        let silent = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let peer = silent.local_addr().unwrap();
+        let ours = Handshake::new([0; 20], shared.peer_id);
+        let call = async || {
+            let begun = tokio::time::Instant::now();
+            let met = crate::connect::meet(&shared, peer, &ours, None).await;
+            assert!(met.is_err());
+            begun.elapsed().as_secs_f32()
+        };
+        let others = |count| {
+            let mut state = shared.state.borrow_mut();
+            let torrent = state.torrents.get_mut(&id).unwrap();
+            torrent.addresses.clear();
+            for at in 0..count {
+                torrent.remember(address(at), Source::Dht, Instant::now());
+            }
+        };
+        // The first datagram goes out again after a second.
+        others(PEERS);
+        assert!((2.0..2.3).contains(&call().await));
+        others(PEERS + 1);
+        assert!((1.0..1.3).contains(&call().await));
+        others(1);
+        let (spent, ()) = tokio::join!(call(), async {
+            tokio::time::sleep(Duration::from_millis(1450)).await;
+            others(PEERS + 1);
+        });
+        assert!((1.4..1.8).contains(&spent));
     }
 
     #[test]
