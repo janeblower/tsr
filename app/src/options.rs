@@ -337,6 +337,11 @@ mod tests {
                 encryption
             );
         }
+        // 0.11 took a `#`.
+        let variables = [("TSR_TMDB_IMAGE_URL", "https://a/b#c")];
+        let settings = open("--tmdb-url https://a#b", &variables).settings();
+        assert_eq!(settings.tmdb_url, "https://a");
+        assert_eq!(settings.tmdb_image_url, "https://a/b");
         let error = try_open("", &[("TSR_DHT", "maybe")]).err().unwrap();
         assert!(error.contains("TSR_DHT"), "{error}");
         let variables = [

@@ -239,10 +239,21 @@ impl Key {
                 let urls = urls.filter(|url| !url.is_empty());
                 Value::Array(urls.map(Value::from).collect())
             }
-            _ => text.into(),
+            _ => self.saved(&text.into()),
         };
         self.check(&value)?;
         Ok(value)
+    }
+
+    /// What a value given before the start means. 0.11 took a `#` in an endpoint, though what comes
+    /// after it was never sent: such a server has to start.
+    pub fn saved(&self, value: &Value) -> Value {
+        match (&self.kind, value) {
+            (Kind::Endpoint, Value::String(text)) => {
+                text.split('#').next().unwrap_or_default().into()
+            }
+            _ => value.clone(),
+        }
     }
 
     /// Whether it may be this.

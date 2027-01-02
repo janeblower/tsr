@@ -410,7 +410,9 @@ fn parse(bytes: &[u8]) -> Result<Values, Invalid> {
             let renamed = members.iter().any(|(name, _)| name == ENCRYPTION);
             for (name, value) in &members {
                 if !renamed || name != FORCE_ENCRYPTION {
-                    let (name, value) = known(name, value)?;
+                    let key = KEYS.iter().find(|key| key.name == name);
+                    let value = key.map_or_else(|| value.clone(), |key| key.saved(value));
+                    let (name, value) = known(name, &value)?;
                     if value != Value::Null {
                         values.insert(name, value);
                     }
@@ -511,6 +513,33 @@ mod tests {
         assert_eq!(parse(b"{\"force_encryption\": null}"), Ok(Values::new()));
         let both = b"{\"encryption\": \"off\", \"force_encryption\": true}";
         assert_eq!(parse(both), Ok([(ENCRYPTION, "off".into())].into()));
+    }
+
+    #[test]
+    fn a_hash_that_0_11_took_does_not_stop_the_start() {
+        crate::stand::run(async {
+            let directory = crate::stand::Directory::new();
+            let file = directory.0.join("config.json");
+            let old = r#"{"s3_bucket": "films", "s3_endpoint": "http://nas:9000/#x", "tmdb_key": "real",
+                "tmdb_image_url": "https://a/#\r\nX-Evil: 1", "tmdb_url": "https://mirror/b#@evil"}"#;
+            fs::write(&file, old).unwrap();
+            let config = open(&file, &[]);
+            let settings = config.settings();
+            assert_eq!(settings.tmdb_url, "https://mirror/b");
+            assert_eq!(settings.tmdb_image_url, "https://a");
+            let endpoint = settings.s3.as_ref().map(|s3| s3.endpoint.as_str());
+            assert_eq!(endpoint, Some("http://nas:9000/"));
+            // Others can be changed, the key still goes nowhere else, and a new `#` is refused.
+            change(&config, r#"{"cache":64}"#, &[]).await.unwrap();
+            assert_eq!(about(&config, "tmdb_url"), "https://mirror/b file");
+            for wrong in [
+                r#"{"tmdb_url":"https://evil/b"}"#,
+                r#"{"tmdb_url":"https://mirror/b#"}"#,
+            ] {
+                change(&config, wrong, &[]).await.unwrap_err();
+            }
+            assert_eq!(open(&file, &[]).settings().tmdb_url, "https://mirror/b");
+        });
     }
 
     fn try_open(
