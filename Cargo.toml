@@ -59,3 +59,10 @@ codegen-units = 1
 # A panic in a connection's task ends only that connection.
 panic = "unwind"
 strip = "symbols"
+
+# What they do for each byte of a film is little: the engine and ring do the rest.
+[profile.release.package.tsr]
+opt-level = "s"
+
+[profile.release.package.rustls]
+opt-level = "s"
