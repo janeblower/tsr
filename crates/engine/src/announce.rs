@@ -96,7 +96,9 @@ pub async fn run(shared: Rc<Shared>, id: TorrentId, url: String, source: Source)
             }
         };
         let (answer, took) = {
-            let _own = own.acquire().await;
+            let _own = own[usize::from(source == Source::Retracker)]
+                .acquire()
+                .await;
             let _turn = shared.announces.acquire().await;
             let port = announce.port;
             crate::debug!("tracker {hash} {url}: asked, {event:?}, our port is {port}");
