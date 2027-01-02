@@ -108,7 +108,9 @@ main {
   .torrents > .head > .primary {
     position: fixed;
     z-index: 9;
-    right: var(--side);
+    left: calc(100vw - var(--side));
+    width: max-content;
+    transform: translateX(-100%);
     bottom: calc(1rem + env(safe-area-inset-bottom));
     min-height: 3.25rem;
     padding: 0.35rem 1.4rem 0.35rem 1.1rem;

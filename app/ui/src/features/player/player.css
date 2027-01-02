@@ -5,9 +5,9 @@
 .player {
   position: relative;
   overflow: hidden;
-  /* From edge to edge of the dialog. */
-  width: calc(100% + 2.4rem);
-  margin: 0 -1.2rem;
+  /* From edge to edge of the dialog, but for the scrollbar; and as much on the other side. */
+  width: calc(100% + 2.4rem - 2 * var(--bar));
+  margin: 0 calc(var(--bar) - 1.2rem);
   height: 50vh;
   color: var(--ink);
   background: #000;

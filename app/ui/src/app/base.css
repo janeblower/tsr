@@ -16,6 +16,8 @@
   --radius-large: 10px;
   /* The least a control measures. */
   --target: 2.5rem;
+  /* What a scrollbar takes. */
+  --bar: 0px;
   --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
   color-scheme: light;
 }
@@ -96,9 +98,12 @@
 
 /* Phones keep their own, which lies over the page and takes no place. */
 @media not all and (pointer: coarse) {
+  :root {
+    --bar: 10px;
+  }
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: var(--bar);
+    height: var(--bar);
   }
   ::-webkit-scrollbar-thumb {
     min-width: 2rem;
@@ -117,6 +122,9 @@
   }
   /* Firefox knows none of these. Where both are known, this one would win. */
   @supports (-moz-appearance: none) {
+    :root {
+      --bar: 0px;
+    }
     * {
       scrollbar-color: var(--edge) transparent;
       scrollbar-width: thin;
@@ -126,6 +134,7 @@
 /* Sizes are in rem, so one number makes everything larger. In percent, it follows the browser's own size of letters. */
 html {
   font-size: 93.75%;
+  overflow-x: hidden;
   /* The focus must not stop under the header. */
   scroll-padding: 4.5rem 0 1.5rem;
   -webkit-text-size-adjust: 100%;
@@ -140,6 +149,8 @@ html {
   }
 }
 body {
+  /* Of the whole window: a scrollbar lies over the margin, and nothing moves when it comes or goes. */
+  width: 100vw;
   margin: 0;
   color: var(--ink);
   background: var(--bg);
