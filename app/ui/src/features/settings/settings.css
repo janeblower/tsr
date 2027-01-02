@@ -33,6 +33,7 @@
   gap: 2px;
   height: 100%;
   padding: 0.5rem;
+  overflow-y: auto;
   border-right: 1px solid var(--line);
 }
 .settings .rail button {
@@ -76,6 +77,16 @@
 }
 .settings .leave {
   padding: 0.7rem 0;
+}
+.settings .panel > h3 {
+  margin-top: 1.5rem;
+}
+.settings .panel > h3:first-child {
+  margin-top: 0.7rem;
+}
+/* The heading parts them well enough. */
+.setting:has(+ h3) {
+  border-bottom: 0;
 }
 .settings .back {
   display: flex;
@@ -136,6 +147,30 @@
 }
 .setting.long .input {
   width: 17.5rem;
+}
+.swatches {
+  display: flex;
+  gap: 0.25rem;
+  margin-right: -0.4rem;
+}
+/* The circle is smaller than what can be pressed. */
+.swatches button {
+  display: grid;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0.4rem solid transparent;
+  border-radius: 50%;
+  color: var(--accent-ink);
+  background: var(--accent) padding-box;
+  cursor: pointer;
+}
+.swatches button:focus-visible {
+  outline-offset: -2px;
+}
+.swatches [aria-checked="false"] .icon {
+  visibility: hidden;
 }
 .setting .unit {
   min-width: 2.2rem;
@@ -477,7 +512,4 @@
   .settings .panel {
     overflow: visible;
   }
-}
-.settings .panel > h3 {
-  margin-top: 1rem;
 }

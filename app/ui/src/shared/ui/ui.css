@@ -591,6 +591,9 @@ textarea.input {
     color: HighlightText !important;
     background: Highlight !important;
   }
+  .swatches button {
+    forced-color-adjust: none;
+  }
   .switch input::before {
     forced-color-adjust: none;
     background: ButtonText !important;

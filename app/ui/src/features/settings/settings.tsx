@@ -6,11 +6,12 @@ import type { SettingKey, SettingsDocument } from "../../shared/types.ts";
 import { Button, IconButton } from "../../shared/ui/button.tsx";
 import { confirm, Dialog } from "../../shared/ui/dialog.tsx";
 import { cameByKeys, focusable } from "../../shared/ui/focus.ts";
-import type { IconName } from "../../shared/ui/icons.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { notify } from "../../shared/ui/notice.tsx";
 import { ErrorNote, Loaded } from "../../shared/ui/status.tsx";
 import { DancerRows } from "../dancers/rows.tsx";
+import { AccentRow } from "./accent.tsx";
+import { Address, SignOut } from "./address.tsx";
 import { Buffer } from "./buffer.tsx";
 import { createForm, discard, edits, keysOf, setErrors, settle } from "./form.ts";
 import { PlayerRows } from "./players.tsx";
@@ -18,42 +19,9 @@ import { ChoiceRow, HiddenRow, IndexersRow, HostsRow, Line, NumberRow, TextRow, 
 import { dangers, mistakes, newPlace } from "./rules.ts";
 import { Server } from "./server.tsx";
 import "./settings.css";
+import type { TabName } from "./tabs.ts";
+import { S3, TABS } from "./tabs.ts";
 import { t } from "./text.ts";
-
-type TabName = "playback" | "network" | "downloading" | "access" | "server" | "look";
-
-const S3 = ["s3_endpoint", "s3_bucket", "s3_region", "s3_prefix", "s3_access_key", "s3_secret_key"] as const;
-
-const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: ReadonlyArray<SettingKey> }> = [
-  {
-    name: "playback",
-    icon: "play",
-    keys: ["by_time", "seconds_ahead", "seconds_behind", "cache", "read_ahead", "preload", "disconnect_timeout"],
-  },
-  {
-    name: "network",
-    icon: "peers",
-    keys: [
-      "download_limit",
-      "upload_limit",
-      "connections",
-      "peer_port",
-      "dht",
-      "pex",
-      "utp",
-      "ipv6",
-      "encryption",
-      "encryption_thread",
-      "own_trackers",
-      "trackers",
-      "trackers_url",
-    ],
-  },
-  { name: "downloading", icon: "download", keys: ["downloads", ...S3] },
-  { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
-  { name: "server", icon: "pulse", keys: ["torznab_urls", "torznab_key", "tmdb_key", "tmdb_url", "tmdb_image_url", "log"] },
-  { name: "look", icon: "picture", keys: [] },
-];
 
 /** The sections. On a phone they are one line that scrolls. */
 function Tabs(props: {
@@ -249,21 +217,6 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <NumberRow form={form} name="disconnect_timeout" />
             <PlayerRows />
           </Match>
-          <Match when={tab() === "network"}>
-            <NumberRow form={form} name="download_limit" />
-            <NumberRow form={form} name="upload_limit" />
-            <NumberRow form={form} name="connections" />
-            <NumberRow form={form} name="peer_port" />
-            <ChoiceRow form={form} name="dht" />
-            <ChoiceRow form={form} name="pex" />
-            <ChoiceRow form={form} name="utp" />
-            <ChoiceRow form={form} name="ipv6" />
-            <ChoiceRow form={form} name="encryption" />
-            <ChoiceRow form={form} name="encryption_thread" />
-            <ChoiceRow form={form} name="own_trackers" />
-            <TrackersRow form={form} />
-            <TextRow form={form} name="trackers_url" />
-          </Match>
           <Match when={tab() === "downloading" && !inside()}>
             <TextRow form={form} name="downloads" />
             <Line label={t().s3} hint={t().s3Hint} edited={edited(S3)} long>
@@ -285,28 +238,57 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="s3_access_key" />
             <HiddenRow form={form} name="s3_secret_key" />
           </Match>
+          <Match when={tab() === "search"}>
+            <h3>{t().torrents}</h3>
+            <IndexersRow form={form} />
+            <HiddenRow form={form} name="torznab_key" />
+            <h3>{t().posters}</h3>
+            <HiddenRow form={form} name="tmdb_key" />
+            <TextRow form={form} name="tmdb_url" />
+            <TextRow form={form} name="tmdb_image_url" />
+          </Match>
+          <Match when={tab() === "network"}>
+            <h3>{t().speed}</h3>
+            <NumberRow form={form} name="download_limit" />
+            <NumberRow form={form} name="upload_limit" />
+            <h3>{t().links}</h3>
+            <NumberRow form={form} name="connections" />
+            <NumberRow form={form} name="peer_port" />
+            <ChoiceRow form={form} name="utp" />
+            <ChoiceRow form={form} name="ipv6" />
+            <ChoiceRow form={form} name="encryption" />
+            <ChoiceRow form={form} name="encryption_thread" />
+            <h3>{t().finding}</h3>
+            <ChoiceRow form={form} name="dht" />
+            <ChoiceRow form={form} name="pex" />
+            <h3>{t().trackerGroup}</h3>
+            <ChoiceRow form={form} name="own_trackers" />
+            <TrackersRow form={form} />
+            <TextRow form={form} name="trackers_url" />
+          </Match>
           <Match when={tab() === "access"}>
+            <h3>{t().account}</h3>
+            <Address />
             <TextRow form={form} name="listen" />
             <HiddenRow form={form} name="auth" />
             <ChoiceRow form={form} name="no_auth" />
             <HostsRow form={form} />
+            <SignOut onSignOut={props.onSignOut} />
+            <h3>{t().home}</h3>
             <ChoiceRow form={form} name="mdns" />
             <Show when={form.now("mdns")}>
               <TextRow form={form} name="mdns_name" />
             </Show>
+            <h3>HTTPS</h3>
             <TextRow form={form} name="listen_tls" />
             <TextRow form={form} name="cert" />
             <TextRow form={form} name="key" />
           </Match>
           <Match when={tab() === "server"}>
-            <IndexersRow form={form} />
-            <HiddenRow form={form} name="torznab_key" />
-            <HiddenRow form={form} name="tmdb_key" />
-            <TextRow form={form} name="tmdb_url" />
-            <TextRow form={form} name="tmdb_image_url" />
-            <Server form={form} onSignOut={props.onSignOut} />
+            <Server form={form} />
           </Match>
           <Match when={tab() === "look"}>
+            <AccentRow />
             <DancerRows />
           </Match>
         </Switch>
