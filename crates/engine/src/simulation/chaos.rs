@@ -10,7 +10,7 @@ use std::thread;
 
 use super::*;
 use crate::Time;
-use crate::cache::{Goal, pieces_of};
+use crate::cache::pieces_of;
 use crate::quota::Quota;
 
 const SECOND: Duration = Duration::from_secs(1);

@@ -14,7 +14,7 @@ use sha1::{Digest, Sha1};
 use tsr_wire::peer::Block;
 use tsr_wire::torrent::{BLOCK, File, Info};
 
-use crate::cache::{Cache, Filled, PeerId, ReaderId, SLICES, Ticket, TorrentId};
+use crate::cache::{Cache, Filled, Goal, PeerId, ReaderId, SLICES, Ticket, TorrentId};
 use crate::schedule::{Order, Peer, Peers, Pieces, Schedule, Swarm};
 
 const B: u64 = BLOCK as u64;
@@ -739,6 +739,47 @@ fn a_peer_that_lets_us_in_again_is_asked_at_the_next_tick() {
     assert_eq!(owed(&world), 0);
     world.swarm().tick();
     assert!(owed(&world) > 0);
+}
+
+/// The first has all the room as the others come, and the peers of each are slow.
+#[test]
+fn downloads_do_not_wait_for_each_other() {
+    let slow = Manner { rate: 300, ..FAST };
+    for sizes in [
+        &[1, 4][..],
+        &[4, 1],
+        &[4, 16],
+        &[8, 20],
+        &[4, 4, 4],
+        &[1, 4, 16],
+    ] {
+        let mut world = World::new(1, 1, 64, &[]);
+        for (film, &piece) in (2..).zip(sizes) {
+            world.insert(film, 800, piece, &[slow; 4]);
+            let info = Rc::clone(&world.films[&film].info);
+            let length = u64::from(info.piece_length);
+            let starts = (0..info.length).step_by(length as usize);
+            let units = starts.map(|at| at..(at + length).min(info.length));
+            let none = vec![false; info.pieces.len()];
+            let goal = Goal::new(&info, units.collect(), none.clone(), none);
+            world.cache.pursue(film, goal);
+            world.plan();
+            world.step();
+        }
+        // Alone each would take 11 seconds.
+        while world.cache.stores() {
+            world.step();
+            assert!(world.ticks < 12_000, "pieces of {sizes:?}");
+            for film in world.by_need() {
+                if let Ok(Some(unit)) = world.cache.next_write(film) {
+                    let piece = unit as u32;
+                    world.cache.written(film, unit, true);
+                    world.cache.set_readable(film, piece..piece + 1, true);
+                    world.plan();
+                }
+            }
+        }
+    }
 }
 
 /// A piece that is new to a peer is asked for at once. One it is known to have is not, even if it
