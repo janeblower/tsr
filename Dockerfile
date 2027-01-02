@@ -26,8 +26,6 @@ COPY --from=dancers /drawn /drawn
 RUN node src/features/dancers/pack.ts /drawn public/dancers && pnpm build
 
 FROM tools AS build
-# The compiler of an ARM machine cannot link for amd64.
-ENV CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 COPY . .
 COPY --from=page /src/app/ui/dist app/ui/dist
 # Once for all platforms. No cache mounts: two builds at a time break the one of the registry, and one of
