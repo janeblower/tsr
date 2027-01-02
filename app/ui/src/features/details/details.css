@@ -4,10 +4,9 @@
   max-width: 60rem;
   margin: 0 auto;
 }
-/* Its icon, not its unseen frame, is in line with the rest. */
 .details > .button {
   justify-self: start;
-  margin-left: -0.75rem;
+  border-color: var(--line);
 }
 .details .head {
   display: grid;
@@ -243,7 +242,7 @@
     padding: 0.6rem 0.75rem;
     padding-bottom: max(0.6rem, env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
-    background: var(--bg);
+    background: var(--surface);
   }
   .details .split {
     flex: 1;

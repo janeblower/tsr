@@ -19,7 +19,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0 1.5rem;
-  border-bottom: 1px solid var(--line);
+  padding-block: 0;
 }
 .stats > .head > .button {
   margin-left: auto;
@@ -31,7 +31,7 @@
 }
 .stats-tabs a {
   display: flex;
-  min-height: max(3rem, var(--target));
+  min-height: max(3.5rem, var(--target));
   align-items: center;
   padding: 0 0.8rem;
   border-bottom: 3px solid transparent;
@@ -326,8 +326,28 @@
 .stats th[aria-sort="ascending"] button::after {
   content: " ↑";
 }
-.crumbs {
+.stats .bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+.stats .bar > h2,
+.stats .bar > .field {
+  flex: 1 1 14rem;
+}
+@media (max-width: 640px) {
+  .stats-tabs {
+    gap: 0;
+  }
+  .stats-tabs a {
+    padding: 0 0.5rem;
+  }
+  .stats .bar {
+    gap: 0.5rem;
+  }
+  .stats .bar > h2 {
+    order: -1;
+    flex-basis: 100%;
+  }
 }

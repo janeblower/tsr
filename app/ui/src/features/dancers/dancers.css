@@ -12,36 +12,21 @@
   image-rendering: pixelated;
 }
 
-/* On the page of a torrent she stands at its right edge, on the line over the files. */
+/* On the page of a torrent she stands at the right edge of its plate, on the lower one. */
 .details .hall {
-  /* How far she reaches under it: there may be buttons on that line. */
-  --under: 3rem;
   position: relative;
-}
-/* A TV set without :has keeps her above the buttons, be they there or not. */
-.details .hall:not(:has(+ section .only)) {
-  --under: 5.6rem;
+  overflow: hidden;
 }
 .details .hall .dancers {
-  --tall: 32rem;
   position: absolute;
-  right: -3.75rem;
-  bottom: calc(0rem - var(--under));
+  right: -2.5rem;
+  bottom: 0;
   width: 20rem;
-  height: var(--tall);
+  height: 32rem;
 }
 .details .hall.danced .head {
-  min-height: calc(26.35rem - var(--under));
+  min-height: 22.5rem;
   padding-right: 16.5rem;
-}
-/* No room beside the page. */
-@media (max-width: 1040px) {
-  .details .hall .dancers {
-    right: -1rem;
-  }
-  .details .hall.danced .head {
-    padding-right: 18rem;
-  }
 }
 @media (max-width: 760px) {
   .details .hall .dancers {

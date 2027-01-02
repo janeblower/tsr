@@ -153,6 +153,7 @@ body {
   width: 100vw;
   margin: 0;
   color: var(--ink);
+  /* Nowhere else: whatever is put here, what is read or pressed lies on a plate over it. */
   background: var(--bg);
   font:
     1rem/1.45 system-ui,

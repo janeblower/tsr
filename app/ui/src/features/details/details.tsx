@@ -188,14 +188,14 @@ export function Details(props: { hash: string }): JSX.Element {
 
   return (
     <div class="page details">
-      <LinkButton href={TORRENTS} kind="quiet" icon="back">
+      <LinkButton href={TORRENTS} icon="back">
         {t().toList}
       </LinkButton>
       <ErrorNote text={poll.error() ? "" : marks.error()} onRetry={() => void marks.refresh()} />
       <Loaded poll={poll}>
         {(torrent) => (
           <>
-            <div class={["hall", { danced: dancers().on }]}>
+            <div class={["hall plate", { danced: dancers().on }]}>
               <header class="head">
                 <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
                 <div class="about">
@@ -243,7 +243,7 @@ export function Details(props: { hash: string }): JSX.Element {
               </Show>
             </div>
             <Show when={ready()} fallback={<Spinner label={files() ? undefined : t().asking} />}>
-              <section>
+              <section class="plate">
                 <Files
                   folders={tree()}
                   watchable={watchable()}

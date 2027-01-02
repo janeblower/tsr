@@ -28,7 +28,12 @@ export function Peers(): JSX.Element {
   };
   return (
     <>
-      <TextField bare type="search" label={t().find} placeholder={t().find} value={wanted()} onValue={setWanted} />
+      <div class="bar plate">
+        <TextField bare type="search" label={t().find} placeholder={t().find} value={wanted()} onValue={setWanted} />
+        <span class="muted">
+          {t().download}: {speed(found(poll.data() ?? []).reduce((all, peer) => all + peer.download_speed, 0))}
+        </span>
+      </div>
       <Loaded poll={poll}>
         {(peers) => (
           <Table<Peer>
@@ -81,9 +86,6 @@ export function Peers(): JSX.Element {
           />
         )}
       </Loaded>
-      <p class="note muted">
-        {t().download}: {speed(found(poll.data() ?? []).reduce((all, peer) => all + peer.download_speed, 0))}
-      </p>
     </>
   );
 }

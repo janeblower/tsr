@@ -266,22 +266,16 @@ export function OneTorrent(props: { hash: string }): JSX.Element {
   const [map, setMap] = createSignal(false);
   return (
     <>
-      <nav class="crumbs">
-        <LinkButton href={`${STATS}/torrents`} kind="quiet" icon="back">
+      <header class="bar plate">
+        <LinkButton href={`${STATS}/torrents`} icon="back">
           {t().back}
         </LinkButton>
-        <LinkButton href={torrentHref(props.hash)} kind="quiet" icon="film">
+        <h2>{poll.data()?.title || poll.data()?.name || props.hash}</h2>
+        <LinkButton href={torrentHref(props.hash)} icon="film">
           {t().toTorrent}
         </LinkButton>
-      </nav>
-      <Loaded poll={poll}>
-        {(data) => (
-          <>
-            <h2>{data().title || data().name || props.hash}</h2>
-            <Details data={data()} />
-          </>
-        )}
-      </Loaded>
+      </header>
+      <Loaded poll={poll}>{(data) => <Details data={data()} />}</Loaded>
       <section class="card-box wide">
         <div>
           <Button onClick={() => setMap((shown) => !shown)}>{t().showMap}</Button>

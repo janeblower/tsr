@@ -50,7 +50,7 @@ export function Statistics(props: { tab: StatsTab; hash?: string }): JSX.Element
   );
   return (
     <div class="page stats">
-      <header class="head">
+      <header class="head plate">
         <h1>{t().title}</h1>
         {/* Before the cross, for a remote to come to them first. */}
         <nav class="stats-tabs">
