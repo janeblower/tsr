@@ -73,7 +73,8 @@ const MAX_FILES: usize = 800;
 const MAX_LEFT: usize = 8;
 /// Trackers asked at a time, for all torrents together.
 const MAX_ANNOUNCES: usize = 64;
-/// The same of one torrent, so that those that hang keep nobody else waiting.
+/// The same of one torrent, so that those that hang keep nobody else waiting. Its own and the common
+/// ones have as many each: some magnet links name dozens of dead ones.
 const MAX_OWN_ANNOUNCES: usize = 16;
 /// How the peer ids of this program begin, whatever its version.
 const CLIENT: &[u8] = b"-TS";
@@ -166,7 +167,7 @@ pub struct Torrent {
     pub tiers: Vec<Vec<String>>,
     /// All that are asked.
     pub trackers: Vec<Tracker>,
-    pub announces: Rc<Semaphore>,
+    pub announces: Rc<[Semaphore; 2]>,
     /// The task that looks for peers in the DHT, while the torrent is open.
     search: Option<Task>,
     /// Bytes of blocks received since the start of the program.
@@ -1171,7 +1172,7 @@ impl State {
             banned: BTreeSet::new(),
             trackers,
             tiers,
-            announces: Rc::new(Semaphore::new(MAX_OWN_ANNOUNCES)),
+            announces: Rc::new([(); 2].map(|()| Semaphore::new(MAX_OWN_ANNOUNCES))),
             search: None,
             downloaded: 0,
             rate: 0,
@@ -2266,6 +2267,42 @@ pub mod tests {
         assert_eq!(pauses(2).await, [10, 10]);
         shared.state.borrow_mut().cache.close(reader);
         assert_eq!(pauses(3).await, [20, 40, 80]);
+    }
+
+    #[tokio::test(flavor = "local", start_paused = true)]
+    async fn silent_trackers_hold_up_only_their_own_kind() {
+        crate::steady_clock();
+        for (silent, other) in [
+            (Source::Tracker, Source::Retracker),
+            (Source::Retracker, Source::Tracker),
+        ] {
+            let (shared, id) = torrent();
+            shared.configure(Limits {
+                dht: false,
+                ..Limits::default()
+            });
+            let hole = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let live = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = |site: &tokio::net::TcpListener, at| {
+                format!("http://{}/{at}", site.local_addr().unwrap())
+            };
+            let trackers =
+                (0..2 * MAX_OWN_ANNOUNCES).map(|at| Tracker::new(&url(&hole, at), silent));
+            let trackers = trackers.chain([Tracker::new(&url(&live, 0), other)]);
+            {
+                let mut state = shared.state.borrow_mut();
+                state.torrents.get_mut(&id).unwrap().trackers = trackers.collect();
+                shared.open(&mut state, id, Instant::now());
+            }
+            let soon = Duration::from_secs(1);
+            let asked = tokio::time::timeout(soon, live.accept()).await;
+            assert!(asked.is_ok(), "{silent:?} trackers hold up {other:?} ones");
+            let mut held = Vec::new();
+            while let Ok(stream) = tokio::time::timeout(soon, hole.accept()).await {
+                held.push(stream.unwrap());
+            }
+            assert_eq!(held.len(), MAX_OWN_ANNOUNCES);
+        }
     }
 
     #[tokio::test(flavor = "local")]
