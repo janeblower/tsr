@@ -83,8 +83,16 @@ for ip in 127.0.0.2 127.81.{1..70}.1; do sudo ifconfig lo0 alias $ip; done
 cargo test --workspace --locked -- --include-ignored
 ```
 
-Фаззинг разборщиков: `libs/wire/fuzz/run.sh 60` и `libs/utp/fuzz/run.sh 60` (нужны `cargo-fuzz` и nightly).
-Все цели `wire` сразу занимают около 10 ГБ памяти; если её меньше, назовите несколько: `libs/wire/fuzz/run.sh 60 peer magnet`.
+Фаззинг - проверка случайными данными того, что приходит от чужих: сообщений, имён файлов, заметок и настроек на диске.
+Нужны `cargo-fuzz` и nightly:
+
+```sh
+tests/fuzz.sh 60 peer names                         # по минуте, обе цели рядом; упавшие данные - в fuzz/artifacts
+JOBS=4 tests/fuzz.sh 600 dht                        # одна цель в четыре процесса
+```
+
+Без имён запускаются все цели сразу, это больше 10 ГБ памяти. Цели лежат в `fuzz/fuzz_targets` рядом с тем, что они
+проверяют, и называются по-разному. Исправив падение, положите данные, которые его вызвали, в `fuzz/seeds/<цель>`.
 
 Обмен по uTP с libtorrent в Docker: `libs/utp/interop/run.sh`. Стенд для сравнения с TorrServer и проверки
 сбоями - в [tests/bench](../tests/bench/README.md).
