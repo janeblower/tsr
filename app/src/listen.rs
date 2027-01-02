@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Arguments;
 use std::io;
-use std::net::{IpAddr, SocketAddr};
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -30,6 +30,9 @@ use crate::socket::Socket;
 
 /// A player has two or three connections, a page of Lampa a few more.
 pub const MAX_CONNECTIONS: usize = 64;
+/// How many of them one address may have: else it could keep all others out. Behind a proxy all
+/// clients are one.
+const SHARE: usize = 48;
 /// How often it is said that no connection can be taken.
 const AGAIN: Duration = Duration::from_secs(60);
 /// A client that has said nothing for so long is asked by the system whether it is still there,
@@ -148,9 +151,10 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
                 continue;
             }
         };
-        let full = app.connections.borrow_mut().make_room().is_err();
+        let whose = holder(client);
+        let full = app.connections.borrow_mut().make_room(whose).is_err();
         if full {
-            tell(format_args!("all {MAX_CONNECTIONS} are taken"));
+            tell(format_args!("all places of {} are taken", client.ip()));
             if !secret {
                 let _ = stream.try_write(
                     b"HTTP/1.1 503 Service Unavailable\r\n\
@@ -190,15 +194,25 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
         let mut connections = app.connections.borrow_mut();
         connections.next = id + 1;
         let since = Some(Instant::now());
-        connections.open.insert(id, (since, task.abort_handle()));
+        let task = task.abort_handle();
+        connections.open.insert(id, (since, whose, task));
     }
 }
 
-/// The connections there are: since when each has had nothing asked, if so, and its task.
+/// Whose a connection is. A customer of a provider has 2^64 addresses of IPv6.
+fn holder(client: SocketAddr) -> IpAddr {
+    match client.ip().to_canonical() {
+        IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
+        ip => ip,
+    }
+}
+
+/// The connections there are: since when each has had nothing asked, if so, whose it is, and its
+/// task.
 #[derive(Default)]
 pub struct Connections {
     next: u64,
-    pub open: BTreeMap<u64, (Option<Instant>, AbortHandle)>,
+    pub open: BTreeMap<u64, (Option<Instant>, IpAddr, AbortHandle)>,
     /// Those that a file is given over: to whom, and which of what torrent.
     watched: BTreeMap<u64, (Watched, Rc<Cell<u64>>)>,
     /// For the log: those that were begun and not ended.
@@ -251,7 +265,7 @@ impl Film {
 
 impl Connections {
     pub fn close(&mut self) {
-        for (_, task) in self.open.values() {
+        for (.., task) in self.open.values() {
             task.abort();
         }
     }
@@ -308,15 +322,20 @@ impl Connections {
     }
 
     /// Sees to it that there may be one more. The one that has asked for nothing the longest makes
-    /// way for it: else whoever can connect could keep all others out by saying nothing.
-    fn make_room(&mut self) -> Result<(), ()> {
-        if self.open.len() < MAX_CONNECTIONS {
+    /// way for it: else whoever can connect could keep all others out by saying nothing. An
+    /// address that has its share gets the place of one of its own.
+    fn make_room(&mut self, client: IpAddr) -> Result<(), ()> {
+        let held = self.open.values().filter(|(_, whose, _)| *whose == client);
+        let has_share = held.count() >= SHARE;
+        if self.open.len() < MAX_CONNECTIONS && !has_share {
             return Ok(());
         }
-        let silent = self.open.iter();
-        let silent = silent.filter_map(|(&id, (since, _))| Some(((*since)?, id)));
+        let silent = self.open.iter().filter_map(|(&id, (since, whose, _))| {
+            let yields = !has_share || *whose == client;
+            Some((since.filter(|_| yields)?, id))
+        });
         let (_, id) = silent.min().ok_or(())?;
-        if let Some((_, task)) = self.open.remove(&id) {
+        if let Some((.., task)) = self.open.remove(&id) {
             task.abort();
         }
         Ok(())
@@ -405,7 +424,7 @@ impl Place {
     /// Says whether the client is one that has asked for nothing.
     pub fn set_silent(&self, silent: bool) {
         let mut connections = self.app.connections.borrow_mut();
-        if let Some((since, _)) = connections.open.get_mut(&self.id) {
+        if let Some((since, ..)) = connections.open.get_mut(&self.id) {
             *since = silent.then(Instant::now);
         }
     }
@@ -425,6 +444,20 @@ mod tests {
     use rustls::pki_types::ServerName;
     use tokio::net::TcpStream;
 
+    async fn is_served(client: &mut Client) {
+        client.send("GET /echo HTTP/1.1\r\n\r\n").await;
+        let head = client.head().await;
+        assert!(head.starts_with("HTTP/1.1 200 OK\r\n"), "{head}");
+        client.body(length(&head)).await;
+    }
+
+    async fn is_refused(mut client: Client) {
+        let head = client.head().await;
+        assert!(head.starts_with("HTTP/1.1 503"), "{head}");
+        let body = client.body(length(&head)).await;
+        assert_eq!(body, br#"{"error":"too many connections"}"#);
+    }
+
     #[test]
     fn silent_connections_do_not_keep_a_client_out() {
         run(async {
@@ -432,7 +465,7 @@ mod tests {
             // Not silent for long, though it came first.
             let mut player = Client::new(server.address).await;
             let mut silent = Vec::new();
-            for number in 0..MAX_CONNECTIONS - 1 {
+            for number in 0..SHARE - 1 {
                 let mut client = Client::new(server.address).await;
                 // Neither is a head that does not end a request.
                 if number % 2 == 0 {
@@ -452,6 +485,49 @@ mod tests {
             assert!(player.body(200_000).await == film()[100_000..]);
             assert!(silent[0].is_closed().await);
         });
+    }
+
+    #[test]
+    #[cfg_attr(
+        target_os = "macos",
+        ignore = "needs 127.0.0.2: sudo ifconfig lo0 alias 127.0.0.2"
+    )]
+    fn one_address_does_not_keep_the_others_out() {
+        run(async {
+            let (server, _) = start().await;
+            let connect = || Client::of([127, 0, 0, 2], server.address);
+            let mut greedy = Vec::new();
+            for _ in 0..SHARE {
+                let mut client = Client::new(server.address).await;
+                client.send("GET /download/99 HTTP/1.1\r\n\r\n").await;
+                client.head().await;
+                greedy.push(client);
+            }
+            is_refused(Client::new(server.address).await).await;
+            let mut others = Vec::new();
+            for _ in SHARE..MAX_CONNECTIONS {
+                let mut client = connect().await;
+                is_served(&mut client).await;
+                others.push(client);
+            }
+            // It gets no place of the others, though they ask for nothing now.
+            is_refused(Client::new(server.address).await).await;
+            let mut one_more = connect().await;
+            is_served(&mut one_more).await;
+            assert!(others[0].is_closed().await);
+            for client in &mut others[1..] {
+                is_served(client).await;
+            }
+        });
+    }
+
+    #[test]
+    fn a_customer_of_a_provider_is_one_client() {
+        let holder = |ip: &str| holder(SocketAddr::new(ip.parse().unwrap(), 1));
+        assert_eq!(holder("2001:db8:0:1::2"), holder("2001:db8:0:1:9::3"));
+        assert_ne!(holder("2001:db8:0:1::2"), holder("2001:db8:0:2::2"));
+        assert_eq!(holder("::ffff:10.0.0.1"), holder("10.0.0.1"));
+        assert_ne!(holder("10.0.0.1"), holder("10.0.0.2"));
     }
 
     #[test]
@@ -499,7 +575,7 @@ mod tests {
             // More than fits on the way to a client.
             let much = "GET /download/99 HTTP/1.1\r\n\r\n";
             let mut idle = Vec::new();
-            for _ in 0..MAX_CONNECTIONS - 1 {
+            for _ in 0..SHARE - 1 {
                 let mut client = Client::new(address).await;
                 client
                     .send(format!(
@@ -516,11 +592,7 @@ mod tests {
             assert!(client.body(length(&head)).await == film()[..100_000]);
             client.send(much).await;
             client.head().await;
-            let mut one_more = Client::new(address).await;
-            let head = one_more.head().await;
-            assert!(head.starts_with("HTTP/1.1 503"));
-            let body = one_more.body(length(&head)).await;
-            assert_eq!(body, br#"{"error":"too many connections"}"#);
+            is_refused(Client::new(address).await).await;
             drop(idle);
             sleep(Duration::from_millis(200)).await;
             let mut client = Client::new(address).await;

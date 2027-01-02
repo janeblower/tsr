@@ -210,7 +210,7 @@ pub async fn viewed(app: &App, body: &Value) -> Outcome<Option<Value>> {
 pub async fn upload(app: &App, to: &mut Connection, request: &Request) -> io::Result<()> {
     // Few torrents are larger than that, and those have only each other to wait for.
     let _turn = match to.may_exceed(MAX_JSON) {
-        true => Some(to.wait(app.uploads.acquire()).await?),
+        true => Some(app.uploads.acquire().await),
         false => None,
     };
     let Some(body) = to.body(request, MAX_FORM).await? else {
