@@ -317,7 +317,8 @@ impl Storage {
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             read => Some(read?),
         };
-        let (record, stored, whole) = match read.map(|bytes| Record::parse(&bytes)).transpose() {
+        let read = read.map(|bytes| Record::parse(&bytes)).transpose();
+        let (mut record, stored, whole) = match read {
             Ok(read) => read.unwrap_or_default(),
             Err(error) => {
                 // Its files stay as they are: the torrent gets others.
@@ -325,6 +326,10 @@ impl Storage {
                 Default::default()
             }
         };
+        // Only S3 has parts. In a folder a unit is a piece, whatever the notes say.
+        if matches!(place, Place::Folder(_)) {
+            record.part = 0;
+        }
         let storage = Storage {
             place,
             notes,
@@ -1325,6 +1330,7 @@ mod tests {
         let info = show(&[("a", 15), ("b", 15)]);
         let record = Record {
             name: Some("Show".to_string()),
+            part: MIN_PART,
             saved: vec![false; 8],
             made: vec![false; 2],
             ..Record::default()
