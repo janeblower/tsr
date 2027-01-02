@@ -32,6 +32,8 @@ pub const SCRATCH: usize = 128 << 10;
 /// header of the next its data goes straight to its slot, and a short read tells of an empty socket.
 const FRESH: usize = SLOT + 2 * PIECE_HEADER;
 const TAIL: usize = PIECE_HEADER;
+/// After so many reads others get their turn. After every one it would cost a tenth of the speed.
+const TURN: u32 = 16;
 /// The longest message taken, if the bitfield is not longer.
 const MAX_MESSAGE: usize = 32 << 10;
 /// The bitfield of a torrent of the most pieces an info dictionary has room for.
@@ -234,6 +236,7 @@ impl Connection {
         let mut heard = Instant::now();
         let mut spoke = heard;
         let mut sending = false;
+        let mut reads = 0;
         let mut clock = tokio::time::interval(Duration::from_secs(10));
         loop {
             tokio::select! {
@@ -242,6 +245,12 @@ impl Connection {
                     ready?;
                     if self.receive(shared, transport)? {
                         heard = Instant::now();
+                        // A peer that says more than is read in the time is always there to be
+                        // read: the others have their turn all the same.
+                        reads = (reads + 1) % TURN;
+                        if reads == 0 {
+                            tokio::task::yield_now().await;
+                        }
                     }
                 }
                 () = wake.notified() => {

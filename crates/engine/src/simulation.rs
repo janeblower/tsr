@@ -578,6 +578,17 @@ fn silent_peers_are_worked_around() {
     assert_eq!(world.peers.keys().copied().collect::<Vec<_>>(), [0, 4]);
 }
 
+/// What nobody had the time to read is not late, however quick the peers are.
+#[test]
+fn a_busy_thread_makes_no_peer_late() {
+    let mut world = World::new(4000, 16, 512, &[FAST; 2]);
+    world.play(0);
+    world.run(Duration::from_millis(250));
+    world.now += 60 * MS;
+    world.swarm().tick();
+    assert_eq!(world.schedule.repeats, 0);
+}
+
 /// A peer that chokes us and lets us in again all the time, dropping what it was asked for, does
 /// not get the nearest blocks each time.
 #[test]
@@ -611,6 +622,53 @@ fn a_peer_that_flaps_holds_up_nobody() {
             assert!(waits < 500 * MS, "nothing for {waits:?}, fast {fast}");
         }
     }
+}
+
+/// How many blocks the first peer is waited for.
+fn owed(world: &World) -> usize {
+    world.peers[&0].owes().count()
+}
+
+/// A peer that lets us in is asked at once. If it chokes and lets us in again right away, that
+/// waits for the next tick: it can do so as often as it likes.
+#[test]
+fn a_peer_that_lets_us_in_again_is_asked_at_the_next_tick() {
+    let mut world = World::new(400, 16, 64, &[FAST]);
+    world.play(0);
+    world.swarm().choke(0, false);
+    world.swarm().unchoke(0);
+    assert_eq!(owed(&world), 2);
+    world.swarm().choke(0, false);
+    world.swarm().unchoke(0);
+    assert_eq!(owed(&world), 0);
+    world.swarm().tick();
+    assert!(owed(&world) > 0);
+}
+
+/// A piece that is new to a peer is asked for at once. One it is known to have is not, even if it
+/// has refused that before: the two could go on forever, and so it waits for the next tick.
+#[test]
+fn a_piece_a_peer_names_again_is_no_news() {
+    let mut world = World::new(400, 4, 64, &[FAST]);
+    let pieces = world.info.pieces.len() as u32;
+    world.peers.get_mut(&0).unwrap().pieces = Pieces::default();
+    world.play(0);
+    assert_eq!(owed(&world), 0);
+    world.swarm().have(0, 0, pieces);
+    assert_eq!(owed(&world), 4);
+    let asked: Vec<_> = world.peers[&0].owes().collect();
+    for (index, _, begin) in asked {
+        let block = Block {
+            index,
+            begin,
+            length: BLOCK,
+        };
+        world.swarm().reject(0, &block);
+    }
+    world.swarm().have(0, 0, pieces);
+    assert_eq!(owed(&world), 0);
+    world.swarm().tick();
+    assert_eq!(owed(&world), 4);
 }
 
 /// A piece that is wrong is fetched again, and who was given some of it is told.

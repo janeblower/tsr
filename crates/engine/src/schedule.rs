@@ -89,11 +89,14 @@ impl Pieces {
         byte.is_some_and(|byte| byte << (piece % 8) & 0x80 != 0)
     }
 
-    /// Adds a piece of a torrent of `pieces`, which it is checked to be one of.
-    pub fn add(&mut self, piece: u32, pieces: u32) {
+    /// Adds a piece of a torrent of `pieces`, which it is checked to be one of. Says whether it
+    /// is new.
+    pub fn add(&mut self, piece: u32, pieces: u32) -> bool {
         self.bits.resize(pieces.div_ceil(8) as usize, 0);
-        self.count += u32::from(!self.has(piece));
+        let new = !self.has(piece);
+        self.count += u32::from(new);
         self.bits[piece as usize / 8] |= 0x80 >> (piece % 8);
+        new
     }
 
     pub fn count(&self) -> u32 {
@@ -133,6 +136,8 @@ pub struct Peer {
     refused: BTreeSet<u32>,
     /// It has choked us since then, as seen by the ticks.
     choked_since: Option<Instant>,
+    /// It has let us in since the last tick, and was asked at once then.
+    let_in: bool,
     /// The shortest wait for a block.
     round_trip: Option<Duration>,
     /// The time between two blocks while it had more to send, of how many that is known, and when
@@ -168,6 +173,7 @@ impl Default for Peer {
             snubbed: false,
             refused: BTreeSet::new(),
             choked_since: None,
+            let_in: false,
             round_trip: None,
             pace: None,
             paced: 0,
@@ -305,7 +311,8 @@ impl Peer {
             };
             let left = match taken {
                 _ if taken < whole => whole - taken,
-                _ if taken < whole * 2 => taken,
+                // It may have come and not be read yet: the thread has others to read from.
+                _ if taken < SOON.max(whole * 2) => taken,
                 _ => Duration::MAX,
             };
             (request.want, left, taken >= whole)
@@ -780,6 +787,11 @@ impl Swarm<'_> {
         };
         peer.choked = false;
         peer.choked_since = None;
+        // One that chokes and lets us in again and again would have us look for blocks every
+        // time: it is asked at once the first time, and then at the next tick.
+        if std::mem::replace(&mut peer.let_in, true) {
+            return;
+        }
         // Peers come one after another, and the first is not to take all that is needed first.
         // The next tick shares out the rest.
         for _ in peer.waiting..DEPTH.0.min(peer.limit) {
@@ -808,12 +820,13 @@ impl Swarm<'_> {
         }
     }
 
-    /// Another piece a peer has.
+    /// Another piece a peer has. One it is known to have is no reason to look for a block: peers
+    /// can say so as often as they like.
     pub fn have(&mut self, id: PeerId, piece: u32, pieces: u32) {
         if let Some(peer) = self.peers.get_mut(&id) {
-            peer.pieces.add(piece, pieces);
+            let new = peer.pieces.add(piece, pieces);
             peer.refused.remove(&piece);
-            if peer.starved {
+            if new && peer.starved {
                 self.fill(id);
             }
         }
@@ -843,6 +856,7 @@ impl Swarm<'_> {
             if peer.choked {
                 peer.choked_since.get_or_insert(now);
             }
+            peer.let_in = false;
             let (mut old, mut begun) = (LOST, GONE);
             if silence > patience && peer.waiting > 0 {
                 // One that fell silent long ago still has the time for a new request.

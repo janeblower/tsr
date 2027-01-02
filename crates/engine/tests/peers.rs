@@ -710,6 +710,57 @@ fn a_peer_that_repeats_unchoke_does_not_get_every_request() {
     });
 }
 
+/// A peer that says more than is read in the time is always there to be read, and the others have
+/// their turn all the same.
+#[test]
+fn a_peer_that_never_stops_talking_leaves_the_thread_to_others() {
+    run(async {
+        let film = film();
+        let engine = engine(8 * PIECE);
+        let hash = engine.add(Source::File(&torrent(&film, ""))).unwrap();
+        let (socket, _taken) = fronts::port(Ipv4Addr::LOCALHOST).await;
+        let listener = socket.listen(16).unwrap();
+        engine.add_peers(&hash, [listener.local_addr().unwrap()]);
+        let stream = accept(&listener).await;
+        // It calls itself by the next number every time, which tells how much of that was heard.
+        let (mut said, names) = (Vec::new(), 50_000);
+        for at in 0..names {
+            let name = format!("{at:05}");
+            let ours = extension::Handshake {
+                client: Some(name.as_bytes()),
+                ..Default::default()
+            };
+            let mut payload = Vec::new();
+            ours.encode(&mut payload);
+            let (id, payload) = (0, &payload);
+            Message::Extended { id, payload }.encode(&mut said);
+        }
+        let each = said.len() / names;
+        // As much as the sockets take: all of it is there before any is read.
+        let mut sent = 0;
+        stream.writable().await.unwrap();
+        while let Ok(count @ 1..) = stream.try_write(&said[sent..]) {
+            sent += count;
+        }
+        let heard = || {
+            let peers = engine.peers();
+            let name = peers.first().and_then(|peer| peer.client.parse().ok());
+            name.map_or(0, |at: usize| at + 1)
+        };
+        let (mut before, mut most) = (0, 0);
+        while before < sent / each {
+            tokio::task::yield_now().await;
+            let now = heard();
+            most = most.max(now - before);
+            before = now;
+        }
+        // 16 reads are of 16 KiB each and a little. No time is measured: a slow machine changes
+        // nothing.
+        let most = most * each;
+        assert!(most < 300 << 10, "{most} bytes were read between two turns");
+    });
+}
+
 #[test]
 fn a_liar_among_honest_peers_is_left_alone() {
     run(async {
@@ -2012,7 +2063,7 @@ fn nothing_is_encrypted_when_that_is_turned_off() {
     });
 }
 
-/// Every unchoke is answered with requests, whether the peer reads them or not.
+/// Every request is refused while the peer is choked, whether it reads that or not.
 #[test]
 fn a_peer_that_does_not_read_is_left() {
     run(async {
@@ -2023,28 +2074,22 @@ fn a_peer_that_does_not_read_is_left() {
         socket.set_recv_buffer_size(4096).unwrap();
         let listener = socket.listen(1).unwrap();
         engine.add_peers(&hash, [listener.local_addr().unwrap()]);
-        let _reader = open(&engine, &hash, 0..LENGTH).await;
-        let (mut stream, _) = listener.accept().await.unwrap();
-        let mut hello = [0; Handshake::LEN];
-        stream.read_exact(&mut hello).await.unwrap();
-        // Without the fast extension a choke drops every request.
-        hello[27] &= !4;
-        hello[48..].fill(7);
-        stream.write_all(&hello).await.unwrap();
+        let mut stream = accept(&listener).await;
+        let block = Block {
+            index: 0,
+            begin: 0,
+            length: 16384,
+        };
         let mut out = Vec::new();
-        Message::Bitfield(&[0xff, 0xff, 0xff, 0xff, 0xff, 0x80]).encode(&mut out);
-        stream.write_all(&out).await.unwrap();
-        out.clear();
         for _ in 0..1000 {
-            Message::Choke.encode(&mut out);
-            Message::Unchoke.encode(&mut out);
+            Message::Request(block).encode(&mut out);
         }
         for _ in 0..1000 {
             if stream.write_all(&out).await.is_err() {
                 return;
             }
         }
-        panic!("10 MB of choking were taken, and three times as much waits to be sent");
+        panic!("17 MB of requests were taken, and as much waits to be sent");
     });
 }
 
