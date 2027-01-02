@@ -48,9 +48,12 @@ jobs:
       - if: runner.arch == 'X64'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - if: runner.arch == 'X64'
-        run: cargo check --manifest-path libs/wire/fuzz/Cargo.toml
-      - if: runner.arch == 'X64'
-        run: cargo check --manifest-path libs/utp/fuzz/Cargo.toml
+        name: The fuzz targets compile
+        run: |
+          for crate in */fuzz */*/fuzz; do
+            cp Cargo.lock "$crate"
+            cargo check --manifest-path "$crate/Cargo.toml" --target-dir target
+          done
       - run: cargo test --workspace --locked
       # The title of the file is another one: this one is set by the running script.
       - if: runner.arch == 'X64'
@@ -212,7 +215,7 @@ jobs:
       # It runs on routers, where the size matters as much as the absence of errors.
       - name: The program has not grown
         run: |
-          limit=7820000
+          limit=6300000
           docker compose cp tsr:/tsr "$RUNNER_TEMP/tsr"
           size=$(stat -c %s "$RUNNER_TEMP/tsr")
           echo "$size bytes of $limit"

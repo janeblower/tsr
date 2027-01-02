@@ -58,4 +58,6 @@ void test("a poster is looked for without the season and the year", () => {
   assert.equal(searchTitle("Sintel.2010.2160p.BluRay.x265"), "Sintel");
   assert.equal(searchTitle("Breaking.Open.S01-S02.1080p.WEB-DL"), "Breaking Open");
   assert.equal(searchTitle("1917.2019.1080p.BluRay"), "1917");
+  // Safari before 16.4 has no lookbehind, and would refuse the whole page for one.
+  assert.doesNotMatch(String(searchTitle), /\(\?<[=!]/);
 });

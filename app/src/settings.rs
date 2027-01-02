@@ -13,7 +13,7 @@ use tsr_wire::json::Value;
 use tsr_wire::tracker::parse_list;
 use tsr_wire::url::Url;
 
-use crate::access::Accounts;
+use crate::access::{Accounts, Network};
 use crate::file;
 use crate::mdns;
 
@@ -63,6 +63,8 @@ enum Kind {
     /// `error`, `warn`, `info` or `debug`.
     Level,
     Folder,
+    Url,
+    /// A URL that a path is added to.
     Endpoint,
     Bucket,
     Text,
@@ -73,6 +75,7 @@ enum Kind {
     /// One that needs no rights, or 0.
     Port,
     Names,
+    Networks,
     Trackers,
     /// Of Torznab indexers.
     Indexers,
@@ -82,7 +85,7 @@ const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 42] = [
+pub const KEYS: [Key; 43] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -90,6 +93,7 @@ pub const KEYS: [Key; 42] = [
     key("auth", Kind::Account),
     key("no_auth", Kind::Switch),
     key("hosts", Kind::Names),
+    key("trusted_proxies", Kind::Networks),
     key("mdns", Kind::Switch),
     key("mdns_name", Kind::Text),
     key("cache", Kind::Number(MIN_CACHE, MAX_CACHE)),
@@ -113,7 +117,7 @@ pub const KEYS: [Key; 42] = [
     key("encryption_thread", Kind::Switch),
     key("ipv6", Kind::Mode),
     key("trackers", Kind::Trackers),
-    key("trackers_url", Kind::Endpoint),
+    key("trackers_url", Kind::Url),
     key("own_trackers", Kind::Switch),
     key("downloads", Kind::Folder),
     key("s3_endpoint", Kind::Endpoint),
@@ -178,7 +182,7 @@ impl Key {
     pub fn default(&self, values: &Values) -> Value {
         match self.name {
             "listen" => "127.0.0.1:8090".into(),
-            "hosts" | "torznab_urls" => Value::Array(Vec::new()),
+            "hosts" | "trusted_proxies" | "torznab_urls" => Value::Array(Vec::new()),
             "cache" => 64.into(),
             "read_ahead" => 75.into(),
             "seconds_ahead" => 45.into(),
@@ -219,23 +223,18 @@ impl Key {
                 Ok(number) => number.into(),
                 Err(_) => text.into(),
             },
-            Kind::Names => {
+            Kind::Names | Kind::Networks => {
                 let names = text.split(',').map(str::trim);
                 let names = names.filter(|name| !name.is_empty());
                 Value::Array(names.map(Value::from).collect())
             }
-            Kind::Trackers if text.contains("://") => {
-                let urls = text.split(|c: char| c == ',' || c.is_whitespace());
-                let urls = urls.filter(|url| !url.is_empty());
-                Value::Array(urls.map(Value::from).collect())
-            }
-            Kind::Trackers => {
+            Kind::Trackers if !text.contains("://") => {
                 let list = std::fs::read_to_string(text);
                 let list = list.map_err(|error| format!("{text}: {error}"))?;
                 let list = parse_list(&list);
                 Value::Array(list.iter().map(|url| url.as_str().into()).collect())
             }
-            Kind::Indexers => {
+            Kind::Trackers | Kind::Indexers => {
                 let urls = text.split(|c: char| c == ',' || c.is_whitespace());
                 let urls = urls.filter(|url| !url.is_empty());
                 Value::Array(urls.map(Value::from).collect())
@@ -273,10 +272,14 @@ impl Key {
                 return Ok(());
             }
             (Kind::Bucket, _) => "the name of a bucket".to_string(),
+            (Kind::Url, Value::String(text)) => {
+                let url = Url::parse(text).map(drop);
+                return url.map_err(|error| format!("{text:?}: {error}"));
+            }
             (Kind::Endpoint, Value::String(text)) => {
                 return Bucket::check(text).map_err(|error| format!("{text:?}: {error}"));
             }
-            (Kind::Endpoint, _) => "a URL".to_string(),
+            (Kind::Url | Kind::Endpoint, _) => "a URL".to_string(),
             (Kind::Address, Value::String(text)) if text.parse::<SocketAddr>().is_ok() => {
                 return Ok(());
             }
@@ -310,6 +313,11 @@ impl Key {
                 None => return Ok(()),
             },
             (Kind::Names, _) => "a list of names".to_string(),
+            (Kind::Networks, Value::Array(all)) => match all.iter().find(|it| !is_network(it)) {
+                Some(it) => return Err(format!("{} is not ADDRESS or ADDRESS/LENGTH", shown(it))),
+                None => return Ok(()),
+            },
+            (Kind::Networks, _) => "a list of addresses".to_string(),
             (Kind::Trackers, Value::Array(urls)) => {
                 return match urls.iter().find(|url| !is_tracker(url)) {
                     Some(url) => Err(format!("{} is not the URL of a tracker", shown(url))),
@@ -380,6 +388,10 @@ fn is_host(name: &Value) -> bool {
     matches!(name, Value::String(name) if !name.is_empty() && authority::split(name) == Ok((name, None)))
 }
 
+fn is_network(text: &Value) -> bool {
+    matches!(text, Value::String(text) if Network::parse(text).is_some())
+}
+
 fn is_tracker(url: &Value) -> bool {
     matches!(url, Value::String(url) if parse_list(url) == [url.as_str()])
 }
@@ -404,6 +416,8 @@ pub struct Settings {
     pub auth: Option<String>,
     /// Names to answer to without a password, besides those only a local network gives out.
     pub hosts: Vec<String>,
+    /// Believed when they say for whom they ask.
+    pub trusted_proxies: Vec<Network>,
     /// Whether the home network is told of the server.
     pub mdns: bool,
     /// What the server is called there.
@@ -522,6 +536,11 @@ impl Settings {
             tls,
             auth,
             hosts: list("hosts").unwrap_or_default(),
+            trusted_proxies: list("trusted_proxies")
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|text| Network::parse(text))
+                .collect(),
             mdns: is("mdns"),
             mdns_name: owned("mdns_name"),
             limits: Limits {
@@ -618,6 +637,24 @@ fn read_secret(name: &str, text: &str) -> Result<String, Invalid> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn check(name: &str, text: &str) -> Result<(), String> {
+        let key = KEYS.iter().find(|key| key.name == name).unwrap();
+        key.check(&text.into())
+    }
+
+    #[test]
+    fn a_path_can_be_added_to_an_endpoint() {
+        for name in ["tmdb_url", "tmdb_image_url", "s3_endpoint"] {
+            assert_eq!(check(name, "https://a.example/b"), Ok(()));
+            for wrong in ["https://a?b", "https://a#b", "https://a#\r\nX-Evil: 1"] {
+                assert!(check(name, wrong).is_err(), "{name} {wrong:?}");
+            }
+        }
+        // None is added to this one.
+        assert_eq!(check("trackers_url", "https://a.example/b?c=1"), Ok(()));
+        assert!(check("trackers_url", "a.example/b").is_err());
+    }
 
     #[test]
     fn the_image_does_not_download_into_its_root() {

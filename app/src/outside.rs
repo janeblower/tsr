@@ -41,14 +41,6 @@ pub async fn ask(
     }
 }
 
-/// A value of `query` as `encodeURIComponent` leaves one, so that it adds nothing to an address.
-pub fn value<'a>(query: &'a str, name: &str) -> Option<&'a str> {
-    let mut pairs = query.split('&').filter_map(|pair| pair.split_once('='));
-    let (_, text) = pairs.find(|(known, _)| *known == name)?;
-    let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&byte);
-    (!text.is_empty() && text.bytes().all(safe)).then_some(text)
-}
-
 /// The host has no IPv4 address, or this machine has no way to one.
 fn is_beyond_ipv4(kind: ErrorKind) -> bool {
     use ErrorKind::{HostUnreachable, NetworkUnreachable, PermissionDenied};

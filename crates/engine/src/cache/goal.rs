@@ -145,6 +145,11 @@ impl Cache {
         goals.filter(|(_, goal)| goal.is_active())
     }
 
+    /// Whether anything is to be stored now.
+    pub fn stores(&self) -> bool {
+        self.goals().next().is_some()
+    }
+
     /// Whether readers take a piece from where it is stored.
     pub(super) fn reads(&self, key: Key) -> bool {
         let goal = self.goal(key.torrent);
@@ -320,11 +325,22 @@ impl Cache {
                 continue;
             }
             self.make_room(key, &all, victims);
+            // An index nobody reads goes as well: what is stored might wait for that room forever.
+            while !self.room(key, &all)
+                && let Some(unread) = self.unread()
+            {
+                self.evict(unread);
+            }
             if !self.room(key, &all) {
                 return;
             }
             self.admit(key);
         }
+    }
+
+    fn unread(&self) -> Option<Key> {
+        let mut keys = self.pieces.keys().copied();
+        keys.find(|key| !self.kept.contains(key) && self.of(key.torrent).next().is_none())
     }
 
     /// The next block for a peer no reader needs. While one waits the line is left to its blocks.

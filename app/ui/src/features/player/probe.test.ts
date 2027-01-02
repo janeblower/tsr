@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { flush } from "solid-js";
+import { setLang } from "../../shared/i18n.ts";
 import { describe } from "./probe.ts";
 
 void test("the answer of ffprobe is told in lines, without covers and empty parts", () => {
+  setLang("en");
+  flush();
   const parts = describe({
     format: { duration: "61.4", bit_rate: "8300000" },
     streams: [
@@ -15,4 +19,14 @@ void test("the answer of ffprobe is told in lines, without covers and empty part
   assert.equal(parts[0]?.lines.length, 2);
   assert.match(parts[1]?.lines.join() || "", /^H264 · High · 1920×1080 · 23\.976 \S+$/);
   assert.match(parts[2]?.lines.join() || "", /^RUS · Dub · AC3 · 5\.1 · 640 \S+/);
+});
+
+void test("fractions follow the language", () => {
+  setLang("ru");
+  flush();
+  const parts = describe({ format: { bit_rate: "8300000" }, streams: [{ codec_type: "video", avg_frame_rate: "24000/1001" }] });
+  assert.deepEqual(
+    parts.map((part) => part.lines.join()),
+    ["Битрейт: 8,3 Мбит/с", "23,976 к/с"],
+  );
 });

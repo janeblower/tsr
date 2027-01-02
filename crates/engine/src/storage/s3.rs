@@ -167,9 +167,10 @@ fn failure(status: u16, answer: &str) -> io::Error {
 impl Bucket {
     /// Whether requests can be made of it.
     pub fn check(endpoint: &str) -> Result<(), String> {
-        let url = Url::parse(endpoint)?;
-        match url.target.contains('?') {
-            true => Err("a query has no place here".to_string()),
+        Url::parse(endpoint)?;
+        // The URL is without what follows a `#`, but a path would be added after it.
+        match endpoint.contains(['?', '#']) {
+            true => Err("a query or a # has no place here".to_string()),
             false => Ok(()),
         }
     }
@@ -335,9 +336,9 @@ impl Bucket {
         let (head, answer) = self.ask(keys, "GET", "", &query, None, STEP).await?;
         match head.status {
             // The list is sorted: the object itself comes before longer names.
-            200 => Ok(xml::elements(&answer, "Contents")
+            200 => Ok(xml::tags(&answer, "Contents")
                 .next()
-                .is_some_and(|first| {
+                .is_some_and(|(_, first)| {
                     name.ends_with('/') || xml::text(first, "Key") == Some(self.key(name))
                 })),
             status => Err(failure(status, &answer)),
@@ -368,7 +369,7 @@ impl Bucket {
                 return Err(failure(head.status, &answer));
             }
             let number = |xml: &str, name| xml::text(xml, name)?.parse::<u64>().ok();
-            for part in xml::elements(&answer, "Part") {
+            for (_, part) in xml::tags(&answer, "Part") {
                 parts.extend((|| {
                     Some(Part {
                         number: number(part, "PartNumber")?.try_into().ok()?,

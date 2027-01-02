@@ -8,7 +8,7 @@ import { cameByKeys, focusable } from "../../shared/ui/focus.ts";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Lines } from "../../shared/ui/lines.tsx";
 import type { Form } from "./form.ts";
-import { errors, HIDDEN, isFixed, sourceAtStart } from "./form.ts";
+import { errors, HIDDEN, isFixed, SECRETS, sourceAtStart } from "./form.ts";
 import { t } from "./text.ts";
 
 type NumberKey = "cache" | "preload" | "connections" | "peer_port" | "disconnect_timeout" | "download_limit" | "upload_limit";
@@ -29,8 +29,8 @@ type TextKey =
   | "s3_region"
   | "s3_prefix"
   | "s3_access_key";
-type HiddenKey = "auth" | "s3_secret_key" | "tmdb_key" | "torznab_key";
-type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "torznab_urls" | "log";
+type HiddenKey = (typeof SECRETS)[number];
+type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trusted_proxies" | "trackers" | "torznab_urls" | "log";
 
 const switches = () => [
   { value: false, label: t().off },
@@ -78,8 +78,7 @@ function textOf(name: SettingKey, value: Settings[SettingKey]): string {
   return [value, unitOf(name)].filter(Boolean).join(" ");
 }
 
-const isSecret = (name: SettingKey): boolean =>
-  name === "auth" || name === "s3_secret_key" || name === "tmdb_key" || name === "torznab_key";
+const isSecret = (name: SettingKey): boolean => SECRETS.some((secret) => secret === name);
 
 /** What sets it when the server starts, by its name; empty for a default. */
 export function originOf(form: Form, name: SettingKey): string {
@@ -344,7 +343,7 @@ const partsOf = (text: string, end: RegExp): Array<string> =>
     .filter(Boolean);
 
 /** A list as a text. As typed: the setting itself has no empty parts, and the next one starts empty. */
-function createList(form: Form, name: "hosts" | "trackers" | "torznab_urls", end: RegExp, joint: string) {
+function createList(form: Form, name: "hosts" | "trusted_proxies" | "trackers" | "torznab_urls", end: RegExp, joint: string) {
   const [typed, setTyped] = createSignal("");
   const value = (): string => {
     const now = (form.now(name) || []).join(joint);
@@ -366,6 +365,22 @@ export function HostsRow(props: { form: Form }): JSX.Element {
         label={t().hosts}
         placeholder="tsr.example.com"
         describedby={wrongId("hosts")}
+        value={list.value()}
+        onValue={list.change}
+      />
+    </Row>
+  );
+}
+
+export function ProxiesRow(props: { form: Form }): JSX.Element {
+  const list = createList(props.form, "trusted_proxies", /[\s,]+/, ", ");
+  return (
+    <Row form={props.form} name="trusted_proxies" long>
+      <TextField
+        bare
+        label={t().trusted_proxies}
+        placeholder="192.168.1.2"
+        describedby={wrongId("trusted_proxies")}
         value={list.value()}
         onValue={list.change}
       />

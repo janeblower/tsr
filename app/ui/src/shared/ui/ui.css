@@ -110,6 +110,8 @@
   background: var(--surface);
 }
 textarea.input {
+  padding-right: max(0px, 0.7rem - var(--bar));
+  overflow-y: scroll;
   resize: vertical;
 }
 .input::placeholder {
@@ -338,7 +340,8 @@ textarea.input {
   max-height: calc(100vh - 1.5rem);
   padding: 0;
   scroll-padding-bottom: 4rem;
-  overflow: auto;
+  /* Always there, though unseen where nothing scrolls: else it would move all when it comes. */
+  overflow: hidden scroll;
   color: var(--ink);
   animation: rise 0.15s ease-out;
 }
@@ -354,6 +357,10 @@ textarea.input {
 }
 .grip {
   display: none;
+}
+/* The scrollbar lies over the margin of the content. */
+.dialog > .sheet {
+  margin-right: calc(0px - var(--bar));
 }
 .sheet > header {
   display: flex;
@@ -409,10 +416,11 @@ textarea.input {
   .dialog[data-leaving]::backdrop {
     opacity: 0;
   }
-  .sheet {
+  .dialog > .sheet {
     display: flex;
     flex-direction: column;
     min-height: 0;
+    margin-right: 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
   .sheet > header {
@@ -432,7 +440,8 @@ textarea.input {
   .sheet > .content {
     /* A film would be cut to fit, and lie over what is under it. */
     grid-auto-rows: max-content;
-    overflow: auto;
+    padding-right: calc(1.2rem - var(--bar));
+    overflow: hidden scroll;
     overscroll-behavior: none;
   }
   .sheet > footer .button {
@@ -446,7 +455,7 @@ textarea.input {
     font-size: 1rem;
   }
   .picker .content {
-    padding: 0 0.4rem 0.6rem;
+    padding: 0 max(0px, 0.4rem - var(--bar)) 0.6rem 0.4rem;
   }
   .picker .options {
     display: grid;
@@ -464,9 +473,9 @@ textarea.input {
 .notices {
   position: fixed;
   z-index: 30;
-  right: 1rem;
   bottom: 1rem;
   left: 1rem;
+  width: calc(100vw - 2rem);
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -489,8 +498,9 @@ textarea.input {
   display: grid;
   justify-items: center;
   gap: 0.8rem;
-  max-width: 30rem;
-  margin: 14vh auto 0;
+  max-width: 34rem;
+  margin: 8vh auto 0;
+  padding: 2rem;
   color: var(--muted);
   text-align: center;
 }
@@ -591,6 +601,9 @@ textarea.input {
     color: HighlightText !important;
     background: Highlight !important;
   }
+  .swatches button {
+    forced-color-adjust: none;
+  }
   .switch input::before {
     forced-color-adjust: none;
     background: ButtonText !important;
@@ -598,6 +611,30 @@ textarea.input {
   .switch input:checked::before {
     background: HighlightText !important;
   }
+}
+
+/* A part that opens under its heading. */
+.fold summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.1rem 0.6rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  list-style: none;
+  cursor: pointer;
+}
+.fold summary::-webkit-details-marker {
+  display: none;
+}
+.fold summary h3 {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.fold:not([open]) summary .icon {
+  transform: rotate(-90deg);
 }
 /* Names, and what there is under them. */
 .facts {

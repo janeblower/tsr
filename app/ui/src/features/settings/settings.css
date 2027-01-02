@@ -3,10 +3,11 @@
   height: min(44rem, calc(100vh - 1.5rem));
   overflow: hidden;
 }
-.settings .sheet {
+.settings > .sheet {
   display: flex;
   flex-direction: column;
   height: 100%;
+  margin-right: 0;
 }
 .settings .sheet > header {
   padding: 0.4rem 0.5rem 0.4rem 1.2rem;
@@ -19,6 +20,7 @@
   gap: 0;
   min-height: 0;
   padding: 0;
+  overflow: visible;
 }
 .settings .editor {
   display: grid;
@@ -32,7 +34,8 @@
   flex-direction: column;
   gap: 2px;
   height: 100%;
-  padding: 0.5rem;
+  padding: 0.5rem max(0px, 0.5rem - var(--bar)) 0.5rem 0.5rem;
+  overflow-y: scroll;
   border-right: 1px solid var(--line);
 }
 .settings .rail button {
@@ -64,8 +67,8 @@
 .settings .panel {
   /* Else its unseen labels stick out of the dialog, and the focus scrolls that away. */
   position: relative;
-  padding: 0.3rem 1.2rem 0.5rem;
-  overflow: auto;
+  padding: 0.3rem calc(1.2rem - var(--bar)) 0.5rem 1.2rem;
+  overflow: hidden scroll;
 }
 .settings .panel > .warn {
   margin: 0.5rem 0 0.2rem;
@@ -76,6 +79,16 @@
 }
 .settings .leave {
   padding: 0.7rem 0;
+}
+.settings .panel > h3 {
+  margin-top: 1.5rem;
+}
+.settings .panel > h3:first-child {
+  margin-top: 0.7rem;
+}
+/* The heading parts them well enough. */
+.setting:has(+ h3) {
+  border-bottom: 0;
 }
 .settings .back {
   display: flex;
@@ -136,6 +149,30 @@
 }
 .setting.long .input {
   width: 17.5rem;
+}
+.swatches {
+  display: flex;
+  gap: 0.25rem;
+  margin-right: -0.4rem;
+}
+/* The circle is smaller than what can be pressed. */
+.swatches button {
+  display: grid;
+  place-items: center;
+  width: var(--target);
+  height: var(--target);
+  padding: 0;
+  border: 0.4rem solid transparent;
+  border-radius: 50%;
+  color: var(--accent-ink);
+  background: var(--accent) padding-box;
+  cursor: pointer;
+}
+.swatches button:focus-visible {
+  outline-offset: -2px;
+}
+.swatches [aria-checked="false"] .icon {
+  visibility: hidden;
 }
 .setting .unit {
   min-width: 2.2rem;
@@ -374,7 +411,8 @@
   }
   .settings .rail {
     flex-direction: row;
-    overflow-x: auto;
+    padding: 0.5rem;
+    overflow: auto hidden;
     scroll-behavior: smooth;
     scroll-padding: 0 72px;
     border-right: 0;
@@ -382,6 +420,9 @@
     --left: #000;
     --right: #000;
     mask-image: linear-gradient(to right, var(--left) 26px, #000 72px, #000 calc(100% - 72px), var(--right) calc(100% - 26px));
+  }
+  .settings .rail::-webkit-scrollbar {
+    display: none;
   }
   .settings .tabs.left .rail {
     --left: transparent;
@@ -477,7 +518,4 @@
   .settings .panel {
     overflow: visible;
   }
-}
-.settings .panel > h3 {
-  margin-top: 1rem;
 }

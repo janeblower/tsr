@@ -1,10 +1,10 @@
 import { baseName, readBytes } from "../../shared/api.ts";
 import { lang } from "../../shared/i18n.ts";
 import type { TorrentFile } from "../../shared/types.ts";
+import { extension, folderOf, kind } from "../../shared/files.ts";
+import { episodeIn, seasonOf, words } from "../../shared/names.ts";
 import type { Track } from "./media-info.ts";
-import { extension, folderOf, kind } from "./media.ts";
-import { episodeIn, seasonOf, words } from "../details/names.ts";
-import { t } from "../details/text.ts";
+import { t } from "./text.ts";
 
 export type Subtitles = {
   /** Set if they are inside the film. */

@@ -1,6 +1,6 @@
 import type { JSX } from "@solidjs/web";
 import { createEffect, createSignal, flush, onCleanup, onSettled, Show, untrack } from "solid-js";
-import { launch } from "../../app/nav.ts";
+import { launch } from "../../shared/nav.ts";
 import { baseName, canProbe, errorMessage, playlistUrl, preloadFile, readBytes, streamUrl } from "../../shared/api.ts";
 import { stateOf, troubleOf } from "../../shared/torrent.ts";
 import type { Torrent, TorrentFile } from "../../shared/types.ts";
@@ -14,12 +14,14 @@ import { Menu } from "../../shared/ui/menu.tsx";
 import { notify, notifyError } from "../../shared/ui/notice.tsx";
 import { save } from "../../shared/ui/save.ts";
 import { ErrorNote } from "../../shared/ui/status.tsx";
-import { createInside, Inside } from "../details/inside.tsx";
-import { TracksDialog } from "../details/tracks-dialog.tsx";
-import { choice, kind, listPlayers, offered, playsHere } from "./media.ts";
+import { kind } from "../../shared/files.ts";
+import { t as common } from "../../shared/text.ts";
+import { callOf } from "../../shared/names.ts";
+import { createInside, Inside } from "./inside.tsx";
+import { TracksDialog } from "./tracks-dialog.tsx";
+import { choice, listPlayers, offered, playsHere } from "./media.ts";
 import { Players } from "./players.tsx";
-import { t } from "../details/text.ts";
-import { callOf } from "../details/names.ts";
+import { t } from "./text.ts";
 import type { Lack } from "./video.tsx";
 import { Video } from "./video.tsx";
 
@@ -124,7 +126,7 @@ export function FileDialog(props: FileDialogProps): JSX.Element {
     // The button itself does it then.
     if (choice() !== "copy" || !media()) {
       items.unshift({
-        label: t().copyLink,
+        label: common().copyLink,
         icon: "link",
         onSelect: () => void copyAndTell(url(), (said) => setAnswer({ text: said, bad: false })),
       });

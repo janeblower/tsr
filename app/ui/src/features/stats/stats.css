@@ -14,15 +14,24 @@
   grid-template-columns: minmax(0, 1fr);
   padding-bottom: 2rem;
 }
+.stats > .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
+  padding-block: 0;
+}
+.stats > .head > .button {
+  margin-left: auto;
+}
 .stats-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
-  border-bottom: 1px solid var(--line);
 }
 .stats-tabs a {
   display: flex;
-  min-height: var(--target);
+  min-height: max(3.5rem, var(--target));
   align-items: center;
   padding: 0 0.8rem;
   border-bottom: 3px solid transparent;
@@ -35,11 +44,20 @@
   color: var(--ink);
   font-weight: 650;
 }
+/* There the tabs take a line of their own. */
+@media (max-width: 52rem) {
+  .stats-tabs {
+    order: 1;
+    width: 100%;
+  }
+}
 .tiles,
 .charts,
 .boxes {
   display: grid;
   gap: var(--stats-gap);
+}
+.boxes {
   align-items: start;
 }
 .tiles {
@@ -73,6 +91,7 @@
 .tile {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   container-type: inline-size;
 }
 .tile b {
@@ -84,6 +103,10 @@
 }
 .tile span:empty::after {
   content: "\00a0";
+}
+.chart {
+  display: flex;
+  flex-direction: column;
 }
 .chart figcaption {
   display: flex;
@@ -97,7 +120,10 @@
   gap: 0 1rem;
 }
 .chart .keys {
+  /* Keeps the lines of a row level, whatever their keys take. */
+  flex: 1;
   justify-content: flex-start;
+  align-content: start;
   padding: 0.2rem 0 0.4rem;
 }
 .chart .keys .key::before {
@@ -310,13 +336,28 @@
 .stats th[aria-sort="ascending"] button::after {
   content: " ↑";
 }
-.crumbs {
+.stats .bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.3rem;
+  align-items: center;
+  gap: 0.5rem 1rem;
 }
-.stats canvas {
-  display: block;
-  width: 100%;
-  height: 0;
+.stats .bar > h2,
+.stats .bar > .field {
+  flex: 1 1 14rem;
+}
+@media (max-width: 640px) {
+  .stats-tabs {
+    gap: 0;
+  }
+  .stats-tabs a {
+    padding: 0 0.5rem;
+  }
+  .stats .bar {
+    gap: 0.5rem;
+  }
+  .stats .bar > h2 {
+    order: -1;
+    flex-basis: 100%;
+  }
 }

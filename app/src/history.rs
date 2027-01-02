@@ -57,18 +57,17 @@ pub struct History {
 /// Samples while the server is there. Keeps no torrent open.
 pub async fn run(app: Weak<App>) {
     let metrics = Handle::current().metrics();
-    let mut last = (Instant::now(), metrics.worker_total_busy_duration(0), 0);
-    last.2 = host::cpu_millis().unwrap_or_default();
+    let read = || {
+        let busy = metrics.worker_total_busy_duration(0);
+        (Instant::now(), busy, host::cpu_millis().unwrap_or_default())
+    };
+    let mut last = read();
     loop {
         sleep(Duration::from_secs(PERIOD)).await;
         let Some(app) = app.upgrade() else {
             return;
         };
-        let now = (
-            Instant::now(),
-            metrics.worker_total_busy_duration(0),
-            host::cpu_millis().unwrap_or_default(),
-        );
+        let now = read();
         let passed = (now.0 - last.0).as_millis().max(1);
         // In percent of one core.
         let share = |millis: u128| u64::try_from(millis * 100 / passed).unwrap_or(u64::MAX);

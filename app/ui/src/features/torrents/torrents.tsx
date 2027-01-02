@@ -200,79 +200,66 @@ export function Torrents(): JSX.Element {
         }
       }}
     >
-      <Show
-        when={picked()}
-        fallback={
-          <header class="head">
-            <h1>
-              {t().title}
+      <div class={["deck", picked() ? "parted" : data()?.length === 0 ? "unseen" : "plate"]}>
+        <Show
+          when={picked()}
+          fallback={
+            <header class="head">
+              <h1>
+                {t().title}
+                <Show when={all().length > 0}>
+                  <span class="muted">{all().length}</span>
+                </Show>
+              </h1>
               <Show when={all().length > 0}>
-                <span class="muted">{all().length}</span>
-              </Show>
-            </h1>
-            <Show when={all().length > 0}>
-              <Button kind="primary" icon="add" onClick={openAdd}>
-                {t().add}
-              </Button>
-              <Menu
-                label={t().listActions}
-                items={[
-                  {
-                    label: rows() ? t().grid : t().rows,
-                    icon: rows() ? "film" : "list",
-                    onSelect: () => chooseView(rows() ? "grid" : "rows"),
-                  },
-                  { label: t().pickMany, icon: "check", disabled: busy() || found().length === 0, onSelect: () => pickOne() },
-                  { label: t().export, icon: "download", onSelect: () => void exportList() },
-                  { label: t().playlist, icon: "link", onSelect: () => void copyAndTell(playlistOfAllUrl()) },
-                  { label: t().import, icon: "upload", disabled: busy(), onSelect: () => void importAll() },
-                ]}
-              />
-            </Show>
-          </header>
-        }
-      >
-        <header class="head picking">
-          <IconButton icon="close" label={t().stopPicking} onClick={stopPicking} />
-          <h1>
-            <span role="status">{t().pickedCount(marked().length)}</span>
-          </h1>
-          <Button kind="quiet" onClick={pickAll}>
-            {t().pickAll}
-          </Button>
-          <Menu
-            icon="tag"
-            label={t().category}
-            disabled={busy() || marked().length === 0}
-            items={categoryOptions(...categories()).map(({ value, label }) => ({ label, onSelect: () => void changeCategory(value) }))}
-          />
-          <IconButton
-            icon="trash"
-            label={t().remove}
-            disabled={busy() || marked().length === 0}
-            onClick={() => void remove(marked(), t().removePickedTitle(marked().length))}
-          />
-        </header>
-      </Show>
-      <Show when={progress()}>{(now) => <Progress value={now().value} label={now().label} />}</Show>
-      <Loaded poll={poll}>
-        {() => (
-          <Show
-            when={all().length > 0}
-            fallback={
-              <Empty icon="film" title={t().emptyTitle}>
-                <p>{t().emptyText}</p>
                 <Button kind="primary" icon="add" onClick={openAdd}>
-                  {t().emptyAction}
+                  {t().add}
                 </Button>
-                <Button kind="quiet" icon="upload" onClick={() => void importAll()}>
-                  {t().import}
-                </Button>
-              </Empty>
-            }
-          >
-            <div class="tools">
-              <TextField label={t().search} bare type="search" placeholder={t().search} value={search()} onValue={setSearch} />
+                <Menu
+                  label={t().listActions}
+                  items={[
+                    {
+                      label: rows() ? t().grid : t().rows,
+                      icon: rows() ? "film" : "list",
+                      onSelect: () => chooseView(rows() ? "grid" : "rows"),
+                    },
+                    { label: t().pickMany, icon: "check", disabled: busy() || found().length === 0, onSelect: () => pickOne() },
+                    { label: t().export, icon: "download", onSelect: () => void exportList() },
+                    { label: t().playlist, icon: "link", onSelect: () => void copyAndTell(playlistOfAllUrl()) },
+                    { label: t().import, icon: "upload", disabled: busy(), onSelect: () => void importAll() },
+                  ]}
+                />
+              </Show>
+            </header>
+          }
+        >
+          <header class="head picking plate">
+            <IconButton icon="close" label={t().stopPicking} onClick={stopPicking} />
+            <h1>
+              <span role="status">{t().pickedCount(marked().length)}</span>
+            </h1>
+            <Button kind="quiet" onClick={pickAll}>
+              {t().pickAll}
+            </Button>
+            <Menu
+              icon="tag"
+              label={t().category}
+              disabled={busy() || marked().length === 0}
+              items={categoryOptions(...categories()).map(({ value, label }) => ({ label, onSelect: () => void changeCategory(value) }))}
+            />
+            <IconButton
+              icon="trash"
+              label={t().remove}
+              disabled={busy() || marked().length === 0}
+              onClick={() => void remove(marked(), t().removePickedTitle(marked().length))}
+            />
+          </header>
+        </Show>
+        <Show when={progress()}>{(now) => <Progress value={now().value} label={now().label} />}</Show>
+        <Show when={all().length > 0}>
+          <div class={["tools", { plate: picked() !== undefined }]}>
+            <TextField label={t().search} bare type="search" placeholder={t().search} value={search()} onValue={setSearch} />
+            <div class="filters">
               <Show when={categories().length > 1}>
                 <div class={{ chosen: chosen() !== undefined }}>
                   <Select
@@ -308,6 +295,25 @@ export function Torrents(): JSX.Element {
                 onValue={chooseSort}
               />
             </div>
+          </div>
+        </Show>
+      </div>
+      <Loaded poll={poll}>
+        {() => (
+          <Show
+            when={all().length > 0}
+            fallback={
+              <Empty icon="film" title={t().emptyTitle}>
+                <p>{t().emptyText}</p>
+                <Button kind="primary" icon="add" onClick={openAdd}>
+                  {t().emptyAction}
+                </Button>
+                <Button kind="quiet" icon="upload" onClick={() => void importAll()}>
+                  {t().import}
+                </Button>
+              </Empty>
+            }
+          >
             <Show
               when={found().length > 0}
               fallback={

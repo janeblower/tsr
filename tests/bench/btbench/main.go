@@ -136,6 +136,7 @@ func seed(args []string) {
 	split := fs.Duration("split", 0, "send every block in two halves this far apart")
 	modes := fs.String("modes", "any", "what the peers take, in turns: any, open, mse, utp, utp-mse; 'any' is TCP with either handshake")
 	metadata := fs.Bool("metadata", false, "give the info dictionary, for magnet links")
+	liars := fs.Int("liars", 0, "how many of the peers, the last ones, send some blocks wrong")
 	leeches := fs.Int("leeches", 0, "number of peers that have nothing and ask for what the server has")
 	leechRate := fs.Float64("leech-rate", 0, "bytes/s each of them reads, 0 = unlimited")
 	fs.Parse(args)
@@ -170,7 +171,7 @@ func seed(args []string) {
 			for {
 				c, err := ln.Accept()
 				must(err)
-				go s.serve(c, mode)
+				go s.serve(c, mode, i > *peers-*liars)
 			}
 		}()
 	}
@@ -197,7 +198,7 @@ func seed(args []string) {
 	must(http.ListenAndServe("127.0.0.1:7000", nil))
 }
 
-func (s *seeder) serve(c net.Conn, mode string) {
+func (s *seeder) serve(c net.Conn, mode string, lies bool) {
 	defer c.Close()
 	time.Sleep(s.delay)
 	r := bufio.NewReaderSize(c, 64<<10)
@@ -292,7 +293,12 @@ func (s *seeder) serve(c net.Conn, mode string) {
 				h = append(h, 7)
 				h = binary.BigEndian.AppendUint32(h, q.index)
 				h = binary.BigEndian.AppendUint32(h, q.begin)
-				bufs = append(bufs, h, s.data[off:off+int(q.length)])
+				data := s.data[off : off+int(q.length)]
+				if lies && rand.IntN(20) == 0 {
+					data = bytes.Clone(data)
+					data[rand.IntN(len(data))] ^= 1
+				}
+				bufs = append(bufs, h, data)
 				total += int(q.length)
 			}
 			if s.rate > 0 {

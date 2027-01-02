@@ -3,7 +3,8 @@ import { lang } from "./i18n.ts";
 const UNITS = { ru: ["Б", "КБ", "МБ", "ГБ", "ТБ"], en: ["B", "KB", "MB", "GB", "TB"] };
 const SECOND = { ru: "с", en: "s" };
 
-const number = (value: number, digits: number): string => value.toLocaleString(lang(), { maximumFractionDigits: digits });
+/** A fraction as the language writes it, with so many digits at most. */
+export const number = (value: number, digits: number): string => value.toLocaleString(lang(), { maximumFractionDigits: digits });
 
 /** Bytes, in units of 1024. */
 export function size(bytes: number): string {

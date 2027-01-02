@@ -1,21 +1,19 @@
 import type { JSX } from "@solidjs/web";
-import { createMemo, createSignal, For, Show } from "solid-js";
-import { getLog, getServerState, signedIn, signOut } from "../../shared/api.ts";
+import { createMemo, createSignal, Show } from "solid-js";
+import { getLog, getServerState } from "../../shared/api.ts";
 import { size, speed } from "../../shared/format.ts";
 import { lang } from "../../shared/i18n.ts";
 import { createPoll } from "../../shared/state.ts";
 import type { LogLevel, ServerState } from "../../shared/types.ts";
-import { Button, IconButton } from "../../shared/ui/button.tsx";
+import { IconButton } from "../../shared/ui/button.tsx";
 import { CopyButton } from "../../shared/ui/copy-button.tsx";
-import { confirm } from "../../shared/ui/dialog.tsx";
 import { Select, TextField } from "../../shared/ui/field.tsx";
 import { saveText } from "../../shared/ui/save.ts";
-import { Loaded } from "../../shared/ui/status.tsx";
+import type { Fact } from "../../shared/ui/status.tsx";
+import { FactList, Loaded } from "../../shared/ui/status.tsx";
 import type { Form } from "./form.ts";
-import { discard, unsaved } from "./form.ts";
 import { linesOf, pick, shown } from "./log.ts";
-import { LevelRow, Line } from "./rows.tsx";
-import { isNear } from "./rules.ts";
+import { LevelRow } from "./rows.tsx";
 import "./server.css";
 import { t } from "./text.ts";
 
@@ -32,18 +30,18 @@ function lasting(seconds: number): string {
 const traffic = (now: number, all: number): string => [now && speed(now), all && t().inAll(size(all))].filter(Boolean).join(", ");
 
 /** What the server does now. What there is none of is left out. */
-function factsOf(state: ServerState): Array<{ name: string; value: string }> {
+function factsOf(state: ServerState): Array<Fact> {
   return [
-    { name: t().version, value: state.version },
-    { name: t().uptime, value: lasting(state.uptime) },
-    { name: t().takenMemory, value: state.memory ? size(state.memory) : "" },
-    { name: t().buffer, value: state.buffer ? t().outOf(size(state.buffer), size(state.buffer_limit)) : "" },
-    { name: t().openTorrents, value: String(state.torrents || "") },
-    { name: t().viewers, value: String(state.viewers || "") },
-    { name: t().peers, value: String(state.peers || "") },
-    { name: t().loading, value: traffic(state.download_speed, state.downloaded) },
-    { name: t().giving, value: traffic(state.upload_speed, state.uploaded) },
-  ].filter(({ value }) => value);
+    [t().version, state.version],
+    [t().uptime, lasting(state.uptime)],
+    [t().takenMemory, state.memory ? size(state.memory) : ""],
+    [t().buffer, state.buffer ? t().outOf(size(state.buffer), size(state.buffer_limit)) : ""],
+    [t().openTorrents, String(state.torrents || "")],
+    [t().viewers, String(state.viewers || "")],
+    [t().peers, String(state.peers || "")],
+    [t().loading, traffic(state.download_speed, state.downloaded)],
+    [t().giving, traffic(state.upload_speed, state.uploaded)],
+  ];
 }
 
 /** Scrolls over the log before the focus leaves it: a remote has nothing else to read on with. */
@@ -109,7 +107,7 @@ function Log(props: { lines: ReadonlyArray<string>; paused: boolean; onPause: (p
 }
 
 /** How the server is doing, asked while this is open. */
-export function Server(props: { form: Form; onSignOut: () => void }): JSX.Element {
+export function Server(props: { form: Form }): JSX.Element {
   const [paused, setPaused] = createSignal(false);
   let log = { written: 0, uptime: 0, lines: [] as ReadonlyArray<string> };
   const load = async (): Promise<{ state: ServerState; lines: ReadonlyArray<string> }> => {
@@ -130,54 +128,22 @@ export function Server(props: { form: Form; onSignOut: () => void }): JSX.Elemen
     return { state, lines: log.lines };
   };
   const poll = createPoll(load, { every: 2000 });
-  const leave = async (): Promise<void> => {
-    if (unsaved() && !(await confirm({ title: t().leaveEdits, text: t().editsLost, action: t().signOut, danger: true }))) {
-      return;
-    }
-    discard();
-    props.onSignOut();
-    signOut();
-  };
   return (
-    <>
-      <Line label={t().address} hint={isNear(location) ? t().addressLocal : t().addressHint} long>
-        <div class="field act">
-          <code>{location.origin}</code>
-          <CopyButton text={location.origin}>{t().copy}</CopyButton>
-        </div>
-      </Line>
-      <Show when={signedIn()}>
-        <div class="leave">
-          <Button icon="signout" onClick={() => void leave()}>
-            {t().signOut}
-          </Button>
-        </div>
-      </Show>
-      <Loaded poll={poll}>
-        {(now) => (
-          <>
-            <dl class="facts">
-              <For each={factsOf(now().state)} keyed={({ name }) => name}>
-                {(fact) => (
-                  <div>
-                    <dt>{fact().name}</dt>
-                    <dd>{fact().value}</dd>
-                  </div>
-                )}
-              </For>
-            </dl>
-            <LevelRow form={props.form} />
-            <Log
-              lines={now().lines}
-              paused={paused()}
-              onPause={(on) => {
-                setPaused(on);
-                void poll.refresh();
-              }}
-            />
-          </>
-        )}
-      </Loaded>
-    </>
+    <Loaded poll={poll}>
+      {(now) => (
+        <>
+          <FactList items={factsOf(now().state)} />
+          <LevelRow form={props.form} />
+          <Log
+            lines={now().lines}
+            paused={paused()}
+            onPause={(on) => {
+              setPaused(on);
+              void poll.refresh();
+            }}
+          />
+        </>
+      )}
+    </Loaded>
   );
 }

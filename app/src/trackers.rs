@@ -8,7 +8,8 @@ use tokio::time::sleep;
 use tsr_engine::fetch::Fetched;
 use tsr_wire::tracker::parse_list;
 
-use super::{App, outside};
+use crate::api::App;
+use crate::outside;
 use crate::settings::Settings;
 
 const FRESH: Duration = Duration::from_secs(12 * 60 * 60);
@@ -56,7 +57,7 @@ async fn keep_fresh(app: Weak<App>, url: String) {
         };
         let urls = match outside::get(&url, loopback, 256 << 10).await {
             Ok(Fetched::Body(body)) => Ok(parse_list(&String::from_utf8_lossy(&body))),
-            Ok(Fetched::Magnet(_)) => Err("it is not a list".to_string()),
+            Ok(Fetched::Magnet(_)) => Err("not a list".to_string()),
             Err(error) => Err(error.to_string()),
         };
         let pause = match urls {
@@ -64,17 +65,17 @@ async fn keep_fresh(app: Weak<App>, url: String) {
                 let Some(app) = app.upgrade() else {
                     return;
                 };
-                tsr_engine::debug!("{} trackers from {url}", urls.len());
+                tsr_engine::debug!("tracker list {url}: {} trackers", urls.len());
                 give(&app, &app.config.settings(), &urls);
                 app.listed.borrow_mut().urls = urls;
                 FRESH
             }
             Ok(_) => {
-                tsr_engine::warning!("no trackers at {url}");
+                tsr_engine::warning!("tracker list {url}: no trackers in it");
                 AGAIN
             }
             Err(error) => {
-                tsr_engine::warning!("cannot get the trackers at {url}: {error}");
+                tsr_engine::warning!("tracker list {url}: {error}");
                 AGAIN
             }
         };
@@ -84,35 +85,19 @@ async fn keep_fresh(app: Weak<App>, url: String) {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    use tokio::net::TcpListener;
-
     use super::*;
-    use crate::stand::{Directory, Server, put, run};
+    use crate::stand::{Directory, Server, put, run, site};
 
     #[test]
     fn the_list_at_an_address_is_fetched_and_forgotten() {
         run(async {
-            let site = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let url = format!("http://{}/list", site.local_addr().unwrap());
-            spawn_local(async move {
-                let (mut stream, _) = site.accept().await.unwrap();
-                let mut request = [0; 1024];
-                let _ = stream.read(&mut request).await.unwrap();
-                let body = "udp://one:1\n\nnot a tracker\nudp://two:2\n";
-                let length = body.len();
-                let answer = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{body}");
-                stream.write_all(answer.as_bytes()).await.unwrap();
-            });
+            let url = site(b"udp://one:1\n\nnot a tracker\nudp://two:2\n".to_vec()).await;
             let server = Server::new(Directory::new(), None);
             let (head, _) = server
                 .ask(put(&format!(r#"{{"trackers_url":"{url}"}}"#)))
                 .await;
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
-            for _ in 0..500 {
-                if !server.app.listed.borrow().urls.is_empty() {
-                    break;
-                }
+            while server.app.listed.borrow().urls.is_empty() {
                 sleep(Duration::from_millis(10)).await;
             }
             assert_eq!(

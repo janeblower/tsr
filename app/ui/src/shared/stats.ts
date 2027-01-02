@@ -1,8 +1,8 @@
+import type { Storage, Trouble } from "./types.ts";
+
 /** Numbers the server does not know are left out. */
 export type Counts = Record<string, number>;
 export type History = Record<string, Array<number>>;
-
-export type Trouble = "trackers" | "nobody" | "unreachable" | "stalled";
 
 export type Watcher = {
   client: string;
@@ -27,7 +27,7 @@ export type StatsTorrent = {
   added: number;
   saved: boolean;
   open: boolean;
-  storage?: "folder" | "s3";
+  storage?: Storage;
   stored?: number;
   download_speed?: number;
   upload_speed?: number;
@@ -172,6 +172,8 @@ export type TorrentDetails = {
   piece_length?: number;
   preload?: { planned: number; given: number; running: boolean };
   storage?: { path: string; stored: number; whole: boolean; error?: string };
+  /** Seconds between two values of the history. */
+  period: number;
   history: History;
   engine?: {
     open: boolean;

@@ -11,7 +11,7 @@ use tsr_wire::magnet::parse_hash;
 
 use super::{App, state};
 use crate::history::{PERIOD, SERVER, Series, TORRENT};
-use crate::status::{member, trouble_name};
+use crate::status::{member, place_name, trouble_name};
 use crate::{host, memory};
 
 fn object<const N: usize>(members: [(&str, Value); N]) -> Value {
@@ -92,7 +92,6 @@ fn server(app: &App) -> Value {
     let Value::Object(mut members) = state::describe(app) else {
         return Value::Null;
     };
-    let usage = app.library.engine.usage();
     for (name, value) in [
         ("memory_total", maybe(memory::total())),
         ("cpu_millis", maybe(host::cpu_millis())),
@@ -103,9 +102,8 @@ fn server(app: &App) -> Value {
             "processors",
             maybe(std::thread::available_parallelism().ok().map(usize::from)),
         ),
-        ("downloaded", number(usage.downloaded)),
     ] {
-        if value != Value::Null && !members.iter().any(|(known, _)| known == name) {
+        if value != Value::Null {
             members.push(member(name, value));
         }
     }
@@ -225,12 +223,7 @@ fn torrents(app: &App) -> Value {
                 ("open", Value::Bool(open.is_some())),
                 (
                     "storage",
-                    storage.map_or(Value::Null, |it| {
-                        text(match it.place {
-                            tsr_engine::Place::Folder(_) => "folder",
-                            tsr_engine::Place::S3(_) => "s3",
-                        })
-                    }),
+                    storage.map_or(Value::Null, |it| text(place_name(&it.place))),
                 ),
                 ("stored", maybe(storage.map(|it| it.stored()))),
                 ("download_speed", maybe(open.map(|it| it.download_rate))),
@@ -386,8 +379,9 @@ pub fn torrent(app: &App, hash: &str) -> Option<Value> {
     }
     let engine = &app.library.engine;
     let details = engine.details(&hash);
-    let info = engine.info_bytes(&hash);
-    let info = info.and_then(|bytes| tsr_wire::torrent::Info::parse(&bytes).ok());
+    // Unlike `status` this keeps no torrent open.
+    let status = engine.list().into_iter().find(|it| it.hash == hash);
+    let info = status.and_then(|it| it.info);
     let history = app.history.borrow();
     app.library.with(&hash, |entry| {
         let preload = entry.preload.as_ref().map(|it| {
@@ -419,6 +413,7 @@ pub fn torrent(app: &App, hash: &str) -> Option<Value> {
             ),
             ("preload", preload.unwrap_or(Value::Null)),
             ("storage", storage.unwrap_or(Value::Null)),
+            ("period", number(PERIOD)),
             ("history", series(TORRENT, history.torrents.get(&hash))),
             ("engine", details.map_or(Value::Null, |it| live(&it))),
         ])
@@ -515,6 +510,7 @@ mod tests {
     use super::*;
     use crate::history;
     use crate::stand::{Client, Directory, Server, length, number, run, start};
+    use tokio::time::sleep;
     use tsr_wire::json;
 
     async fn told(server: &Server, path: &str) -> Value {
@@ -557,8 +553,14 @@ mod tests {
             let peers = told(&server, "/api/stats/peers").await;
             assert!(number(&items(&peers)[0], "downloaded") >= length(&head) as u64);
 
-            let hash = hex(&server.engine.list()[0].hash);
+            let hash = server.engine.list()[0].hash;
+            // What ends a pause is seen only at the next tick.
+            while server.engine.details(&hash).unwrap().paused {
+                sleep(Duration::from_millis(10)).await;
+            }
+            let hash = hex(&hash);
             let one = told(&server, &format!("/api/stats/torrent/{hash}")).await;
+            assert_eq!(number(&one, "period"), PERIOD);
             let engine = one.get("engine").unwrap();
             assert!(number(engine.get("tally").unwrap(), "verified") > 0);
             assert_eq!(number(engine.get("addresses").unwrap(), "connected"), 1);

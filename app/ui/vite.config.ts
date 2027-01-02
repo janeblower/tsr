@@ -16,6 +16,7 @@ const paths = [
   "/icon.png",
   "/ac3.wasm",
   "/dts.wasm",
+  "/ffp",
 ];
 
 // One self-contained index.html, embedded into the tsr binary.

@@ -295,7 +295,7 @@ fn cut(bytes: Range<u64>, length: u64) -> impl Iterator<Item = Range<u64>> {
     let count = (bytes.end - bytes.start).div_ceil(length);
     (0..count).map(move |at| {
         let start = bytes.start + at * length;
-        start..(start + length).min(bytes.end)
+        start..start.saturating_add(length).min(bytes.end)
     })
 }
 
@@ -317,7 +317,8 @@ impl Storage {
             Err(error) if error.kind() == ErrorKind::NotFound => None,
             read => Some(read?),
         };
-        let (record, stored, whole) = match read.map(|bytes| Record::parse(&bytes)).transpose() {
+        let read = read.map(|bytes| Record::parse(&bytes)).transpose();
+        let (mut record, stored, whole) = match read {
             Ok(read) => read.unwrap_or_default(),
             Err(error) => {
                 // Its files stay as they are: the torrent gets others.
@@ -325,6 +326,10 @@ impl Storage {
                 Default::default()
             }
         };
+        // Only S3 has parts. In a folder a unit is a piece, whatever the notes say.
+        if matches!(place, Place::Folder(_)) {
+            record.part = 0;
+        }
         let storage = Storage {
             place,
             notes,
@@ -462,7 +467,9 @@ impl Storage {
         };
         {
             let mut record = self.record.borrow_mut();
-            record.saved.resize(layout.units.len(), false);
+            let units = layout.units.len();
+            record.saved.resize(units, false);
+            record.fresh.retain(|unit| (*unit as usize) < units);
             record.made.resize(info.files.len(), false);
         }
         *self.layout.borrow_mut() = Some(Rc::clone(&layout));
@@ -1171,9 +1178,14 @@ impl Storage {
                 let files = (0..layout.paths.len()).filter(|&file| made(file));
                 let paths: Vec<_> = files.map(|file| layout.paths[file].clone()).collect();
                 let folder = (info.files.len() > 1).then(|| name.clone());
-                let root = root.clone();
+                let (root, sign) = (root.clone(), self.sign());
                 let work = move || {
                     let paths: Vec<_> = paths.iter().map(String::as_str).collect();
+                    // Until the notes are gone, or the next try would take an empty folder for that
+                    // of a disk that is away. A full disk is no reason to keep what fills it.
+                    if fs::read_dir(&root).is_ok_and(|mut inside| inside.next().is_some()) {
+                        let _ = fs::File::create_new(root.join(&sign));
+                    }
                     folder::remove(&root, &paths, folder.as_deref())
                 };
                 block(&self.operations, OPERATIONS, work).await
@@ -1203,7 +1215,20 @@ impl Storage {
     /// Forgets what was stored; the files stay. The torrent is gone.
     pub async fn forget(&self) {
         let notes = self.notes.clone();
-        let _ = block(&self.operations, OPERATIONS, move || fs::remove_file(notes)).await;
+        let sign = match &self.place {
+            Place::Folder(root) => Some(root.join(self.sign())),
+            Place::S3(_) => None,
+        };
+        let work = move || {
+            fs::remove_file(notes)?;
+            sign.map_or(Ok(()), fs::remove_file)
+        };
+        let _ = block(&self.operations, OPERATIONS, work).await;
+    }
+
+    /// The file that tells, while the torrent is being deleted, that its disk is there.
+    fn sign(&self) -> String {
+        format!(".tsr-{}", self.torrent())
     }
 }
 
@@ -1312,6 +1337,30 @@ mod tests {
         assert_eq!((saved, readable), (vec![false; 2], vec![false; 2]));
         assert!(downloads.join("theirs").exists());
         assert_eq!(fs::read(root.join("theirs")).unwrap(), [1; 10]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn notes_that_are_damaged_do_not_stop_a_torrent() {
+        let root = std::env::temp_dir().join(format!("tsr-notes-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Show")).unwrap();
+        let info = show(&[("a", 15), ("b", 15)]);
+        let record = Record {
+            name: Some("Show".to_string()),
+            part: MIN_PART,
+            saved: vec![false; 8],
+            made: vec![false; 2],
+            ..Record::default()
+        };
+        let mut notes = record.encode(0, false);
+        // Of a seventh piece of six.
+        notes.extend(6_u32.to_be_bytes());
+        fs::write(root.join("notes"), notes).unwrap();
+        let place = Place::Folder(root.clone());
+        let storage = Storage::open(place, root.join("notes"), Rc::default()).unwrap();
+        let (_, saved, readable) = storage.prepare(&info, &[0; 20]).await.unwrap();
+        assert_eq!((saved, readable), (vec![false; 6], vec![false; 6]));
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1478,6 +1527,18 @@ mod tests {
         assert_eq!(fs::read(disk.join("Show/b")).unwrap(), [1; 5]);
         storage.delete(&info, Delete::All).await.unwrap();
         assert!(!disk.join("Show").exists());
+
+        // The server was stopped before that was noted.
+        fs::rename(&disk, &away).unwrap();
+        fs::create_dir(&disk).unwrap();
+        let storage = open().unwrap();
+        assert!(storage.delete(&info, Delete::All).await.is_err());
+        fs::remove_dir(&disk).unwrap();
+        fs::rename(&away, &disk).unwrap();
+        storage.delete(&info, Delete::All).await.unwrap();
+        storage.forget().await;
+        assert_eq!(fs::read_dir(&disk).unwrap().count(), 0);
+        assert!(!notes.exists());
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1589,6 +1650,9 @@ mod tests {
         assert_eq!(folder.units_in(&(12..15)), 1..2);
         let s3 = Layout::new(&info, "a", MIN_PART);
         assert_eq!(*s3.units, [0..12, 12..15, 15..25]);
+        // As notes may have it that are damaged.
+        let endless = Layout::new(&info, "a", u64::MAX);
+        assert_eq!(endless.units, s3.units);
         assert_eq!(part_of(MIN_PART, MIN_PART * MAX_PARTS), MIN_PART);
         assert_eq!(part_of(MIN_PART, MIN_PART * MAX_PARTS + 1), 6 << 20);
     }

@@ -17,7 +17,7 @@
   padding: 0.4rem 0;
   border-bottom: 1px solid var(--line);
 }
-.searching li div {
+.searching li > div {
   display: grid;
   flex: 1;
   min-width: 0;

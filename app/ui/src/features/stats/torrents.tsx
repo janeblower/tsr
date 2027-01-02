@@ -1,18 +1,18 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { getCache, getTorrentStats } from "../../shared/api.ts";
-import { WholeMap } from "../details/cache.tsx";
 import { date, percent, size, speed } from "../../shared/format.ts";
-import { torrentHref } from "../../app/nav.ts";
+import { STATS, statsOf, torrentHref } from "../../shared/nav.ts";
 import { createPoll } from "../../shared/state.ts";
 import { told } from "../../shared/text.ts";
 import { Button, LinkButton } from "../../shared/ui/button.tsx";
 import { Loaded } from "../../shared/ui/status.tsx";
+import type { Reader, Stats, StatsTorrent, TorrentDetails, Tracker } from "../../shared/stats.ts";
+import { WholeMap } from "../details/cache.tsx";
 import { Chart, Facts, Meters, Tile } from "./chart.tsx";
 import { Table } from "./table.tsx";
 import { t } from "./text.ts";
-import type { Reader, Stats, StatsTorrent, TorrentDetails, Tracker } from "./types.ts";
-import { bytes, millis, rate, ratio, statsOf, troubleName, yes } from "./values.ts";
+import { bytes, millis, rate, ratio, troubleName, yes } from "./values.ts";
 
 export function Torrents(props: { stats: Stats }): JSX.Element {
   return (
@@ -99,7 +99,7 @@ function Trackers(props: { trackers: ReadonlyArray<Tracker> }): JSX.Element {
   );
 }
 
-function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
+function Details(props: { data: TorrentDetails }): JSX.Element {
   const engine = (): TorrentDetails["engine"] => props.data.engine;
   const history = (name: string): Array<number> => props.data.history[name] ?? [];
   const length = (): number => props.data.size || 1;
@@ -117,7 +117,7 @@ function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
     }
     if (props.data.storage) {
       const { stored } = props.data.storage;
-      items.push({ name: t().stored_, value: `${size(stored)} / ${size(props.data.size)}`, share: stored / length() });
+      items.push({ name: t().storedShare, value: `${size(stored)} / ${size(props.data.size)}`, share: stored / length() });
     }
     return items;
   };
@@ -136,15 +136,20 @@ function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
       <div class="charts">
         <Chart
           title={t().speeds}
-          period={props.period}
+          period={props.data.period}
           format={speed}
           series={[
             { name: t().download, values: history("download") },
             { name: t().upload, values: history("upload") },
           ]}
         />
-        <Chart title={t().peerCount} period={props.period} format={String} series={[{ name: t().peerCount, values: history("peers") }]} />
-        <Chart title={t().buffer} period={props.period} format={size} series={[{ name: t().buffer, values: history("buffer") }]} />
+        <Chart
+          title={t().peerCount}
+          period={props.data.period}
+          format={String}
+          series={[{ name: t().peerCount, values: history("peers") }]}
+        />
+        <Chart title={t().buffer} period={props.data.period} format={size} series={[{ name: t().buffer, values: history("buffer") }]} />
       </div>
       <div class="boxes">
         <Show when={progress().length > 0}>
@@ -256,27 +261,21 @@ function Details(props: { data: TorrentDetails; period: number }): JSX.Element {
   );
 }
 
-export function OneTorrent(props: { hash: string; period: number }): JSX.Element {
+export function OneTorrent(props: { hash: string }): JSX.Element {
   const poll = createPoll(() => getTorrentStats(props.hash), { every: 2000 });
   const [map, setMap] = createSignal(false);
   return (
     <>
-      <nav class="crumbs">
-        <LinkButton href="#/stats/torrents" kind="quiet" icon="back">
+      <header class="bar plate">
+        <LinkButton href={`${STATS}/torrents`} icon="back">
           {t().back}
         </LinkButton>
-        <LinkButton href={torrentHref(props.hash)} kind="quiet" icon="film">
+        <h2>{poll.data()?.title || poll.data()?.name || props.hash}</h2>
+        <LinkButton href={torrentHref(props.hash)} icon="film">
           {t().toTorrent}
         </LinkButton>
-      </nav>
-      <Loaded poll={poll}>
-        {(data) => (
-          <>
-            <h2>{data().title || data().name || props.hash}</h2>
-            <Details data={data()} period={props.period} />
-          </>
-        )}
-      </Loaded>
+      </header>
+      <Loaded poll={poll}>{(data) => <Details data={data()} />}</Loaded>
       <section class="card-box wide">
         <div>
           <Button onClick={() => setMap((shown) => !shown)}>{t().showMap}</Button>

@@ -81,7 +81,7 @@ export function nearest(from: Box, boxes: ReadonlyArray<Box>, to: Direction): nu
 
 const isDirection = (key: string): key is Direction => key.startsWith("Arrow");
 
-const isText = (element: Element): element is HTMLInputElement | HTMLTextAreaElement =>
+export const isText = (element: Element): element is HTMLInputElement | HTMLTextAreaElement =>
   element.matches("textarea, input:not([type=checkbox])");
 
 /** Whether the arrow has work to do in the element itself. */

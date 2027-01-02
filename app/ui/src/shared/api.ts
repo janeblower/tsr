@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js";
-import type { Peer, Stats, TorrentDetails } from "../features/stats/types.ts";
+import type { Peer, Stats, TorrentDetails } from "./stats.ts";
 import { forget, keep, recall } from "./storage.ts";
 import { t, told as inWords } from "./text.ts";
 import type { Cache, Details, Probe, Result, ServerState, SettingsChange, SettingsDocument, Storage, Torrent, Viewed } from "./types.ts";
@@ -44,6 +44,8 @@ type Options = {
   slow?: boolean;
   /** Waits as long as it takes. */
   patient?: boolean;
+  /** Ends it when nobody waits for the answer any more. */
+  signal?: AbortSignal;
   /** Sent even if the page is closed meanwhile. */
   parting?: boolean;
   /** Told what else the answer says. */
@@ -61,6 +63,7 @@ async function request(path: string, options: Options = {}): Promise<string> {
     headers["Content-Type"] = "application/json";
   }
   const abort = new AbortController();
+  options.signal?.addEventListener("abort", () => abort.abort());
   const timer = options.patient ? undefined : setTimeout(() => abort.abort(), options.slow ? SLOW_MS : TIMEOUT_MS);
   let response: Response;
   let text: string;
@@ -74,7 +77,9 @@ async function request(path: string, options: Options = {}): Promise<string> {
     });
     text = await response.text();
   } catch {
-    setOnline(false);
+    if (!options.signal?.aborted) {
+      setOnline(false);
+    }
     throw new Error(t().unreachable);
   } finally {
     clearTimeout(timer);
@@ -216,7 +221,8 @@ export const listViewed = (hash = ""): Promise<Array<Viewed>> => ask("/viewed", 
 export const canProbe = async (): Promise<boolean> => (await ask<{ available: boolean }>("/ffp/status", { method: "GET" })).available;
 
 /** What `ffprobe` says of a file; reading it does not count as watching. */
-export const probeFile = (hash: string, file: number): Promise<Probe> => ask<Probe>(`/ffp/${hash}/${file}`, { method: "GET", slow: true });
+export const probeFile = (hash: string, file: number, signal: AbortSignal): Promise<Probe> =>
+  ask<Probe>(`/ffp/${hash}/${file}`, { method: "GET", slow: true, signal });
 
 export async function setViewed(hash: string, file: number, viewed: boolean): Promise<void> {
   await command("/viewed", { action: viewed ? "set" : "rem", hash, file_index: file });

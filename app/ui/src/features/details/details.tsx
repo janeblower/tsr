@@ -13,15 +13,11 @@ import {
   streamUrl,
 } from "../../shared/api.ts";
 import { clock, size } from "../../shared/format.ts";
-import { go, launch, playHref, route, torrentHref, TORRENTS } from "../../app/nav.ts";
+import { go, launch, playHref, route, torrentHref, TORRENTS } from "../../shared/nav.ts";
 import type { Poll } from "../../shared/state.ts";
 import { createPoll } from "../../shared/state.ts";
-import { told } from "../../shared/text.ts";
+import { t as common, told } from "../../shared/text.ts";
 import { isDownload, isStored, nameOf, preloaded, stored, troubleOf } from "../../shared/torrent.ts";
-import { EditDialog } from "../torrents/edit.tsx";
-import { doing, lastList, setChanges } from "../torrents/listed.ts";
-import { TorrentMenu } from "../torrents/menu.tsx";
-import { shortTitle } from "../torrents/title.ts";
 import type { Cache, Torrent, TorrentFile } from "../../shared/types.ts";
 import { LinkButton } from "../../shared/ui/button.tsx";
 import { copyAndTell } from "../../shared/ui/copy.ts";
@@ -30,14 +26,19 @@ import { notifyError } from "../../shared/ui/notice.tsx";
 import { Poster } from "../../shared/ui/poster.tsx";
 import { save } from "../../shared/ui/save.ts";
 import { ErrorNote, Loaded, Progress, Spinner } from "../../shared/ui/status.tsx";
+import { episodes, folders, upNext } from "../../shared/files.ts";
+import { readNames, shared, titleOf } from "../../shared/names.ts";
+import { EditDialog } from "../torrents/edit.tsx";
+import { doing, lastList, setChanges } from "../torrents/listed.ts";
+import { TorrentMenu } from "../torrents/menu.tsx";
+import { shortTitle } from "../torrents/title.ts";
 import { dancers } from "../dancers/choice.ts";
 import { Stage } from "../dancers/stage.tsx";
 import { NearMap } from "./cache.tsx";
 import { FactsDialog } from "./facts.tsx";
 import { Files } from "./files.tsx";
 import type { Player } from "../player/media.ts";
-import { canWatch, choice, chosenPlayer, episodes, folders, listPlayers, offered, playsHere, upNext } from "../player/media.ts";
-import { readNames, shared, titleOf } from "./names.ts";
+import { canWatch, choice, chosenPlayer, listPlayers, offered, playsHere } from "../player/media.ts";
 import { Now } from "./now.tsx";
 import { FileDialog } from "../player/player.tsx";
 import { Players } from "../player/players.tsx";
@@ -157,7 +158,7 @@ export function Details(props: { hash: string }): JSX.Element {
       ...(watchable().length > 1 ? [titleOf(file, names().get(file.id), true)] : []),
       ...(time ? [t().from(clock(time))] : []),
       ...(player && player !== "app" ? [player] : []),
-      ...(choice() === "copy" ? [t().copyLink] : []),
+      ...(choice() === "copy" ? [common().copyLink] : []),
     ].join(" · ");
   };
 
@@ -187,14 +188,14 @@ export function Details(props: { hash: string }): JSX.Element {
 
   return (
     <div class="page details">
-      <LinkButton href={TORRENTS} kind="quiet" icon="back">
+      <LinkButton href={TORRENTS} icon="back">
         {t().toList}
       </LinkButton>
       <ErrorNote text={poll.error() ? "" : marks.error()} onRetry={() => void marks.refresh()} />
       <Loaded poll={poll}>
         {(torrent) => (
           <>
-            <div class="hall">
+            <div class={["hall plate", { danced: dancers().on }]}>
               <header class="head">
                 <Show when={torrent().poster}>{(src) => <Poster src={src()} category={torrent().category} />}</Show>
                 <div class="about">
@@ -238,11 +239,11 @@ export function Details(props: { hash: string }): JSX.Element {
                 </Show>
               </header>
               <Show when={dancers().on}>
-                <Stage speed={torrent().download_speed ?? 0} />
+                <Stage speed={torrent().download_speed ?? 0} paused={opened() !== undefined} />
               </Show>
             </div>
             <Show when={ready()} fallback={<Spinner label={files() ? undefined : t().asking} />}>
-              <section>
+              <section class="plate">
                 <Files
                   folders={tree()}
                   watchable={watchable()}

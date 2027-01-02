@@ -199,7 +199,7 @@ def private_network():
     """Runs this program again in a network namespace with nothing but loopback."""
     if os.environ.get("BTBENCH_NS") != "1":
         os.environ["BTBENCH_NS"] = "1"
-        os.execvp("unshare", ["unshare", "-Urn", sys.executable, *sys.argv])
+        os.execvp("unshare", ["unshare", "-Urnm", sys.executable, *sys.argv])
     subprocess.check_call(["ip", "link", "set", "lo", "up"])
 
 

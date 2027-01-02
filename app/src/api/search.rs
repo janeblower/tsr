@@ -9,11 +9,14 @@ use std::time::Duration;
 use tsr_engine::fetch::Fetched;
 use tsr_wire::json::Value;
 use tsr_wire::url::Url;
-use tsr_wire::xml::{attribute, tags, unescape};
+use tsr_wire::xml::{attribute, tags, text};
 
-use super::{App, error, json, outside};
+use super::{App, error, json, value};
 use crate::http::Connection;
+use crate::outside;
 
+/// Searches at once: each may hold a long answer.
+pub const SLOTS: usize = 4;
 /// An indexer asks many sites before it answers.
 const PATIENCE: Duration = Duration::from_secs(30);
 
@@ -21,6 +24,7 @@ const PATIENCE: Duration = Duration::from_secs(30);
 const FOUND: &str = "found:";
 const MAX_LINKS: usize = 4096;
 const MAX_LINK: usize = 4096;
+const STRANGE: &str = "not a Torznab answer";
 
 /// The links to torrent files that were found last. Indexers put their key into them, so others
 /// get only a name for each.
@@ -28,35 +32,33 @@ const MAX_LINK: usize = 4096;
 pub struct Found {
     /// Names from before a restart are to mean nothing.
     hasher: RandomState,
-    links: VecDeque<(String, String)>,
+    links: VecDeque<(u64, String)>,
 }
 
 impl Found {
     fn keep(&mut self, link: String) -> String {
-        let name = format!("{FOUND}{:016x}", self.hasher.hash_one(&link));
+        let name = self.hasher.hash_one(&link);
         self.links.retain(|(known, _)| *known != name);
         if self.links.len() == MAX_LINKS {
             self.links.pop_front();
         }
-        self.links.push_back((name.clone(), link));
-        name
+        self.links.push_back((name, link));
+        format!("{FOUND}{name:016x}")
     }
 
     /// The link that `text` is the name of, or else `text` itself; None for one that is forgotten.
     pub fn link(&self, text: String) -> Option<String> {
-        if !text.starts_with(FOUND) {
+        let Some(name) = text.strip_prefix(FOUND) else {
             return Some(text);
-        }
-        let mut links = self.links.iter();
-        links
-            .find(|(name, _)| *name == text)
-            .map(|(_, link)| link.clone())
+        };
+        let name = u64::from_str_radix(name, 16).ok()?;
+        let (_, link) = self.links.iter().find(|(known, _)| *known == name)?;
+        Some(link.clone())
     }
 }
 
 /// What an `item` of a Torznab answer says; None if there is nothing to add it by.
 fn result(item: &str, found: &mut Found) -> Option<Value> {
-    let text = |name| tags(item, name).next().and_then(|(_, it)| unescape(it));
     let attributes = tags(item, "torznab:attr").chain(tags(item, "newznab:attr"));
     let attributes: Vec<_> = attributes
         .filter_map(|(it, _)| Some((attribute(it, "name")?, attribute(it, "value")?)))
@@ -69,13 +71,13 @@ fn result(item: &str, found: &mut Found) -> Option<Value> {
     let enclosure = tags(item, "enclosure").next().map(|(it, _)| it);
     let of_file = |name| enclosure.and_then(|it| attribute(it, name));
     let count = |text: Option<String>| text?.trim().parse::<u64>().ok();
-    let title = text("title").filter(|it| !it.trim().is_empty())?;
+    let title = text(item, "title").filter(|it| !it.trim().is_empty())?;
     let starts = |text: &str, with: &str| {
         let start = text.get(..with.len());
         start.is_some_and(|start| start.eq_ignore_ascii_case(with))
     };
     // A magnet needs no key. A file is next: of a private tracker a bare hash finds nobody.
-    let links = [attr("magneturl"), of_file("url"), text("link")];
+    let links = [attr("magneturl"), of_file("url"), text(item, "link")];
     let link = links.into_iter().flatten().find_map(|link| {
         let link = link.trim();
         if starts(link, "magnet:") {
@@ -86,10 +88,10 @@ fn result(item: &str, found: &mut Found) -> Option<Value> {
     });
     let is_hash = |it: &String| it.len() == 40 && it.bytes().all(|it| it.is_ascii_hexdigit());
     let link = link.or_else(|| attr("infohash").filter(is_hash))?;
-    let size = count(text("size")).or_else(|| count(attr("size")));
+    let size = count(text(item, "size")).or_else(|| count(attr("size")));
     let size = size.or_else(|| count(of_file("length")));
     let peers = count(attr("leechers")).or_else(|| count(attr("peers")));
-    let indexer = text("jackettindexer").or_else(|| text("prowlarrindexer"));
+    let indexer = text(item, "jackettindexer").or_else(|| text(item, "prowlarrindexer"));
     let number = |it: Option<u64>| it.map_or(Value::Null, Value::from);
     let members = [
         ("title", title.trim().into()),
@@ -109,7 +111,7 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
     if settings.torznab_urls.is_empty() {
         return error(to, 404, "torznab_urls is not set").await;
     }
-    let number = outside::value(query, "indexer").and_then(|it| it.parse::<usize>().ok());
+    let number = value(query, "indexer").and_then(|it| it.parse::<usize>().ok());
     let Some(base) = number.and_then(|number| settings.torznab_urls.get(number)) else {
         return error(to, 400, "no such indexer").await;
     };
@@ -127,30 +129,40 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
     };
     // It is often at home or on this machine, but is not to send us to others there.
     let rules = |url: &Url| app.library.rules_for(url);
-    // An error tells the status, never the address, which has the key.
-    match outside::ask(&url, rules, 8 << 20, PATIENCE).await {
-        Ok(Fetched::Body(body)) => {
-            let body = String::from_utf8_lossy(&body);
-            if tags(&body, "rss").next().is_none() {
-                let refusal = tags(&body, "error").next();
-                let text = refusal.and_then(|(it, _)| attribute(it, "description"));
-                return error(to, 502, text.as_deref().unwrap_or("not a Torznab answer")).await;
+    let search = async {
+        let _slot = app.searches.acquire().await;
+        match outside::ask(&url, rules, 8 << 20, PATIENCE).await {
+            Ok(Fetched::Body(body)) => {
+                let body = String::from_utf8_lossy(&body);
+                results(&body, &mut app.found.borrow_mut())
             }
-            let results = {
-                let mut found = app.found.borrow_mut();
-                let items = tags(&body, "item");
-                items.filter_map(|(_, it)| result(it, &mut found)).collect()
-            };
-            json(to, 200, &Value::Array(results)).await
+            Ok(Fetched::Magnet(_)) => Err(STRANGE.to_string()),
+            // It tells the status, never the address, which has the key.
+            Err(failure) => Err(failure.to_string()),
         }
-        Ok(Fetched::Magnet(_)) => error(to, 502, "not a Torznab answer").await,
-        Err(failure) => error(to, 502, &failure.to_string()).await,
+    };
+    match to.wait(search).await? {
+        Ok(results) => json(to, 200, &results).await,
+        Err(text) => error(to, 502, &text).await,
     }
+}
+
+/// What a Torznab answer has, or why it has nothing.
+fn results(body: &str, found: &mut Found) -> Result<Value, String> {
+    if tags(body, "rss").next().is_none() {
+        let refusal = tags(body, "error").next();
+        let text = refusal.and_then(|(it, _)| attribute(it, "description"));
+        return Err(text.unwrap_or_else(|| STRANGE.to_string()));
+    }
+    // The links of more would push out those of the first.
+    let items = tags(body, "item").take(MAX_LINKS);
+    let results = items.filter_map(|(_, it)| result(it, found));
+    Ok(Value::Array(results.collect()))
 }
 
 /// None if `query` asks for nothing, or something would get into the address that should not.
 fn address(base: &str, key: &str, query: &str) -> Option<String> {
-    let wanted = outside::value(query, "query")?;
+    let wanted = value(query, "query")?;
     let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_".contains(&byte);
     if !key.bytes().all(safe) {
         return None;
@@ -166,11 +178,13 @@ fn address(base: &str, key: &str, query: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::io::AsyncReadExt;
     use tokio::net::TcpListener;
+    use tokio::task::spawn_local;
+    use tokio::time::timeout;
 
     use super::*;
-    use crate::stand::{Directory, Server, post, put, run};
+    use crate::stand::{Client, Directory, Server, post, put, run, serve};
 
     #[test]
     fn nothing_but_the_search_gets_into_the_address() {
@@ -194,17 +208,9 @@ mod tests {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            tokio::task::spawn_local(async move {
-                for answer in ["<rss></rss>", "<html>private</html>"] {
-                    let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut request = [0; 1024];
-                    let _ = stream.read(&mut request).await.unwrap();
-                    let length = answer.len();
-                    let answer =
-                        format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n{answer}");
-                    stream.write_all(answer.as_bytes()).await.unwrap();
-                }
-            });
+            let answers = ["<rss></rss>", "<html>private</html>"];
+            let answers = answers.map(|body| format!("HTTP/1.1 200 OK\r\n\r\n{body}"));
+            spawn_local(serve(listener, answers.into()));
             let server = Server::new(Directory::new(), None);
             let ask = "GET /api/search?indexer=0&query=a HTTP/1.1\r\n\r\n";
             let (head, _) = server.ask(ask).await;
@@ -300,24 +306,14 @@ mod tests {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            tokio::task::spawn_local(async move {
-                let rss = format!(
-                    "<rss><item><title>a</title><guid>http://nas/hushhush</guid>\
-                     <link>http://127.0.0.1:{port}/dl?apikey=hushhush</link></item></rss>"
-                );
-                let magnet = format!("magnet:?xt=urn:btih:{HASH}");
-                for answer in [
-                    format!("200 OK\r\nContent-Length: {}\r\n\r\n{rss}", rss.len()),
-                    format!("302 Found\r\nLocation: {magnet}\r\n\r\n"),
-                ] {
-                    let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut request = [0; 1024];
-                    let size = stream.read(&mut request).await.unwrap();
-                    assert!(String::from_utf8_lossy(&request[..size]).contains("apikey=hushhush"));
-                    let answer = format!("HTTP/1.1 {answer}");
-                    stream.write_all(answer.as_bytes()).await.unwrap();
-                }
-            });
+            let found = format!(
+                "HTTP/1.1 200 OK\r\n\r\n\
+                 <rss><item><title>a</title><guid>http://nas/hushhush</guid>\
+                 <link>http://127.0.0.1:{port}/dl?apikey=hushhush</link></item></rss>"
+            );
+            let magnet =
+                format!("HTTP/1.1 302 Found\r\nLocation: magnet:?xt=urn:btih:{HASH}\r\n\r\n");
+            let asked = spawn_local(serve(listener, vec![found, magnet]));
             let server = Server::new(Directory::new(), None);
             let urls = format!(
                 r#"{{"torznab_urls":["http://127.0.0.1:{port}"],"torznab_key":"hushhush"}}"#
@@ -336,8 +332,50 @@ mod tests {
             assert!(head.starts_with("HTTP/1.1 200"), "{head}");
             let body = String::from_utf8(body).unwrap();
             assert!(body.contains(HASH) && !body.contains("hushhush"), "{body}");
+            for request in asked.await.unwrap() {
+                assert!(request.contains("apikey=hushhush"), "{request}");
+            }
             let (head, _) = add("0").await;
             assert!(head.starts_with("HTTP/1.1 404"), "{head}");
+        });
+    }
+
+    #[test]
+    fn an_answer_gives_no_more_than_is_kept() {
+        let item = "<item><title>a</title><link>magnet:a</link></item>";
+        let answer = format!("<rss>{}</rss>", item.repeat(MAX_LINKS + 1));
+        let Ok(Value::Array(results)) = results(&answer, &mut Found::default()) else {
+            panic!("it is refused");
+        };
+        assert_eq!(results.len(), MAX_LINKS);
+    }
+
+    #[test]
+    fn searches_wait_for_their_turn_and_end_with_their_clients() {
+        run(async {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = Server::new(Directory::new(), None);
+            let urls = format!(r#"{{"torznab_urls":["http://127.0.0.1:{port}"]}}"#);
+            server.ask(put(&urls)).await;
+            let ask = "GET /api/search?indexer=0&query=a HTTP/1.1\r\n\r\n";
+            let mut first = Client::new(server.address).await;
+            first.send(ask).await;
+            let (mut asked, _) = listener.accept().await.unwrap();
+            let (mut clients, mut others) = (Vec::new(), Vec::new());
+            for number in 1..=SLOTS {
+                let mut client = Client::new(server.address).await;
+                client.send(ask).await;
+                clients.push(client);
+                if number < SLOTS {
+                    others.push(listener.accept().await.unwrap());
+                }
+            }
+            let one_more = timeout(Duration::from_millis(200), listener.accept()).await;
+            assert!(one_more.is_err(), "there is no end of them");
+            drop(first);
+            asked.read_to_end(&mut Vec::new()).await.unwrap();
+            listener.accept().await.unwrap();
         });
     }
 
@@ -346,16 +384,9 @@ mod tests {
         run(async {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            tokio::task::spawn_local(async move {
-                // It is asked again over IPv6.
-                loop {
-                    let (mut stream, _) = listener.accept().await.unwrap();
-                    let mut request = [0; 1024];
-                    let _ = stream.read(&mut request).await.unwrap();
-                    let answer = "HTTP/1.1 302 Found\r\nLocation: http://10.0.0.1/\r\n\r\n";
-                    stream.write_all(answer.as_bytes()).await.unwrap();
-                }
-            });
+            let answer = "HTTP/1.1 302 Found\r\nLocation: http://10.0.0.1/\r\n\r\n".to_string();
+            // It is asked again over IPv6.
+            spawn_local(serve(listener, vec![answer; 2]));
             let server = Server::new(Directory::new(), None);
             let urls = format!(r#"{{"torznab_urls":["http://127.0.0.1:{port}"]}}"#);
             server.ask(put(&urls)).await;

@@ -1,7 +1,7 @@
-import { baseName } from "../../shared/api.ts";
-import type { TorrentFile } from "../../shared/types.ts";
-import type { Folder } from "../player/media.ts";
-import { extension, kind } from "../player/media.ts";
+import { baseName } from "./api.ts";
+import type { TorrentFile } from "./types.ts";
+import type { Folder } from "./files.ts";
+import { extension, kind } from "./files.ts";
 import { t } from "./text.ts";
 
 /** What the name of a video tells. */

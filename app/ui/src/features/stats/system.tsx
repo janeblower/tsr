@@ -1,9 +1,10 @@
 import type { JSX } from "@solidjs/web";
 import { date, percent, size, speed } from "../../shared/format.ts";
 import { lang } from "../../shared/i18n.ts";
+import type { Storage } from "../../shared/types.ts";
+import type { Stats, StatsTorrent } from "../../shared/stats.ts";
 import { Bars, Facts, Meters, Ring } from "./chart.tsx";
 import { t } from "./text.ts";
-import type { Stats, StatsTorrent } from "./types.ts";
 import { bytes, millis, worded, yes } from "./values.ts";
 
 const limit = (value?: number): string => (value === undefined ? t().unlimited : speed(value));
@@ -111,7 +112,7 @@ export function Cache(props: { stats: Stats }): JSX.Element {
     Object.fromEntries(
       torrents().flatMap((torrent) => (torrent.buffer ? [[torrent.title || torrent.hash.slice(0, 8), torrent.buffer]] : [])),
     );
-  const inPlace = (place: "folder" | "s3"): number => sum(torrents(), (torrent) => (torrent.storage === place ? (torrent.stored ?? 0) : 0));
+  const inPlace = (place: Storage): number => sum(torrents(), (torrent) => (torrent.storage === place ? (torrent.stored ?? 0) : 0));
   return (
     <div class="boxes">
       <Facts

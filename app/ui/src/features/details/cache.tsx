@@ -4,8 +4,7 @@ import { createEffect, createSignal, For, onSettled } from "solid-js";
 import { lang } from "../../shared/i18n.ts";
 import type { Cache } from "../../shared/types.ts";
 import { Icon } from "../../shared/ui/icons.tsx";
-import { firstShown } from "./pieces.ts";
-import { grid } from "../player/media.ts";
+import { firstShown, grid } from "./pieces.ts";
 import { t } from "./text.ts";
 
 /** Which pieces to show, and how. */

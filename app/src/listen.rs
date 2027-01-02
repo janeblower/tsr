@@ -21,7 +21,9 @@ use tokio_rustls::TlsAcceptor;
 use tsr_engine::InfoHash;
 use tsr_engine::fetch::cryptography;
 use tsr_engine::log::{Short, Size, Took};
+use tsr_wire::head::Request;
 
+use crate::access;
 use crate::api::App;
 use crate::file;
 use crate::http::{Connection, HEAD};
@@ -30,8 +32,8 @@ use crate::socket::Socket;
 
 /// A player has two or three connections, a page of Lampa a few more.
 pub const MAX_CONNECTIONS: usize = 64;
-/// How many of them one address may have: else it could keep all others out. Behind a proxy all
-/// clients are one.
+/// How many of them one address may have: else it could keep all others out. All clients of a
+/// proxy that is not trusted are one.
 const SHARE: usize = 48;
 /// How often it is said that no connection can be taken.
 const AGAIN: Duration = Duration::from_secs(60);
@@ -133,28 +135,18 @@ pub fn acceptor(certificate: &Path, key: &Path) -> Result<TlsAcceptor, Invalid> 
 }
 
 pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
-    let mut told = None::<Instant>;
-    // It goes on for as long as somebody asks.
-    let mut tell = |text: Arguments<'_>| {
-        if told.is_none_or(|told| told.elapsed() >= AGAIN) {
-            told = Some(Instant::now());
-            tsr_engine::warning!("cannot take a connection: {text}");
-        }
-    };
     loop {
         let (stream, client) = match listener.accept().await {
             Ok(accepted) => accepted,
             Err(error) => {
                 // Mostly there are no descriptors left: some may be by then.
-                tell(format_args!("{error}"));
+                app.connections.borrow_mut().tell(format_args!("{error}"));
                 sleep(Duration::from_millis(100)).await;
                 continue;
             }
         };
-        let whose = holder(client);
-        let full = app.connections.borrow_mut().make_room(whose).is_err();
-        if full {
-            tell(format_args!("all places of {} are taken", client.ip()));
+        let whose = owner(&app, client.ip());
+        if !app.connections.borrow_mut().make_room(whose, client.ip()) {
             if !secret {
                 let _ = stream.try_write(
                     b"HTTP/1.1 503 Service Unavailable\r\n\
@@ -199,20 +191,29 @@ pub async fn accept(listener: Rc<TcpListener>, secret: bool, app: Rc<App>) {
     }
 }
 
-/// Whose a connection is. A customer of a provider has 2^64 addresses of IPv6.
-fn holder(client: SocketAddr) -> IpAddr {
-    match client.ip().to_canonical() {
+/// Whose a connection from `ip` is that asks for nothing: nobody's, if it is that of a proxy.
+fn owner(app: &App, ip: IpAddr) -> Option<IpAddr> {
+    let proxies = &app.config.settings().trusted_proxies;
+    let is_proxy = proxies.iter().any(|proxy| proxy.has(ip));
+    (!is_proxy).then(|| holder(ip))
+}
+
+/// Who a client counts as. A customer of a provider has 2^64 addresses of IPv6.
+fn holder(client: IpAddr) -> IpAddr {
+    match client.to_canonical() {
         IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() >> 64 << 64).into(),
         ip => ip,
     }
 }
 
-/// The connections there are: since when each has had nothing asked, if so, whose it is, and its
-/// task.
+/// The connections there are: since when each has had nothing asked, if so, whose it is, if
+/// somebody's, and its task.
 #[derive(Default)]
 pub struct Connections {
     next: u64,
-    pub open: BTreeMap<u64, (Option<Instant>, IpAddr, AbortHandle)>,
+    pub open: BTreeMap<u64, (Option<Instant>, Option<IpAddr>, AbortHandle)>,
+    /// When it was last said that there is no room.
+    told: Option<Instant>,
     /// Those that a file is given over: to whom, and which of what torrent.
     watched: BTreeMap<u64, (Watched, Rc<Cell<u64>>)>,
     /// For the log: those that were begun and not ended.
@@ -321,24 +322,39 @@ impl Connections {
         }
     }
 
+    /// It goes on for as long as somebody asks.
+    fn tell(&mut self, text: Arguments<'_>) {
+        if self.told.is_none_or(|told| told.elapsed() >= AGAIN) {
+            self.told = Some(Instant::now());
+            tsr_engine::warning!("cannot take a connection: {text}");
+        }
+    }
+
+    fn has_share(&self, client: Option<IpAddr>) -> bool {
+        let held = self.open.values().filter(|(_, whose, _)| *whose == client);
+        client.is_some() && held.count() >= SHARE
+    }
+
     /// Sees to it that there may be one more. The one that has asked for nothing the longest makes
     /// way for it: else whoever can connect could keep all others out by saying nothing. An
     /// address that has its share gets the place of one of its own.
-    fn make_room(&mut self, client: IpAddr) -> Result<(), ()> {
-        let held = self.open.values().filter(|(_, whose, _)| *whose == client);
-        let has_share = held.count() >= SHARE;
+    fn make_room(&mut self, client: Option<IpAddr>, ip: IpAddr) -> bool {
+        let has_share = self.has_share(client);
         if self.open.len() < MAX_CONNECTIONS && !has_share {
-            return Ok(());
+            return true;
         }
         let silent = self.open.iter().filter_map(|(&id, (since, whose, _))| {
             let yields = !has_share || *whose == client;
             Some((since.filter(|_| yields)?, id))
         });
-        let (_, id) = silent.min().ok_or(())?;
+        let Some((_, id)) = silent.min() else {
+            self.tell(format_args!("all places of {ip} are taken"));
+            return false;
+        };
         if let Some((.., task)) = self.open.remove(&id) {
             task.abort();
         }
-        Ok(())
+        true
     }
 }
 
@@ -346,6 +362,9 @@ impl Connections {
 pub struct Place {
     pub app: Rc<App>,
     id: u64,
+    /// Who has connected, a proxy perhaps.
+    peer: SocketAddr,
+    /// Who asks. The port is always that of `peer`: it tells connections apart in the log.
     pub client: SocketAddr,
 }
 
@@ -354,8 +373,13 @@ impl Place {
         let id = app.connections.borrow().next;
         let app = Rc::clone(app);
         // At `[::]` one of IPv4 looks like one of IPv6.
-        let client = SocketAddr::new(client.ip().to_canonical(), client.port());
-        Place { app, id, client }
+        let peer = SocketAddr::new(client.ip().to_canonical(), client.port());
+        Place {
+            app,
+            id,
+            peer,
+            client: peer,
+        }
     }
 
     /// Notes which file the client is given now, if any.
@@ -421,11 +445,36 @@ impl Place {
         });
     }
 
-    /// Says whether the client is one that has asked for nothing.
-    pub fn set_silent(&self, silent: bool) {
+    /// Nothing is asked for now. What a proxy asks for next may be for somebody else.
+    pub fn set_silent(&mut self) {
+        self.client = self.peer;
+        let whose = owner(&self.app, self.peer.ip());
+        self.hold(Some(Instant::now()), whose);
+    }
+
+    /// Notes who asks. False if they have their share of places without this one, which then stays
+    /// one that makes way for others.
+    pub fn set_asked(&mut self, request: &Request) -> bool {
+        let proxies = &self.app.config.settings().trusted_proxies;
+        let ip = access::client(self.peer.ip(), request, proxies);
+        self.client.set_ip(ip);
+        let whose = Some(holder(ip));
+        {
+            let connections = &mut *self.app.connections.borrow_mut();
+            let held = connections.open.get(&self.id);
+            let is_theirs = held.is_some_and(|(_, held, _)| *held == whose);
+            if !is_theirs && connections.has_share(whose) && !connections.make_room(whose, ip) {
+                return false;
+            }
+        }
+        self.hold(None, whose);
+        true
+    }
+
+    fn hold(&self, silent: Option<Instant>, whose: Option<IpAddr>) {
         let mut connections = self.app.connections.borrow_mut();
-        if let Some((since, ..)) = connections.open.get_mut(&self.id) {
-            *since = silent.then(Instant::now);
+        if let Some(held) = connections.open.get_mut(&self.id) {
+            (held.0, held.1) = (silent, whose);
         }
     }
 }
@@ -440,7 +489,10 @@ impl Drop for Place {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stand::{Client, LENGTH, PEM, connector, film, length, put, run, start};
+    use crate::api::WRONG;
+    use crate::stand::{
+        Client, Directory, LENGTH, PEM, Server, connector, film, length, put, run, start,
+    };
     use rustls::pki_types::ServerName;
     use tokio::net::TcpStream;
 
@@ -522,8 +574,129 @@ mod tests {
     }
 
     #[test]
+    fn a_guesser_that_hangs_up_gets_no_new_place_at_once() {
+        run(async {
+            let server = Server::new(Directory::new(), Some("me:x"));
+            let guess = "GET /api/status HTTP/1.1\r\nAuthorization: Basic bWU6eQ==\r\n\r\n";
+            for _ in 0..SHARE {
+                Client::new(server.address).await.send(guess).await;
+            }
+            let waiting = || {
+                let connections = server.app.connections.borrow();
+                let mut all = connections.open.values();
+                all.len() == SHARE && all.all(|(since, ..)| since.is_none())
+            };
+            while !waiting() {
+                sleep(Duration::from_millis(1)).await;
+            }
+            is_refused(Client::new(server.address).await).await;
+            sleep(WRONG).await;
+            is_served(&mut Client::new(server.address).await).await;
+        });
+    }
+
+    /// Makes this machine a proxy.
+    async fn trust(server: &Server) {
+        let (head, _) = server
+            .ask(put(r#"{"trusted_proxies":["127.0.0.1"]}"#))
+            .await;
+        assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    }
+
+    fn of(client: &str, target: &str) -> String {
+        format!("GET {target} HTTP/1.1\r\nX-Forwarded-For: 198.51.100.1, {client}\r\n\r\n")
+    }
+
+    #[test]
+    fn a_client_behind_a_proxy_does_not_keep_the_others_out() {
+        run(async {
+            let (server, _) = start().await;
+            trust(&server).await;
+            // Those that a proxy keeps for later are nobody's.
+            let mut kept = Vec::new();
+            for _ in 0..SHARE + 1 {
+                kept.push(Client::new(server.address).await);
+            }
+            is_served(&mut Client::new(server.address).await).await;
+            for client in &mut kept[..SHARE] {
+                client.send(of("192.0.2.1", "/download/99")).await;
+                assert!(client.head().await.starts_with("HTTP/1.1 200"));
+            }
+            let shared = &mut kept[SHARE];
+            for _ in 0..2 {
+                shared.send(of("192.0.2.1", "/echo")).await;
+                let head = shared.head().await;
+                assert!(head.starts_with("HTTP/1.1 503"), "{head}");
+                shared.body(length(&head)).await;
+                shared.send(of("192.0.2.2", "/echo")).await;
+                let head = shared.head().await;
+                assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+                shared.body(length(&head)).await;
+            }
+            // Those of the first one are still served when the others want all places.
+            for _ in 0..MAX_CONNECTIONS {
+                let mut client = Client::new(server.address).await;
+                client.send(of("192.0.2.2", "/echo")).await;
+                assert!(client.head().await.starts_with("HTTP/1.1 200"));
+                kept.push(client);
+            }
+            kept[0].body(1 << 20).await;
+            assert!(kept[SHARE].is_closed().await);
+        });
+    }
+
+    #[test]
+    fn a_guesser_behind_a_proxy_holds_up_nobody_else() {
+        run(async {
+            let server = Server::new(Directory::new(), None);
+            trust(&server).await;
+            let (head, _) = server.ask(put(r#"{"auth":"me:x"}"#)).await;
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            let guess = of("192.0.2.1", "/api/status");
+            let guess = guess.replace("\r\n\r\n", "\r\nAuthorization: Basic bWU6eQ==\r\n\r\n");
+            let begun = Instant::now();
+            let mut guessers = Vec::new();
+            for _ in 0..SHARE {
+                let mut guesser = Client::new(server.address).await;
+                guesser.send(&guess).await;
+                guessers.push(guesser);
+            }
+            let (head, _) = server.ask(&guess).await;
+            assert!(head.starts_with("HTTP/1.1 503"), "{head}");
+            let (head, _) = server.ask(of("192.0.2.2", "/echo")).await;
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            assert!(begun.elapsed() < WRONG);
+        });
+    }
+
+    #[test]
+    fn a_proxy_is_believed_as_soon_as_it_is_trusted() {
+        run(async {
+            let (server, link) = start().await;
+            let play = |client| of(client, &format!("/stream?{link}&index=2&play"));
+            let mut proxy = Client::new(server.address).await;
+            let mut watch = async |client| {
+                proxy.send(play(client)).await;
+                let head = proxy.head().await;
+                proxy.body(length(&head)).await;
+                let films = server.app.connections.borrow().films();
+                let clients = films.iter().map(|film| film.client.to_string());
+                clients.collect::<Vec<_>>()
+            };
+            assert_eq!(watch("192.0.2.1").await, ["127.0.0.1"]);
+            trust(&server).await;
+            assert_eq!(watch("192.0.2.1").await, ["127.0.0.1", "192.0.2.1"]);
+            let all = ["127.0.0.1", "192.0.2.1", "2001:db8::1"];
+            assert_eq!(watch("2001:db8::1").await, all);
+            let (head, _) = server.ask(put(r#"{"trusted_proxies":null}"#)).await;
+            assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+            assert_eq!(watch("192.0.2.9").await, all);
+        });
+    }
+
+    #[test]
     fn a_customer_of_a_provider_is_one_client() {
-        let holder = |ip: &str| holder(SocketAddr::new(ip.parse().unwrap(), 1));
+        let holder = |ip: &str| holder(ip.parse().unwrap());
         assert_eq!(holder("2001:db8:0:1::2"), holder("2001:db8:0:1:9::3"));
         assert_ne!(holder("2001:db8:0:1::2"), holder("2001:db8:0:2::2"));
         assert_eq!(holder("::ffff:10.0.0.1"), holder("10.0.0.1"));

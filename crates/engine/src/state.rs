@@ -219,7 +219,7 @@ pub struct Tracker {
     /// It knows that we are here.
     pub told: bool,
     /// It has answered since the torrent was opened, if only to refuse.
-    answered: bool,
+    pub answered: bool,
     pub report: Report,
     /// While the torrent is open.
     task: Option<Task>,
@@ -664,6 +664,10 @@ impl Shared {
         }
         for id in unused {
             self.close(state, id);
+        }
+        // A torrent may have got its turn to be stored, or the room that another has left.
+        if state.ticks.is_multiple_of(SECOND) && state.cache.stores() {
+            state.plan(now);
         }
     }
 
@@ -1296,6 +1300,7 @@ impl State {
         peer_id: [u8; 20],
         way: Way,
         link: Rc<Transport>,
+        incoming: bool,
     ) -> Option<PeerId> {
         let torrent = self.torrents.get_mut(&id)?;
         // The same peer under the port it calls from, and under the one it is called at.
@@ -1326,7 +1331,7 @@ impl State {
             upload: Upload::default(),
             since: Instant::now(),
             client: None,
-            incoming: false,
+            incoming,
             sent: 0,
             measured: 0,
             upload_rate: 0,
@@ -1580,30 +1585,8 @@ impl Torrent {
         self.addresses.insert(peer, address);
     }
 
-    /// A tracker has answered. One that has `greeted` us is to be told when we leave.
-    pub fn answer(&mut self, url: &str, greeted: bool) {
-        let mut trackers = self.trackers.iter_mut();
-        if let Some(tracker) = trackers.find(|tracker| tracker.url == url) {
-            tracker.answered = true;
-            tracker.told |= greeted;
-        }
-    }
-
-    /// Notes what came of asking a tracker.
-    pub fn report(&mut self, url: &str, note: impl FnOnce(&mut Report)) {
-        let mut trackers = self.trackers.iter_mut();
-        if let Some(tracker) = trackers.find(|tracker| tracker.url == url) {
-            tracker.report.at = Some(Instant::now());
-            note(&mut tracker.report);
-        }
-    }
-
-    /// Notes when a tracker is to be asked again, which is not news of its answer.
-    pub fn schedule_of(&mut self, url: &str, next: Instant) {
-        let mut trackers = self.trackers.iter_mut();
-        if let Some(tracker) = trackers.find(|tracker| tracker.url == url) {
-            tracker.report.next = Some(next);
-        }
+    pub fn tracker(&mut self, url: &str) -> Option<&mut Tracker> {
+        self.trackers.iter_mut().find(|tracker| tracker.url == url)
     }
 
     /// How many peers are connected or being connected to.
@@ -2386,6 +2369,44 @@ pub mod tests {
     }
 
     #[tokio::test(flavor = "local")]
+    async fn own_trackers_are_asked_unless_it_is_known_to_be_public() {
+        let (shared, _) = torrent();
+        shared.configure(Limits {
+            own_trackers: false,
+            ..Limits::default()
+        });
+        for private in [false, true] {
+            let mut state = shared.state.borrow_mut();
+            let own = vec![vec!["udp://own:1".to_string()]];
+            let id = state.add(&shared, [1; 20], String::new(), None, own);
+            shared.open(&mut state, id, Instant::now());
+            shared.join_swarm(&mut state, id);
+            assert_eq!(state.torrents[&id].answered(), (1, 0));
+            let info = format!(
+                "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:{}7:privatei{}ee",
+                "a".repeat(20),
+                u8::from(private)
+            );
+            shared.learn(&mut state, id, info.into());
+            assert_eq!(state.torrents[&id].answered(), (private.into(), 0));
+            shared.remove(&mut state, id);
+        }
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn a_tracker_that_cannot_be_asked_says_why() {
+        let (shared, id) = torrent();
+        let url = "wss://a";
+        if let Some(torrent) = shared.state.borrow_mut().torrents.get_mut(&id) {
+            torrent.trackers = vec![Tracker::new(url, Source::Tracker)];
+        }
+        announce::run(Rc::clone(&shared), id, url.to_string(), Source::Tracker).await;
+        let report = &shared.state.borrow().torrents[&id].trackers[0].report;
+        let error = report.error.as_deref();
+        assert_eq!(error, Some("unsupported protocol scheme \"wss\""));
+    }
+
+    #[tokio::test(flavor = "local")]
     async fn we_call_ourselves_only_once() {
         let (shared, id) = torrent();
         shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
@@ -2515,6 +2536,29 @@ pub mod tests {
             let state = shared.state.borrow();
             assert_eq!(asked(&state, stored, stored), all);
         }
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn a_torrent_nobody_sends_lets_another_be_stored() {
+        let (shared, first) = torrent();
+        let now = Instant::now();
+        let mut state = shared.state.borrow_mut();
+        let name = String::new();
+        let second = state.add(&shared, [1; 20], name, Some((info(), &[])), Vec::new());
+        state.cache.resize(PIECE as usize);
+        for id in [first, second] {
+            shared.open(&mut state, id, now);
+            store(&mut state, id, [false; 3]);
+        }
+        state.plan(now);
+        seed(&mut state, second, 7);
+        drop(state);
+        shared.tick(now);
+        assert_eq!(asked(&shared.state.borrow(), second, 7), 0);
+        for _ in 0..70 * SECOND {
+            shared.tick(now);
+        }
+        assert_eq!(asked(&shared.state.borrow(), second, 7), 2);
     }
 
     #[tokio::test(flavor = "local")]

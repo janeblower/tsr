@@ -118,11 +118,7 @@ fn describe(
             members.push(member("trouble", trouble_name(trouble)));
         }
         if let Some(storage) = &entry.storage {
-            let name = match storage.place {
-                Place::Folder(_) => "folder",
-                Place::S3(_) => "s3",
-            };
-            members.push(member("storage", name));
+            members.push(member("storage", place_name(&storage.place)));
             members.push(member("stored_size", storage.stored()));
             members.push(member("storage_path", storage.location().as_str()));
             if let Some(error) = storage.error() {
@@ -197,6 +193,14 @@ fn nearest(mut pieces: Vec<PieceView>, readers: &[u64], most: usize) -> Vec<Piec
         pieces.sort_by_key(|piece| piece.index);
     }
     pieces
+}
+
+/// How `place` is called in JSON.
+pub fn place_name(place: &Place) -> &'static str {
+    match place {
+        Place::Folder(_) => "folder",
+        Place::S3(_) => "s3",
+    }
 }
 
 /// How `trouble` is called in JSON.

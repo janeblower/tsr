@@ -22,6 +22,9 @@ Usage: tsr [OPTIONS]
   --no-auth                  serve other machines without a password: anyone who can reach the
                              server may change torrents and settings
   --hosts NAME,NAME          names to answer to without a password, besides local ones
+  --trusted-proxies ADDRESS,ADDRESS
+                             reverse proxies, or networks of them as 10.0.0.0/8, to believe when
+                             they say in X-Forwarded-For who asks; none by default
   --mdns true|false          tell the home network of the server over mDNS (Bonjour), unless only
                              this machine can reach it; true by default
   --mdns-name TEXT           what the server is called there; TSR and the name of this machine by
@@ -72,15 +75,15 @@ Usage: tsr [OPTIONS]
   --tmdb-url URL             TMDB or a mirror of it, which gets the key; https://api.themoviedb.org
                              by default
   --tmdb-image-url URL       where posters are taken from; https://image.tmdb.org by default
+  --torznab-urls URL,URL     Torznab indexers, as of Jackett or Prowlarr, for the interface to
+                             search for torrents at
+  --torznab-key TEXT         the API key they are asked with, or @FILE
   --dir PATH                 folder for the list of torrents; ./torrents by default
   --config FILE              file with settings; config.json in --dir by default
   --log error|warn|info|debug
                              error logs only what does not work until you act, warn also other
                              problems, info also what the server does, debug almost everything, to
                              find the reason of a trouble; info by default
-  --torznab-urls URL,URL     Torznab indexers, as of Jackett or Prowlarr, for the interface to
-                             search for torrents at
-  --torznab-key TEXT         the API key they are asked with, or @FILE
   --allow-loopback           let peers and trackers be on this machine, for tests
   --version                  print the version
   --help                     print this help
@@ -382,6 +385,7 @@ mod tests {
     fn the_file_can_be_undone() {
         let directory = crate::stand::Directory::new();
         let file = r#"{"auth": "a:b", "download_limit": 5, "trackers": [], "hosts": ["a"],
+            "trusted_proxies": ["10.0.0.1"],
             "s3_endpoint": "https://a", "s3_bucket": "default", "cache": 20}"#;
         std::fs::write(directory.0.join("config.json"), file).unwrap();
         let variables = [
@@ -391,6 +395,7 @@ mod tests {
             ("TSR_DOWNLOAD_LIMIT", "default"),
             ("TSR_TRACKERS", "default"),
             ("TSR_HOSTS", "default"),
+            ("TSR_TRUSTED_PROXIES", "default"),
             ("TSR_CACHE", "default"),
             ("TSR_DOWNLOADS", "default"),
             ("TSR_S3_REGION", "default"),
@@ -398,6 +403,7 @@ mod tests {
         let settings = open("", &variables).settings();
         assert_eq!((&settings.auth, settings.limits.download), (&None, None));
         assert!(settings.trackers.is_none() && settings.hosts.is_empty());
+        assert!(settings.trusted_proxies.is_empty());
         assert_eq!(
             (settings.limits.cache, settings.preload),
             (64 << 20, 32 << 20)
@@ -470,6 +476,7 @@ mod tests {
             ),
             ("--peer-port 65536", "--peer-port"),
             ("--hosts http://a", "--hosts"),
+            ("--trusted-proxies ::1,nginx", "\"nginx\" is not ADDRESS"),
             ("--upload-limit -1", "--upload-limit"),
             ("--ipv6 true", "--ipv6"),
             ("--upload-limit 99999999999999999", "--upload-limit"),

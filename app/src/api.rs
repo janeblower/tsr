@@ -2,7 +2,6 @@
 
 mod commands;
 mod metrics;
-pub mod outside;
 mod play;
 mod posters;
 mod probe;
@@ -10,7 +9,6 @@ mod search;
 mod state;
 mod stats;
 mod torrserver;
-pub mod trackers;
 
 use std::cell::{Cell, RefCell};
 use std::io;
@@ -19,6 +17,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use tokio::sync::Semaphore;
+use tokio::time::sleep;
 use tsr_engine::log::{self, Level};
 use tsr_engine::{Engine, Place, Rules};
 use tsr_wire::head::Request;
@@ -35,6 +34,7 @@ use crate::mdns::Announcer;
 use crate::memory;
 use crate::page::Page;
 use crate::settings::{Invalid, Settings};
+use crate::trackers;
 
 /// Lampa describes a whole film in `data`.
 const MAX_JSON: u64 = 1 << 20;
@@ -56,6 +56,7 @@ pub struct App {
     uploads: Semaphore,
     /// FFprobe processes at once.
     pub probes: Semaphore,
+    searches: Semaphore,
     pub connections: RefCell<Connections>,
     pub history: RefCell<History>,
     pub counters: Cell<Counters>,
@@ -105,6 +106,7 @@ impl App {
             page: Page::new(),
             uploads: Semaphore::new(2),
             probes: Semaphore::new(probe::SLOTS),
+            searches: Semaphore::new(search::SLOTS),
             connections: RefCell::default(),
             history: RefCell::default(),
             counters: Cell::default(),
@@ -119,11 +121,12 @@ impl App {
         Ok(app)
     }
 
-    /// Whether the client may do what needs the password. One that guesses waits for the answer.
-    async fn admits(&self, to: &mut Connection, request: &Request) -> bool {
+    /// Whether the client may do what needs the password. One that guesses waits for the answer,
+    /// and its place is not free before, though it may be gone: else it would guess on at once.
+    async fn admits(&self, request: &Request) -> bool {
         let admitted = self.accounts.borrow().admit(request);
         if !admitted && request.header("authorization").is_some() {
-            to.delay(WRONG).await;
+            sleep(WRONG).await;
         }
         admitted
     }
@@ -213,6 +216,20 @@ impl App {
     }
 }
 
+/// The value of a parameter of a query; it may be there without one.
+fn parameter<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        (key == name).then_some(value)
+    })
+}
+
+/// A value of `query` as `encodeURIComponent` leaves one, so that it adds nothing to an address.
+fn value<'a>(query: &'a str, name: &str) -> Option<&'a str> {
+    let safe = |byte: u8| byte.is_ascii_alphanumeric() || b"-_.!~*'()%".contains(&byte);
+    parameter(query, name).filter(|text| !text.is_empty() && text.bytes().all(safe))
+}
+
 /// Answers one request.
 pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io::Result<()> {
     let (path, query) = request
@@ -280,7 +297,7 @@ pub async fn answer(app: &Rc<App>, to: &mut Connection, request: &Request) -> io
         let head = Head::new(405).header("Allow", allowed);
         return to.respond(head, b"").await;
     }
-    let admitted = app.admits(to, request).await;
+    let admitted = app.admits(request).await;
     if command && !admitted {
         return unauthorized(to).await;
     }
@@ -377,7 +394,7 @@ async fn raw(to: &mut Connection, head: Head, body: &str) -> io::Result<()> {
     to.respond(head, body.as_bytes()).await
 }
 
-async fn error(to: &mut Connection, status: u16, text: &str) -> io::Result<()> {
+pub async fn error(to: &mut Connection, status: u16, text: &str) -> io::Result<()> {
     fail(to, Head::new(status), text).await
 }
 
@@ -427,7 +444,7 @@ async fn for_interface(
         let head = Head::new(405).header("Allow", allowed);
         return to.respond(head, b"").await;
     }
-    if !app.admits(to, request).await {
+    if !app.admits(request).await {
         return unauthorized(to).await;
     }
     match path {

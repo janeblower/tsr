@@ -4,10 +4,9 @@
   max-width: 60rem;
   margin: 0 auto;
 }
-/* Its icon, not its unseen frame, is in line with the rest. */
 .details > .button {
   justify-self: start;
-  margin-left: -0.75rem;
+  border-color: var(--line);
 }
 .details .head {
   display: grid;
@@ -17,7 +16,7 @@
   gap: 1rem 1.5rem;
   align-items: start;
 }
-.details .poster {
+.details .head .poster {
   grid-row: span 5;
   width: 11rem;
   aspect-ratio: 2 / 3;
@@ -85,7 +84,8 @@
   --window: #2c553b;
   --reader: #ffb454;
 }
-.details canvas {
+.near canvas,
+.whole canvas {
   display: block;
   width: 100%;
   height: 0;
@@ -148,82 +148,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
 }
-.fold summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.1rem 0.6rem;
-  min-height: 2.75rem;
-  padding: 0.4rem 0.75rem;
-  border-radius: var(--radius);
-  background: var(--sunk);
-  list-style: none;
-  cursor: pointer;
-}
-.fold summary::-webkit-details-marker {
-  display: none;
-}
-.fold summary h3 {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.fold:not([open]) summary .icon {
-  transform: rotate(-90deg);
-}
-.inside {
-  display: grid;
-  gap: 0.5rem;
-}
-.tracks h4 {
-  margin: 0.7rem 0.75rem 0.1rem;
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 600;
-}
-.tracks li {
-  border-bottom: 1px solid var(--line);
-}
-.track {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 1rem;
-  width: 100%;
-  min-height: 2.5rem;
-  padding: 0.4rem 0.75rem;
-  border: 0;
-  border-radius: var(--radius);
-  background: none;
-  text-align: left;
-}
-button.track {
-  position: relative;
-  padding-left: 2.6rem;
-  cursor: pointer;
-}
-.track .icon {
-  position: absolute;
-  left: 0.75rem;
-  color: var(--accent);
-}
-.track[aria-pressed="false"] .icon {
-  visibility: hidden;
-}
-@media (hover: hover) {
-  button.track:hover {
-    background: var(--sunk);
-  }
-}
-.tracks bdi {
-  flex: 1;
-  min-width: 60%;
-  overflow-wrap: anywhere;
-}
-.tracks .unheard {
-  flex-basis: 100%;
-  color: var(--warn);
-  font-size: 0.85rem;
-}
 .file {
   padding-left: 3px;
   display: flex;
@@ -281,7 +205,7 @@ button.track {
   .details h1 {
     font-size: 1.25rem;
   }
-  .details .poster {
+  .details .head .poster {
     grid-row: auto;
     width: 6rem;
   }
@@ -312,13 +236,13 @@ button.track {
   .details .head > .actions {
     position: fixed;
     z-index: 5;
-    right: 0;
     bottom: 0;
     left: 0;
+    width: 100vw;
     padding: 0.6rem 0.75rem;
     padding-bottom: max(0.6rem, env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
-    background: var(--bg);
+    background: var(--surface);
   }
   .details .split {
     flex: 1;
@@ -336,15 +260,6 @@ button.track {
 }
 .details .bar .only {
   margin-left: auto;
-}
-.tracks ul {
-  margin: 0.3rem 0 0.9rem;
-  padding: 0;
-  list-style: none;
-  overflow-wrap: anywhere;
-}
-.tracks li + li {
-  margin-top: 0.3rem;
 }
 .details .bar .only button {
   width: auto;

@@ -10,10 +10,26 @@ use tsr_wire::head::Request;
 use crate::access::base64;
 use crate::http::{Connection, Head};
 
-const PAGE: &str = include_str!("../ui/dist/index.html");
-/// Path, type and content.
+/// Lets the page run the scripts in it and none that got in later, and talk to this server only: so
+/// a decoder in WASM can come from nowhere else either.
+/// Posters are from anywhere, and subtitles are blobs the page has made.
+const POLICY: &str = concat!(
+    "default-src 'none'; script-src ",
+    include_str!("../ui/dist/scripts.txt"),
+    " 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self' http: https: data:; \
+     media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; \
+     form-action 'none'; frame-ancestors 'none'"
+);
+/// What is in gzip begins with it.
+const GZIP: &[u8] = b"\x1f\x8b";
+/// Path, type and content. What gzip makes smaller is there only so, from app/ui/embed.ts, and is sent
+/// so to everyone: no browser does without it, and to unpack it here would take code and memory.
 const FILES: [(&str, &str, &[u8]); 8] = [
-    ("/", "text/html; charset=utf-8", PAGE.as_bytes()),
+    (
+        "/",
+        "text/html; charset=utf-8",
+        include_bytes!("../ui/dist/index.html.gz"),
+    ),
     (
         "/manifest.webmanifest",
         "application/manifest+json",
@@ -24,12 +40,12 @@ const FILES: [(&str, &str, &[u8]); 8] = [
     (
         "/ac3.wasm",
         "application/wasm",
-        include_bytes!("../sound/ac3.wasm"),
+        include_bytes!("../ui/dist/ac3.wasm.gz"),
     ),
     (
         "/dts.wasm",
         "application/wasm",
-        include_bytes!("../sound/dts.wasm"),
+        include_bytes!("../ui/dist/dts.wasm.gz"),
     ),
     // app/dancers makes them, and features/dancers/unpack.ts knows what is in them.
     (
@@ -66,7 +82,6 @@ impl File {
 
 pub struct Page {
     files: [File; FILES.len()],
-    policy: String,
 }
 
 impl Page {
@@ -78,7 +93,6 @@ impl Page {
                 bytes,
                 tag: OnceCell::new(),
             }),
-            policy: policy(PAGE),
         }
     }
 
@@ -96,7 +110,7 @@ impl Page {
             Head::new(status)
                 .header("ETag", file.tag())
                 .header("Cache-Control", "no-cache")
-                .header("Content-Security-Policy", self.policy.as_str())
+                .header("Content-Security-Policy", POLICY)
                 .header("X-Frame-Options", "DENY")
                 .header("X-Content-Type-Options", "nosniff")
                 .header("Referrer-Policy", "no-referrer")
@@ -106,31 +120,12 @@ impl Page {
         if known.strip_prefix(b"W/").unwrap_or(known) == file.tag().as_bytes() {
             return to.respond_head(&common(304)).await;
         }
-        let head = common(200).header("Content-Type", file.kind);
+        let mut head = common(200).header("Content-Type", file.kind);
+        if file.bytes.starts_with(GZIP) {
+            head = head.header("Content-Encoding", "gzip");
+        }
         to.respond(head, file.bytes).await
     }
-}
-
-/// Lets the page run the scripts in it and none that got in later, and talk to this server only: so
-/// a decoder in WASM can come from nowhere else either.
-/// Posters are from anywhere, and subtitles are blobs the page has made.
-fn policy(page: &str) -> String {
-    let mut scripts = String::new();
-    let mut rest = page;
-    while let Some((_, script)) = rest.split_once("<script")
-        && let Some((_, script)) = script.split_once('>')
-        && let Some((script, after)) = script.split_once("</script>")
-    {
-        // The browser takes the hash after it has done so.
-        let script = script.replace("\r\n", "\n");
-        scripts.push_str(&format!(" 'sha256-{}'", sha256(script.as_bytes())));
-        rest = after;
-    }
-    format!(
-        "default-src 'none'; script-src{scripts} 'wasm-unsafe-eval'; style-src 'unsafe-inline'; \
-         img-src 'self' http: https: data:; media-src 'self' blob:; connect-src 'self'; manifest-src 'self'; \
-         base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    )
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -138,23 +133,4 @@ fn sha256(bytes: &[u8]) -> String {
         unreachable!("it is a suite of TLS 1.3");
     };
     base64(suite.common.hash_provider.hash(bytes).as_ref())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_the_scripts_of_the_page_may_run() {
-        let page =
-            "<script type=\"module\">alert(1)</script><p><script>let a = '<script>';\r\n</script>";
-        let policy = policy(page);
-        // Of `printf 'alert(1)' | openssl dgst -sha256 -binary | base64`.
-        let first = "'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI='";
-        assert!(
-            policy.contains(&format!("script-src {first} 'sha256-")),
-            "{policy}"
-        );
-        assert_eq!(policy.matches("'sha256-").count(), 2);
-    }
 }

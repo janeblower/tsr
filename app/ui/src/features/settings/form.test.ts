@@ -3,7 +3,7 @@ import { beforeEach, test } from "node:test";
 import { flush } from "solid-js";
 import type { Setting, SettingsDocument } from "../../shared/types.ts";
 import type { Form } from "./form.ts";
-import { createForm, discard, edits } from "./form.ts";
+import { createForm, discard, edits, SECRETS } from "./form.ts";
 
 const plain = <T>(value: T): Setting<T> => ({ value, default: value, source: "default" });
 
@@ -30,6 +30,7 @@ const given = (writable: boolean): SettingsDocument => ({
     key: plain(null),
     no_auth: plain(false),
     hosts: plain([]),
+    trusted_proxies: plain([]),
     mdns: plain(true),
     mdns_name: plain("TSR nas"),
     read_ahead: plain(75),
@@ -119,11 +120,15 @@ void test("less memory leaves the preload that was set", () => {
 
 void test("a password taken off until a restart can be given back", () => {
   const document = given(true);
-  document.settings.auth = { value: null, default: null, source: "session", config: { source: "env" } };
+  for (const secret of SECRETS) {
+    document.settings[secret] = { value: null, default: null, source: "session", config: { source: "env" } };
+  }
   const form = createForm(() => document);
-  form.change("auth", undefined);
-  flush();
-  assert.equal(form.now("auth"), "***");
+  for (const secret of SECRETS) {
+    form.change(secret, undefined);
+    flush();
+    assert.equal(form.now(secret), "***", secret);
+  }
   // It is what the start says of the password that keeps this out of the file.
   form.change("no_auth", true);
   flush();

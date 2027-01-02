@@ -1,5 +1,5 @@
-import { kind } from "../player/media.ts";
-import { LONGEST, technicalAt } from "../details/names.ts";
+import { kind } from "../../shared/files.ts";
+import { LONGEST, technicalAt } from "../../shared/names.ts";
 import { nameOf } from "../../shared/torrent.ts";
 import type { Torrent } from "../../shared/types.ts";
 
@@ -104,5 +104,5 @@ export function labels(torrents: ReadonlyArray<Torrent>): Map<string, Label> {
 export function searchTitle(name: string): string {
   const title = shortTitle(name);
   // Not at the very start: `1917` and `2012` are films.
-  return title.replace(/(?<=\S)\s+\(?(S\d+|(19|20)\d\d)\b.*$/i, "").trim();
+  return title.replace(/(\S)\s+\(?(S\d+|(19|20)\d\d)\b.*$/i, "$1").trim();
 }

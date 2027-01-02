@@ -57,7 +57,8 @@ peers:
   annotations: {}
   loadBalancerClass: ""
 
-# HTTPRoute of the Gateway API, to a Gateway that is already there.
+# HTTPRoute of the Gateway API, to a Gateway that is already there. All who come through it are one client
+# to the server, unless config.trusted_proxies names the Gateway: docs/security.md.
 httpRoute:
   enabled: false
   annotations: {}

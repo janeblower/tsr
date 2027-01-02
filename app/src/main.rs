@@ -18,6 +18,7 @@ mod listen;
 mod mdns;
 mod memory;
 mod options;
+mod outside;
 mod page;
 mod playlist;
 mod preload;
@@ -28,6 +29,7 @@ mod sound;
 #[cfg(test)]
 mod stand;
 mod status;
+mod trackers;
 mod viewed;
 
 use std::io::{self, Write};

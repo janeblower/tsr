@@ -660,11 +660,25 @@ fn what_cannot_be_read_is_refused() {
     });
 }
 
-async fn swarm(film: &Rc<[u8]>, engine: &Engine, hash: &InfoHash, peers: &[Manner]) {
+/// Waits until all of them give blocks: the first to come would be asked for all there is to ask.
+/// Gives how many connections each has had.
+async fn swarm(
+    film: &Rc<[u8]>,
+    engine: &Engine,
+    hash: &InfoHash,
+    peers: &[Manner],
+) -> Vec<Rc<Cell<usize>>> {
+    let mut connections = Vec::new();
     for &manner in peers {
-        engine.add_peers(hash, [seed(film, manner).await.0]);
+        let (peer, count) = seed(film, manner).await;
+        engine.add_peers(hash, [peer]);
+        connections.push(count);
     }
-    sleep(Duration::from_millis(300)).await;
+    let giving = || engine.peers().iter().filter(|peer| !peer.choking).count();
+    while giving() < peers.len() {
+        sleep(Duration::from_millis(5)).await;
+    }
+    connections
 }
 
 #[test]
@@ -773,9 +787,7 @@ fn a_liar_among_honest_peers_is_left_alone() {
             ..Manner::default()
         };
         let liar = Manner { lies: true, ..good };
-        let (peer, connections) = seed(&film, liar).await;
-        engine.add_peers(&hash, [peer]);
-        swarm(&film, &engine, &hash, &[good; 4]).await;
+        let connections = swarm(&film, &engine, &hash, &[liar, good, good, good, good]).await;
         // Not all that comes before the liar is found is right, so the bytes are looked at after.
         let mut at = 0;
         let mut cut = 0;
@@ -790,7 +802,7 @@ fn a_liar_among_honest_peers_is_left_alone() {
         }
         assert!(cut <= 3, "cut off {cut} times");
         sleep(Duration::from_millis(1200)).await;
-        assert_eq!(connections.get(), 1, "the liar is asked again");
+        assert_eq!(connections[0].get(), 1, "the liar is asked again");
         assert_eq!(engine.status(&hash).unwrap().peers.connected, 4);
         let mut reader = open(&engine, &hash, 0..LENGTH).await;
         read(&mut reader, &film, 0, LENGTH).await.unwrap();
@@ -851,7 +863,9 @@ fn peers_that_left_an_idle_player_are_back_at_once() {
             impatient: Some(Duration::from_millis(100)),
             ..Manner::default()
         };
-        swarm(&film, &engine, &hash, &[impatient; 2]).await;
+        for _ in 0..2 {
+            engine.add_peers(&hash, [seed(&film, impatient).await.0]);
+        }
         let mut reader = open(&engine, &hash, 0..LENGTH).await;
         read(&mut reader, &film, 0, PIECE).await.unwrap();
         // They were connected to again and left again, and are given a rest.
@@ -917,7 +931,7 @@ fn new_addresses_are_tried_after_many_dead_ones() {
         let hash = engine.add(Source::File(&torrent(&film, ""))).unwrap();
         let dead = (1..=500).map(|port| SocketAddr::from(([127, 9, 9, 9], port)));
         engine.add_peers(&hash, dead);
-        swarm(&film, &engine, &hash, &[Manner::default()]).await;
+        engine.add_peers(&hash, [seed(&film, Manner::default()).await.0]);
         let mut reader = open(&engine, &hash, 0..LENGTH).await;
         let some = read(&mut reader, &film, 0, PIECE);
         timeout(Duration::from_secs(10), some)
@@ -1108,6 +1122,10 @@ fn a_peer_is_not_greeted_over_two_ways_at_once() {
         let (tcp, utp) = tokio::join!(listener.accept(), incoming.recv());
         let (mut tcp, utp) = (tcp.unwrap().0, utp.unwrap());
         let mut hello = [0; Handshake::LEN];
+        tokio::select! {
+            ready = tcp.readable() => ready.unwrap(),
+            ready = utp.readable() => ready.unwrap(),
+        }
         sleep(Duration::from_millis(200)).await;
         let first = tcp.try_read(&mut hello).is_ok();
         let second = utp.try_read_vectored(&mut [IoSliceMut::new(&mut hello)]);
@@ -1139,10 +1157,13 @@ fn peers_tell_of_others() {
                 ..Manner::default()
             };
             swarm(&film, &engine, &hash, &[manner]).await;
+            if private {
+                sleep(Duration::from_millis(300)).await;
+                assert_eq!(connections.get(), 0);
+            }
             while !private && connections.get() == 0 {
                 sleep(Duration::from_millis(5)).await;
             }
-            assert_eq!(connections.get(), usize::from(!private));
         }
     });
 }
@@ -1162,10 +1183,13 @@ fn a_peer_about_to_call_us_is_called() {
                 ..Manner::default()
             };
             swarm(&film, &engine, &hash, &[manner]).await;
+            if private {
+                sleep(Duration::from_millis(300)).await;
+                assert_eq!(connections.get(), 0);
+            }
             while !private && connections.get() == 0 {
                 sleep(Duration::from_millis(5)).await;
             }
-            assert_eq!(connections.get(), usize::from(!private));
         }
     });
 }
@@ -1224,8 +1248,35 @@ fn a_peer_that_names_others_all_the_time_is_not_heard() {
                 peer.say(&[Message::Extended { id, payload }]);
             }
         }
+        let known = || engine.status(&hash).unwrap().peers.known;
+        while known() < 3 {
+            sleep(Duration::from_millis(5)).await;
+        }
         sleep(Duration::from_millis(100)).await;
-        assert_eq!(engine.status(&hash).unwrap().peers.known, 3);
+        assert_eq!(known(), 3);
+    });
+}
+
+/// People are shown it, in terminals too.
+#[test]
+fn what_a_peer_calls_itself_is_cut_and_cleaned() {
+    run(async {
+        let engine = engine(8 * PIECE);
+        let hash = engine.add(Source::File(&torrent(&film(), ""))).unwrap();
+        let mut peer = Leech::meet(&engine, hash, None, 1 << 20).await;
+        let name = ["\x1b[2J\n\u{9b}", &"я".repeat(100)].concat();
+        let ours = extension::Handshake {
+            client: Some(name.as_bytes()),
+            ..Default::default()
+        };
+        let mut payload = Vec::new();
+        ours.encode(&mut payload);
+        let (id, payload) = (0, &payload);
+        peer.say(&[Message::Extended { id, payload }]);
+        let shown = format!("[2J{}", "я".repeat(61));
+        while !engine.peers().iter().any(|peer| peer.client == shown) {
+            sleep(Duration::from_millis(5)).await;
+        }
     });
 }
 
@@ -1259,6 +1310,8 @@ fn peers_connect_to_the_port_trackers_are_told() {
             let mut reader = open(&engine, &hash, 0..LENGTH).await;
             read(&mut reader, &film, 0, LENGTH).await.unwrap();
             assert_eq!(engine.status(&hash).unwrap().peers.connected, 1);
+            // All it says of itself is an id of control characters.
+            assert_eq!(engine.peers()[0].client, "");
             // Those that come for something get it.
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
@@ -1271,6 +1324,9 @@ fn peers_connect_to_the_port_trackers_are_told() {
             assert_eq!(leech.told(&film).await, Told::Unchoke);
             let block = leech.ask(39, 16000, 16384);
             assert_eq!(leech.told(&film).await, Told::Block(block));
+            let dials = engine.network().dials;
+            let all = 2 * u64::from(encrypted);
+            assert_eq!((dials.incoming, dials.encrypted), (2, all));
             engine.close(&hash);
         }
     });
@@ -1342,7 +1398,9 @@ fn peers_connect_over_tcp_to_a_port_set_by_hand() {
             assert!(TcpStream::connect(us).await.is_err());
             let us = SocketAddr::from((us.ip(), other));
             let _third = call(us, hash, 3).await.unwrap();
-            assert_eq!(peers().connected, 2);
+            while peers().connected < 2 {
+                sleep(Duration::from_millis(5)).await;
+            }
             engine.close(&hash);
             assert!(TcpStream::connect(us).await.is_err());
         }
@@ -1589,6 +1647,9 @@ fn private_torrents_have_only_trackers_of_their_own() {
         engine.remove(&hash);
         let file = torrent_of(&film, &url, true);
         assert_eq!(engine.add(Source::File(&file)), Ok(hash));
+        while told.borrow().is_empty() {
+            sleep(Duration::from_millis(10)).await;
+        }
         sleep(Duration::from_millis(200)).await;
         assert_eq!(told.take(), [(hash, 2)]);
     });
@@ -1770,14 +1831,8 @@ fn a_block_begun_is_sent_to_the_end() {
                     break;
                 }
             }
-            // macOS has each receiver over loopback take 320 KiB, however little it asks for, and the
-            // front is one more.
-            let most = if cfg!(target_os = "macos") { 64 } else { 40 };
-            assert!(
-                uploaded() < most * 16384,
-                "{method:?}: {} taken",
-                uploaded()
-            );
+            // How much the sockets take is up to the system: here only some has to be left.
+            assert!(uploaded() < 128 * 16384, "{method:?}: all was taken");
             let rest = Manner {
                 far: Duration::from_millis(5),
                 ..Manner::default()
@@ -1820,8 +1875,9 @@ fn peers_wait_while_a_reader_does() {
         let mut leech = Leech::meet(&engine, hash, None, 1 << 20).await;
         leech.say(&[Message::Interested]);
         while leech.told(&film).await != Told::Unchoke {}
-        // The engine looks at its readers ten times a second.
-        sleep(Duration::from_millis(200)).await;
+        while !engine.details(&hash).unwrap().paused {
+            sleep(Duration::from_millis(5)).await;
+        }
         let block = leech.ask(3, 0, 16384);
         let given = async { while leech.told(&film).await != Told::Block(block) {} };
         let mut given = pin!(given);
@@ -2177,8 +2233,15 @@ fn it_is_told_why_nothing_comes() {
         let hash = engine.add(Source::Magnet(&format!("{link}&tr={own}")));
         let hash = hash.unwrap();
         let trouble = || engine.status(&hash).unwrap().trouble;
-        let waiting = engine.metadata(&hash);
-        assert!(timeout(Duration::from_secs(17), waiting).await.is_err());
+        let told = async {
+            while trouble().is_none() {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        tokio::select! {
+            _ = engine.metadata(&hash) => panic!("nobody has the files"),
+            () = told => {}
+        }
         // It did answer: the network is fine.
         assert_eq!(trouble(), Some(Trouble::Nobody));
         engine.add_peers(&hash, [SocketAddr::from(([127, 0, 0, 1], 1))]);

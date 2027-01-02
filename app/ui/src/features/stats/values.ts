@@ -1,7 +1,7 @@
 import { clock, size, speed } from "../../shared/format.ts";
 import { lang } from "../../shared/i18n.ts";
+import type { Trouble } from "../../shared/types.ts";
 import { t } from "./text.ts";
-import type { Trouble } from "./types.ts";
 
 /** Nothing for what is not known. */
 export const bytes = (value?: number): string => (value === undefined ? "" : size(value));
@@ -22,6 +22,3 @@ export const troubleName = (trouble?: Trouble): string => (trouble ? t()[TROUBLE
 /** Counts under the words people read. */
 export const worded = (counts: Record<string, number>): Record<string, number> =>
   Object.fromEntries(Object.entries(counts).map(([name, count]) => [t().word(name), count]));
-
-/** A page of statistics about one torrent. */
-export const statsOf = (hash: string): string => `#/stats/torrents/${hash}`;

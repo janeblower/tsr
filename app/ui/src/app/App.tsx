@@ -6,7 +6,7 @@ import { Commands } from "./commands.tsx";
 import { Details } from "../features/details/details.tsx";
 import { lang } from "../shared/i18n.ts";
 import { Login } from "./login.tsx";
-import { go, isHandingOver, parse, route, setRoute, STATS, torrentHref, TORRENTS } from "./nav.ts";
+import { arrive, go, isHandingOver, leave, route, STATS, torrentHref, TORRENTS } from "../shared/nav.ts";
 import { Preferences } from "./preferences.tsx";
 import { unsaved } from "../features/settings/form.ts";
 import { Settings } from "../features/settings/settings.tsx";
@@ -20,7 +20,7 @@ import { t as torrentsText } from "../features/torrents/text.ts";
 import { Torrents } from "../features/torrents/torrents.tsx";
 import { IconButton } from "../shared/ui/button.tsx";
 import { ConfirmHost, Dialog } from "../shared/ui/dialog.tsx";
-import { notePress, topDialog, walkWithArrows } from "../shared/ui/focus.ts";
+import { isText, notePress, topDialog, walkWithArrows } from "../shared/ui/focus.ts";
 import { Icon } from "../shared/ui/icons.tsx";
 import { NoticeHost } from "../shared/ui/notice.tsx";
 
@@ -46,15 +46,22 @@ export function App(): JSX.Element {
   let main: HTMLElement | undefined;
 
   const moved = (): void => {
-    setRoute(parse(location.hash));
+    arrive(location.hash);
     setSettings(false);
   };
 
   const shortcut = (event: KeyboardEvent): void => {
+    if (event.defaultPrevented || locked() || topDialog()) {
+      return;
+    }
     // By the key, not the letter: with a Russian layout it types another one.
-    if (event.code === "KeyK" && (event.ctrlKey || event.metaKey) && !locked() && !topDialog()) {
+    if (event.code === "KeyK" && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
       setCommanding(true);
+    }
+    // Held down, it has closed something over the page just now.
+    if (event.key === "Escape" && !event.repeat && !(document.activeElement && isText(document.activeElement))) {
+      leave();
     }
   };
   const actions = (): Array<Command> => [
@@ -95,19 +102,19 @@ export function App(): JSX.Element {
     },
   );
   // The link that was followed is gone with its page. Back in the list, it is there again.
-  createEffect(
-    route,
-    (_, before) => {
-      const left = before?.page === "torrent" ? main?.querySelector<HTMLElement>(`a[href="${torrentHref(before.hash)}"]`) : undefined;
-      if (left) {
-        left.focus();
-      } else {
-        window.scrollTo(0, 0);
-        main?.focus({ preventScroll: true });
-      }
-    },
-    { defer: true },
-  );
+  createEffect(route, (now, before) => {
+    // At the start nothing has moved. The links between the tabs of statistics stay, and the focus on them.
+    if (!before || (now.page === "stats" && before.page === "stats" && !now.hash && !before.hash)) {
+      return;
+    }
+    const left = before.page === "torrent" ? main?.querySelector<HTMLElement>(`a[href="${torrentHref(before.hash)}"]`) : undefined;
+    if (left) {
+      left.focus();
+    } else {
+      window.scrollTo(0, 0);
+      main?.focus({ preventScroll: true });
+    }
+  });
   createEffect(
     () => locked() === "page",
     () => {
@@ -132,7 +139,12 @@ export function App(): JSX.Element {
         <Preferences />
         <Show when={!locked()}>
           <IconButton icon="search" label={searchText().title} onClick={openSearch} />
-          <IconButton icon="pulse" label={statsText().title} onClick={() => go(STATS)} />
+          <IconButton
+            icon="pulse"
+            label={statsText().title}
+            pressed={route().page === "stats"}
+            onClick={() => (route().page === "stats" ? leave() : go(STATS))}
+          />
           <div class="marked">
             <IconButton
               icon="settings"

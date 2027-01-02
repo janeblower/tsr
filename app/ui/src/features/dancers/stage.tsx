@@ -28,8 +28,8 @@ const tuneFor = (who: Who, looks: Looks): Tune => {
       };
 };
 
-/** A dancer who is the livelier the faster it loads. `speed` is in bytes a second. */
-export function Stage(props: { speed: number }): JSX.Element {
+/** A dancer who is the livelier the faster it loads. `speed` is in bytes a second. While `paused` she takes no time of the processor. */
+export function Stage(props: { speed: number; paused?: boolean }): JSX.Element {
   let canvas: HTMLCanvasElement | undefined;
   let here: OnStage | undefined;
   let leaving: OnStage | undefined;
@@ -145,10 +145,12 @@ export function Stage(props: { speed: number }): JSX.Element {
     let frame = 0;
     let last = performance.now();
     const next = (now: number): void => {
-      // A tab that was out of sight does not catch up.
-      move(Math.min(0.1, Math.max(0, now - last) / 1000));
+      if (!untrack(() => props.paused)) {
+        // A tab that was out of sight does not catch up.
+        move(Math.min(0.1, Math.max(0, now - last) / 1000));
+        draw();
+      }
       last = now;
-      draw();
       frame = requestAnimationFrame(next);
     };
     frame = requestAnimationFrame(next);

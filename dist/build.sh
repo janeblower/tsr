@@ -7,7 +7,10 @@ target=${CARGO_TARGET_DIR:-target}
 [ $# -gt 0 ] || set -- x86_64 aarch64 armv7
 # Messages of panics hold the paths of sources: those of this machine are nobody's business.
 RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo --remap-path-prefix=$PWD=tsr"
+# Short relocations, and one copy of functions that are the same.
+RUSTFLAGS="$RUSTFLAGS -C link-arg=--pack-dyn-relocs=relr -C link-arg=--icf=all"
 export RUSTFLAGS
+export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 export CC_armv7_unknown_linux_musleabihf=clang
 export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_LINKER=rust-lld
 mkdir -p "$target/dist"

@@ -4,8 +4,9 @@ use std::io;
 
 use tsr_engine::fetch::Fetched;
 
-use super::{App, error, outside, raw};
+use super::{App, error, raw, value};
 use crate::http::{Connection, Head};
+use crate::outside;
 
 /// Passes on what TMDB answers to the search for `query` of our page.
 pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()> {
@@ -24,7 +25,7 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
         .await;
     };
     // An error tells the status, never the address, which has the key.
-    match outside::get(&url, false, 1 << 20).await {
+    match to.wait(outside::get(&url, false, 1 << 20)).await? {
         Ok(Fetched::Body(body)) => {
             let body = String::from_utf8_lossy(&body);
             // The page puts the posters together from there.
@@ -38,8 +39,8 @@ pub async fn find(app: &App, to: &mut Connection, query: &str) -> io::Result<()>
 
 /// None if `query` asks for nothing, or something would get into the address that should not.
 fn address(base: &str, key: &str, query: &str) -> Option<String> {
-    let wanted = outside::value(query, "query")?;
-    let language = outside::value(query, "language").unwrap_or("en");
+    let wanted = value(query, "query")?;
+    let language = value(query, "language").unwrap_or("en");
     key.bytes()
         .all(|byte| byte.is_ascii_alphanumeric())
         .then(|| format!("{base}/3/search/multi?api_key={key}&language={language}&query={wanted}"))

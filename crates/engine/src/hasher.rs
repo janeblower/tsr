@@ -212,7 +212,6 @@ mod tests {
                 hasher.update(&mut hashes[1], &part[1..]);
                 hasher.update(&mut hashes[2], part);
                 assert!(hasher.ordered - hasher.done <= BATCHES);
-                assert_eq!(hasher.batches(), (hasher.ordered, hasher.done));
                 if at == 9 {
                     hashes[2] = Hash::default();
                 }

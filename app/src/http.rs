@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 use tsr_engine::log::{Size, Took};
 use tsr_engine::{InfoHash, Reader};
 use tsr_wire::chunked::{Chunked, Next};
@@ -183,11 +183,11 @@ impl Connection {
     pub async fn run(&mut self, app: &Rc<App>) -> io::Result<()> {
         let mut patience = HEAD;
         while self.keep {
-            self.place.set_silent(true);
+            self.place.set_silent();
             let Some(request) = self.request(patience).await? else {
                 break;
             };
-            self.place.set_silent(false);
+            let has_place = self.place.set_asked(&request);
             // Else whoever came in time would stay after the address is closed to others.
             if !self.is_welcome() {
                 break;
@@ -212,7 +212,10 @@ impl Connection {
             }
             self.wish.clear();
             self.answered = (0, 0);
-            let done = api::answer(app, self, &request).await;
+            let done = match has_place {
+                true => api::answer(app, self, &request).await,
+                false => api::error(self, 503, "too many connections").await,
+            };
             let ((status, sent), wish) = (self.answered, &self.wish);
             let mut counters = app.counters.get();
             counters.count(&request.target, status, sent);
@@ -251,13 +254,6 @@ impl Connection {
         let doors = self.place.app.doors.borrow();
         let local = self.socket.local_addr();
         local.is_ok_and(|local| doors.is_open(local, self.is_secret()))
-    }
-
-    /// Keeps the client waiting, as one that makes way for others.
-    pub async fn delay(&mut self, time: Duration) {
-        self.place.set_silent(true);
-        sleep(time).await;
-        self.place.set_silent(false);
     }
 
     /// Waits for `work`, but not longer than the client does. Not for a request with a long body
@@ -616,7 +612,7 @@ async fn send(
 mod tests {
     use super::*;
     use crate::stand::{Client, Directory, LENGTH, Server, film, form, length, run, show, start};
-    use tokio::time::Instant;
+    use tokio::time::{Instant, sleep};
     use tsr_wire::head::MAX_HEAD;
     use tsr_wire::link::hex;
 
@@ -1108,11 +1104,6 @@ mod tests {
             }
         });
     }
-}
-
-#[cfg(test)]
-mod route_tests {
-    use super::*;
 
     #[test]
     fn requests_are_counted_by_the_start_of_their_path() {

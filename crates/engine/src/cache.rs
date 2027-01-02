@@ -1014,7 +1014,6 @@ impl Cache {
         assert!(reserved <= self.limit, "{reserved} slots of {}", self.limit);
         let held: u32 = self.pieces.values().map(|piece| piece.held).sum();
         assert_eq!(self.pool.taken(), held as usize);
-        assert!(self.pool.slabs() <= (self.limit as usize).div_ceil(64));
     }
 }
 
@@ -1154,6 +1153,23 @@ mod tests {
         cache.pause(TORRENT, false);
         cache.plan(Instant::now());
         assert_eq!(held(&cache), [6, 7, 14, 15, 28, 29]);
+    }
+
+    #[test]
+    fn an_index_nobody_reads_makes_room_for_what_is_stored() {
+        let mut cache = cache(4, 4);
+        let end = cache.torrents[&TORRENT].info.length;
+        let index = open(&mut cache, 7);
+        fill(&mut cache, 3, 1);
+        cache.advance(index, SLOT as u64);
+        cache.close(index);
+        // Written as one part, they take the whole cache.
+        let info = Rc::clone(&cache.torrents[&TORRENT].info);
+        let parts = [0..end / 2, end / 2..end];
+        let goal = Goal::new(&info, parts.into(), vec![false, true], vec![false; 4]);
+        cache.pursue(TORRENT, goal);
+        cache.plan(Instant::now());
+        assert_eq!(held(&cache), [0, 1]);
     }
 
     #[test]

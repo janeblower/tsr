@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node embed.ts",
     "typecheck": "tsrs --noEmit",
     "lint": "oxlint",
     "format": "oxfmt --write .",

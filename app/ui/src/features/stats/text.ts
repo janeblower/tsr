@@ -43,6 +43,7 @@ const EN: Record<string, string> = {
 export const t = dictionary(
   {
     title: "Статистика",
+    close: "Закрыть статистику",
     others: "Остальные",
     word: (name: string): string => RU[name] ?? name,
     speed: "Скорость",
@@ -64,7 +65,7 @@ export const t = dictionary(
     httpConnections: "HTTP-соединения",
     routes: "Запросы по разделам",
     classes: "Ответы по классам",
-    stored_: "Сохранено в хранилище",
+    storedShare: "Сохранено в хранилище",
     where: "Где хранится",
     folder: "Папка",
     overview: "Обзор",
@@ -275,6 +276,7 @@ export const t = dictionary(
   },
   {
     title: "Statistics",
+    close: "Close statistics",
     others: "Others",
     word: (name: string): string => EN[name] ?? name,
     speed: "Speed",
@@ -296,7 +298,7 @@ export const t = dictionary(
     httpConnections: "HTTP connections",
     routes: "Requests by part",
     classes: "Answers by class",
-    stored_: "Stored",
+    storedShare: "Stored",
     where: "Where it is kept",
     folder: "Folder",
     overview: "Overview",

@@ -7,6 +7,23 @@ export const t = dictionary(
     network: "Сеть",
     access: "Доступ",
     look: "Внешний вид",
+    search: "Поиск",
+
+    torrents: "Торренты",
+    posters: "Постеры",
+    speed: "Скорость",
+    links: "Соединения",
+    finding: "Поиск пиров",
+    trackerGroup: "Трекеры",
+    account: "Адрес и пароль",
+    home: "Домашняя сеть",
+
+    accent: "Акцентный цвет",
+    accentHint: "Действует сразу и только в этом браузере.",
+    orange: "Оранжевый",
+    blue: "Синий",
+    green: "Зелёный",
+    violet: "Фиолетовый",
 
     players: "Плееры в этом браузере",
     playersHint: "Действуют сразу и только здесь: у каждого браузера свои.",
@@ -124,6 +141,10 @@ export const t = dictionary(
     no_authHint: "Нет — в сети нужен пароль.\nДа — раздачи и настройки сможет менять любой, кто достанет до сервера.",
     hosts: "Имена сервера",
     hostsHint: "Нужны, если пароля нет: на чужие имена сервер тогда не отвечает.\nIP и имена вида nas.local работают и так. Через запятую.",
+    proxy: "Обратный прокси",
+    trusted_proxies: "Адреса прокси",
+    trusted_proxiesHint:
+      "Адреса прокси или его сеть, через запятую: 192.168.1.2, 10.0.0.0/8. Кто за ним, сервер узнает из X-Forwarded-For.\nТолько прокси: указанный здесь может назваться любым адресом.",
     mdns: "Объявлять в домашней сети",
     mdnsHint:
       "Нет — адрес сервера вводят в приложении сами.\nДа — приложения, которые ищут TorrServer в сети, найдут его (Bonjour, mDNS).\nВ Docker работает только с сетью host.",
@@ -170,6 +191,7 @@ export const t = dictionary(
     listenForm: "Нужен вид адрес:порт, например 0.0.0.0:8090",
     samePort: "Этот порт занят адресом сервера, выберите другой",
     hostsForm: "Нужны только имена, без http:// и порта: tv.example.com",
+    trusted_proxiesForm: "Нужны адреса без порта: 192.168.1.2 или 10.0.0.0/8",
     trackersForm: "Нужны адреса вида udp://…, http://… или https://…",
     portForm: "От 1024 до 65535 или 0",
     portTaken: "Этот порт занят, выберите другой",
@@ -240,6 +262,23 @@ export const t = dictionary(
     network: "Network",
     access: "Access",
     look: "Appearance",
+    search: "Search",
+
+    torrents: "Torrents",
+    posters: "Posters",
+    speed: "Speed",
+    links: "Connections",
+    finding: "Finding peers",
+    trackerGroup: "Trackers",
+    account: "Address and password",
+    home: "Home network",
+
+    accent: "Accent colour",
+    accentHint: "It applies at once and only in this browser.",
+    orange: "Orange",
+    blue: "Blue",
+    green: "Green",
+    violet: "Violet",
 
     players: "Players in this browser",
     playersHint: "They apply at once and only here: every browser has its own.",
@@ -358,6 +397,10 @@ export const t = dictionary(
     hosts: "Server names",
     hostsHint:
       "Needed without a password: the server then ignores unknown names.\nIP addresses and names like nas.local work anyway. Separated by commas.",
+    proxy: "Reverse proxy",
+    trusted_proxies: "Proxy addresses",
+    trusted_proxiesHint:
+      "Addresses of the proxy or its network, separated by commas: 192.168.1.2, 10.0.0.0/8. The server learns from X-Forwarded-For who is behind it.\nOnly the proxy: whoever is named here can claim any address.",
     mdns: "Announce in the home network",
     mdnsHint:
       "Off: the address of the server is typed into apps by hand.\nOn: apps that look for TorrServer in the network find it (Bonjour, mDNS).\nIn Docker this needs the host network.",
@@ -404,6 +447,7 @@ export const t = dictionary(
     listenForm: "Has to be address:port, such as 0.0.0.0:8090",
     samePort: "The server address uses this port, choose another",
     hostsForm: "Only names, without http:// and a port: tv.example.com",
+    trusted_proxiesForm: "Only addresses without a port: 192.168.1.2 or 10.0.0.0/8",
     trackersForm: "Have to start with udp://, http:// or https://",
     portForm: "From 1024 to 65535, or 0",
     portTaken: "This port is taken, choose another",

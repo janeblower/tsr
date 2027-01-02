@@ -1,6 +1,20 @@
-import { dictionary, lang } from "../../shared/i18n.ts";
+import { dictionary } from "../../shared/i18n.ts";
+import type { Who } from "./dance.ts";
 
-const texts = dictionary(
+type Moves = Record<Who, Record<string, string>>;
+
+const MOVES_RU: Moves = {
+  cyber: { calm: "Ждёт", dance: "Качает бёдрами", hands: "Руки вверх", steps: "Шаффл" },
+  goth: { calm: "Ждёт", dance: "Плавно качается", vogue: "Руки дугой", hands: "Руки вверх", lean: "Наклон, плечи" },
+  sport: { calm: "Ждёт", dance: "Приставные шаги", bounce: "Кулак вверх", jump: "Прыжки", turn: "Разворот, присед" },
+};
+const MOVES_EN: Moves = {
+  cyber: { calm: "Waits", dance: "Sways her hips", hands: "Hands up", steps: "Shuffle" },
+  goth: { calm: "Waits", dance: "Sways slowly", vogue: "Arms in an arc", hands: "Hands up", lean: "Leans, shoulders" },
+  sport: { calm: "Waits", dance: "Side steps", bounce: "Fist up", jump: "Jumps", turn: "Turn and crouch" },
+};
+
+export const t = dictionary(
   {
     stage: "Танцовщица: чем быстрее загрузка, тем живее танец",
     show: "Тянки у раздачи",
@@ -25,6 +39,7 @@ const texts = dictionary(
     tempoHint: "Ударов в минуту. Растёт от первого числа ко второму вместе со скоростью.",
     from: "от",
     to: "до",
+    move: (who: Who, clip: string) => MOVES_RU[who][clip] ?? clip,
     most: (move: string) => `${move}: темп не выше`,
     times: (move: string) => `${move}: повторы`,
     timesHint: "0 убирает движение.",
@@ -56,6 +71,7 @@ const texts = dictionary(
     tempoHint: "Beats a minute. It goes from the first number to the second as the speed grows.",
     from: "from",
     to: "to",
+    move: (who: Who, clip: string) => MOVES_EN[who][clip] ?? clip,
     most: (move: string) => `${move}: tempo at most`,
     times: (move: string) => `${move}: repeats`,
     timesHint: "0 leaves the move out.",
@@ -64,18 +80,3 @@ const texts = dictionary(
     usual: "Back to the usual",
   },
 );
-
-const MOVES = {
-  ru: {
-    cyber: { calm: "Ждёт", dance: "Качает бёдрами", hands: "Руки вверх", steps: "Шаффл" },
-    goth: { calm: "Ждёт", dance: "Плавно качается", vogue: "Руки дугой", hands: "Руки вверх", lean: "Наклон, плечи" },
-    sport: { calm: "Ждёт", dance: "Приставные шаги", bounce: "Кулак вверх", jump: "Прыжки", turn: "Разворот, присед" },
-  },
-  en: {
-    cyber: { calm: "Waits", dance: "Sways her hips", hands: "Hands up", steps: "Shuffle" },
-    goth: { calm: "Waits", dance: "Sways slowly", vogue: "Arms in an arc", hands: "Hands up", lean: "Leans, shoulders" },
-    sport: { calm: "Waits", dance: "Side steps", bounce: "Fist up", jump: "Jumps", turn: "Turn and crouch" },
-  },
-};
-
-export const t = () => ({ ...texts(), moves: MOVES[lang()] });

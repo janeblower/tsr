@@ -10,20 +10,12 @@ use tsr_wire::link::{Link, decode, hex};
 use tsr_wire::magnet::parse_hash;
 use tsr_wire::range::{self, Answer};
 
-use super::{App, Outcome, Refusal, error, fail, json, refuse, tell, unauthorized};
+use super::{App, Outcome, Refusal, error, fail, json, parameter, refuse, tell, unauthorized};
 use crate::files::{self, Files};
 use crate::http::{Connection, Head};
 use crate::library::{Details, Library};
 use crate::sound::{self, Place};
 use crate::{playlist, preload, status};
-
-/// The value of a parameter of a query; it may be there without one.
-fn parameter<'a>(query: &'a str, name: &str) -> Option<&'a str> {
-    query.split('&').find_map(|pair| {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        (key == name).then_some(value)
-    })
-}
 
 /// The file a playlist is to start from.
 fn first(library: &Library, query: &str, hash: &InfoHash) -> Option<usize> {

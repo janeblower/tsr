@@ -369,7 +369,8 @@ mod tests {
         let mut ids = Vec::new();
         for (peer, stream) in addresses.zip(streams) {
             let transport = Rc::new(Transport::new(Stream::Tcp(stream)));
-            ids.push(state.join(id, peer, [0; 20], way, transport).unwrap());
+            let joined = state.join(id, peer, [0; 20], way, transport, false);
+            ids.push(joined.unwrap());
         }
         ids
     }

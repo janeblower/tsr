@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import { Button } from "../../shared/ui/button.tsx";
-import { copyAndTell } from "../../shared/ui/copy.ts";
+import { CopyButton } from "../../shared/ui/copy-button.tsx";
 import { Choices, NumberField, Select } from "../../shared/ui/field.tsx";
 import { Icon } from "../../shared/ui/icons.tsx";
 import { Line } from "../settings/rows.tsx";
@@ -18,8 +18,6 @@ const LEVELS: ReadonlyArray<{ name: Speed; speed: "slow" | "middle" | "fast" }> 
   { name: "dance", speed: "middle" },
   { name: "wild", speed: "fast" },
 ];
-
-const moveOf = (who: Who, clip: string): string => new Map(Object.entries(t().moves[who])).get(clip) ?? clip;
 
 /** What to send to somebody who shall have the same dances. */
 const numbers = (): string => {
@@ -77,26 +75,27 @@ function AmountRow(props: {
 }
 
 function TempoRow(props: { who: Who; level: number }): JSX.Element {
-  const [wrong, setWrong] = createSignal(false);
+  const [wrongLow, setWrongLow] = createSignal(false);
+  const [wrongHigh, setWrongHigh] = createSignal(false);
   const range = (): readonly [number, number] => dancers().tunes[props.who].tempo[props.level] ?? LIMITS.tempo;
   const change = (low: number, high: number): void =>
     tune(props.who, { tempo: dancers().tunes[props.who].tempo.map((old, level) => (level === props.level ? [low, high] : old)) });
   return (
-    <Line label={t().tempo} hint={t().tempoHint} error={wrong() ? t().between(...LIMITS.tempo) : undefined}>
+    <Line label={t().tempo} hint={t().tempoHint} error={wrongLow() || wrongHigh() ? t().between(...LIMITS.tempo) : undefined}>
       <div class="pair field">
         <Amount
           label={`${t().tempo}: ${t().from}`}
           value={range()[0]}
           limits={LIMITS.tempo}
           onValue={(low) => change(low, Math.max(low, range()[1]))}
-          onWrong={setWrong}
+          onWrong={setWrongLow}
         />
         <Amount
           label={`${t().tempo}: ${t().to}`}
           value={range()[1]}
           limits={LIMITS.tempo}
           onValue={(high) => change(Math.min(high, range()[0]), high)}
-          onWrong={setWrong}
+          onWrong={setWrongHigh}
         />
       </div>
     </Line>
@@ -121,7 +120,7 @@ function Moves(props: { who: Who }): JSX.Element {
               {(clip) => (
                 <>
                   <AmountRow
-                    label={t().times(moveOf(props.who, clip))}
+                    label={t().times(t().move(props.who, clip))}
                     hint={t().timesHint}
                     value={dancers().tunes[props.who].times[clip] ?? 1}
                     limits={LIMITS.times}
@@ -130,7 +129,7 @@ function Moves(props: { who: Who }): JSX.Element {
                   <Show when={dancers().tunes[props.who].most[clip]}>
                     {(most) => (
                       <AmountRow
-                        label={t().most(moveOf(props.who, clip))}
+                        label={t().most(t().move(props.who, clip))}
                         value={most()}
                         limits={LIMITS.tempo}
                         onValue={(value) => tune(props.who, { most: { ...dancers().tunes[props.who].most, [clip]: value } })}
@@ -197,7 +196,7 @@ export function DancerRows(): JSX.Element {
         />
         <For each={WHO}>{(who) => <Moves who={who} />}</For>
         <div class="leave bar">
-          <Button onClick={() => void copyAndTell(numbers())}>{t().copy}</Button>
+          <CopyButton text={numbers()}>{t().copy}</CopyButton>
           <Button onClick={usual}>{t().usual}</Button>
         </div>
       </Show>

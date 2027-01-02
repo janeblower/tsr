@@ -98,6 +98,8 @@ export type Settings = {
   auth: string | null;
   no_auth: boolean;
   hosts: Array<string>;
+  /** Addresses, or networks as `10.0.0.0/8`. */
+  trusted_proxies: Array<string>;
   mdns: boolean;
   mdns_name: string;
   /** MiB. */

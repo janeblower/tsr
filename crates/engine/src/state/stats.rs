@@ -193,12 +193,13 @@ fn name(source: Source) -> &'static str {
 
 /// Where a tracker is, without what may let others in.
 fn without_path(url: &str) -> String {
-    let scheme = url.split_once("://").map_or("", |(scheme, _)| scheme);
     match Target::parse(url) {
-        Ok(Target::Http(target) | Target::Udp(target)) => {
-            format!("{scheme}://{}", target.authority())
+        Ok(Target::Http(url)) => url.origin(),
+        Ok(Target::Udp(url)) => format!("udp://{}", url.endpoint()),
+        Err(_) => {
+            let scheme = url.split_once("://").map_or("", |(scheme, _)| scheme);
+            format!("{scheme}://")
         }
-        Err(_) => format!("{scheme}://"),
     }
 }
 
@@ -284,7 +285,7 @@ impl State {
                 let client = link.client.clone().unwrap_or_else(|| {
                     String::from_utf8_lossy(&link.peer_id[..8])
                         .trim_matches('-')
-                        .to_string()
+                        .replace(char::is_control, "")
                 });
                 peers.push(PeerStats {
                     hash: torrent.hash,
@@ -380,15 +381,11 @@ mod tests {
                 "udp://t.example:6969/secret/announce",
                 "udp://t.example:6969",
             ),
-            ("http://user:secret@t.example/a", "http://t.example"),
+            ("udp://t.example:80/announce", "udp://t.example:80"),
+            ("http://user:secret@t.example/a", "http://"),
             ("nonsense", "://"),
         ] {
-            let told = without_path(url);
-            assert!(!told.contains("secret"), "{told}");
-            assert!(
-                told.starts_with(shown.split("://").next().unwrap()),
-                "{url}: {told}"
-            );
+            assert_eq!(without_path(url), shown);
         }
     }
 }

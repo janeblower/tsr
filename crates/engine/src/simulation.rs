@@ -2,8 +2,11 @@
 //! passes as fast as it is computed. Sizes are a sixteenth or less of the real ones, so that
 //! "64" and "16" MiB are 64 and 16 blocks: what matters is how many pieces fit.
 
+mod chaos;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::IoSlice;
+use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -18,17 +21,19 @@ const B: u64 = BLOCK as u64;
 const MS: Duration = Duration::from_millis(1);
 
 /// The bytes of every torrent here, eight at a time: no two blocks alike.
-fn word(at: u64) -> [u8; 8] {
+fn word(torrent: TorrentId, at: u64) -> [u8; 8] {
+    let at = u64::from(torrent) << 40 | at;
     let mixed = (at / 8 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     (mixed ^ mixed >> 29).to_le_bytes()
 }
 
-fn content(at: u64) -> u8 {
-    word(at)[(at % 8) as usize]
+fn content(torrent: TorrentId, at: u64) -> u8 {
+    word(torrent, at)[(at % 8) as usize]
 }
 
-fn info(length: u64, piece: u32) -> Info {
-    let mut data: Vec<u8> = (0..length).step_by(8).flat_map(word).collect();
+fn info(torrent: TorrentId, length: u64, piece: u32) -> Info {
+    let words = (0..length).step_by(8);
+    let mut data: Vec<u8> = words.flat_map(|at| word(torrent, at)).collect();
     data.truncate(length as usize);
     Info {
         name: "film".to_string(),
@@ -106,7 +111,22 @@ struct Remote {
     free: Instant,
 }
 
+impl Remote {
+    fn new(manner: Manner, now: Instant) -> Remote {
+        Remote {
+            manner,
+            orders: VecDeque::new(),
+            queue: VecDeque::new(),
+            sending: None,
+            sent: 0,
+            unasked: 0,
+            free: now,
+        }
+    }
+}
+
 struct Player {
+    film: TorrentId,
     reader: ReaderId,
     at: u64,
     got: u64,
@@ -116,92 +136,146 @@ struct Player {
     since: Instant,
     /// When it last got something or did not want to.
     fed: Instant,
-    /// It was given bytes that are not those of the film.
-    deceived: bool,
+    /// When it was given bytes that are not those of the film.
+    deceived: Option<Instant>,
     paused: bool,
 }
 
-struct World {
-    now: Instant,
-    cache: Cache,
+/// A torrent and those who send it.
+struct Film {
     info: Rc<Info>,
     peers: Peers,
     remotes: Vec<Remote>,
-    players: Vec<Player>,
     schedule: Schedule,
-    ticks: u32,
     /// Bytes that peers sent, and of which blocks.
     sent: u64,
     seen: BTreeSet<(u32, u32)>,
 }
 
+struct World {
+    now: Instant,
+    cache: Cache,
+    films: BTreeMap<TorrentId, Film>,
+    players: Vec<Player>,
+    ticks: u32,
+    /// The blocks there ever was room for: after a change slabs empty one by one.
+    most: u32,
+}
+
 const TORRENT: TorrentId = 1;
+
+/// Most tests have only one film.
+impl Deref for World {
+    type Target = Film;
+
+    fn deref(&self) -> &Film {
+        &self.films[&TORRENT]
+    }
+}
+
+impl DerefMut for World {
+    fn deref_mut(&mut self) -> &mut Film {
+        self.film(TORRENT)
+    }
+}
 
 impl World {
     /// `piece` and `cache` in blocks.
     fn new(blocks: u64, piece: u32, cache: u32, manners: &[Manner]) -> World {
-        let info = Rc::new(info(blocks * B - 5000, piece * BLOCK));
-        let mut peers = Peers::new();
-        for id in 0..manners.len() as PeerId {
-            peers.insert(id, seed(&info));
-        }
         let mut world = World {
             now: Instant::now(),
             cache: Cache::new((cache * BLOCK) as usize),
-            info,
-            peers,
-            remotes: Vec::new(),
+            films: BTreeMap::new(),
             players: Vec::new(),
-            schedule: Schedule::default(),
             ticks: 0,
-            sent: 0,
-            seen: BTreeSet::new(),
+            most: cache,
         };
-        world.remotes.extend(manners.iter().map(|&manner| Remote {
-            manner,
-            orders: VecDeque::new(),
-            queue: VecDeque::new(),
-            sending: None,
-            sent: 0,
-            unasked: 0,
-            free: world.now,
-        }));
-        world.cache.insert(TORRENT, Rc::clone(&world.info));
+        world.insert(TORRENT, blocks, piece, manners);
         world
     }
 
+    fn insert(&mut self, id: TorrentId, blocks: u64, piece: u32, manners: &[Manner]) {
+        let info = Rc::new(info(id, blocks * B - 5000, piece * BLOCK));
+        self.cache.insert(id, Rc::clone(&info));
+        let film = Film {
+            info,
+            peers: Peers::new(),
+            remotes: Vec::new(),
+            schedule: Schedule::default(),
+            sent: 0,
+            seen: BTreeSet::new(),
+        };
+        self.films.insert(id, film);
+        for &manner in manners {
+            self.join(id, manner);
+        }
+    }
+
+    fn join(&mut self, film: TorrentId, manner: Manner) -> PeerId {
+        let now = self.now;
+        let film = self.film(film);
+        let id = film.remotes.len() as PeerId;
+        film.peers.insert(id, seed(&film.info));
+        film.remotes.push(Remote::new(manner, now));
+        id
+    }
+
+    fn film(&mut self, id: TorrentId) -> &mut Film {
+        self.films.get_mut(&id).unwrap()
+    }
+
     fn swarm(&mut self) -> Swarm<'_> {
+        self.swarm_of(TORRENT)
+    }
+
+    fn swarm_of(&mut self, torrent: TorrentId) -> Swarm<'_> {
+        let film = self.films.get_mut(&torrent).unwrap();
         Swarm {
-            torrent: TORRENT,
-            peers: &mut self.peers,
+            torrent,
+            peers: &mut film.peers,
             cache: &mut self.cache,
-            schedule: &mut self.schedule,
+            schedule: &mut film.schedule,
             now: self.now,
         }
     }
 
+    /// First those whose readers wait.
+    fn by_need(&self) -> Vec<TorrentId> {
+        let mut ids: Vec<_> = self.films.keys().copied().collect();
+        ids.sort_by_key(|&id| !self.cache.hungry(id));
+        ids
+    }
+
     fn plan(&mut self) {
         let shift = self.cache.plan(self.now);
-        self.swarm().shift(shift);
+        for id in self.by_need() {
+            self.swarm_of(id).shift(shift);
+        }
     }
 
     /// Hands the orders to the peers.
     fn post(&mut self) {
-        for order in std::mem::take(&mut self.schedule.orders) {
-            let (Order::Request(peer, _) | Order::Cancel(peer, _)) = order;
-            let remote = &mut self.remotes[peer as usize];
-            let due = self.now + remote.manner.round_trip;
-            remote.orders.push_back((order, due));
+        for film in self.films.values_mut() {
+            for order in film.schedule.orders.drain(..) {
+                let (Order::Request(peer, _) | Order::Cancel(peer, _)) = order;
+                let remote = &mut film.remotes[peer as usize];
+                let due = self.now + remote.manner.round_trip;
+                remote.orders.push_back((order, due));
+            }
         }
     }
 
     fn play(&mut self, at: u64) -> usize {
-        let reader = self
-            .cache
-            .open(TORRENT, at..self.info.length, self.info.length);
+        self.play_of(TORRENT, at)
+    }
+
+    fn play_of(&mut self, film: TorrentId, at: u64) -> usize {
+        let end = self.films[&film].info.length;
+        let reader = self.cache.open(film, at..end, end);
         self.cache.starve(reader, self.now);
         self.plan();
         self.players.push(Player {
+            film,
             reader,
             at,
             got: 0,
@@ -209,7 +283,7 @@ impl World {
             rate: 0,
             since: self.now,
             fed: self.now,
-            deceived: false,
+            deceived: None,
             paused: false,
         });
         self.players.len() - 1
@@ -224,12 +298,14 @@ impl World {
     /// One millisecond.
     fn step(&mut self) {
         self.now += MS;
-        while let Some((_, filled)) = self.cache.judged() {
-            self.judged(filled);
+        while let Some((film, filled)) = self.cache.judged() {
+            self.judged(film, filled);
         }
         self.post();
-        for id in 0..self.remotes.len() {
-            self.serve(id);
+        for film in Vec::from_iter(self.films.keys().copied()) {
+            for id in 0..self.films[&film].remotes.len() {
+                self.serve(film, id);
+            }
         }
         self.ticks += 1;
         if self.ticks.is_multiple_of(100) {
@@ -238,14 +314,18 @@ impl World {
             if self.cache.crowded() {
                 self.plan();
             }
-            for gone in self.swarm().tick() {
-                self.swarm().leave(gone);
+            for film in self.by_need() {
+                for gone in self.swarm_of(film).tick() {
+                    self.swarm_of(film).leave(gone);
+                }
             }
             if self.ticks.is_multiple_of(1000) {
-                self.peers.values_mut().for_each(|peer| {
-                    peer.measure();
-                });
+                let peers = self.films.values_mut().flat_map(|film| &mut film.peers);
+                peers.for_each(|(_, peer)| _ = peer.measure());
                 self.cache.measure();
+                if self.cache.stores() {
+                    self.plan();
+                }
             }
         }
         for at in 0..self.players.len() {
@@ -255,18 +335,21 @@ impl World {
             return;
         }
         let mut owed = BTreeMap::new();
-        for (piece, life, begin) in self.peers.values().flat_map(Peer::owes) {
-            *owed.entry((TORRENT, piece, life, begin)).or_insert(0) += 1;
+        for (&id, film) in &self.films {
+            for (piece, life, begin) in film.peers.values().flat_map(Peer::owes) {
+                *owed.entry((id, piece, life, begin)).or_insert(0) += 1;
+            }
         }
         self.cache.check(&owed);
+        assert!(self.cache.stats().slabs <= (self.most as usize).div_ceil(64));
     }
 
     /// Lets a peer send what it can by now, as a connection does with what it reads.
-    fn serve(&mut self, id: usize) {
+    fn serve(&mut self, film: TorrentId, id: usize) {
         let peer = id as PeerId;
         let now = self.now;
         loop {
-            let remote = &mut self.remotes[id];
+            let remote = &mut self.film(film).remotes[id];
             while let Some((order, due)) = remote.orders.pop_front_if(|(_, due)| *due <= now) {
                 match order {
                     Order::Request(_, block) => remote.queue.push_back((block, due)),
@@ -284,87 +367,91 @@ impl World {
                     let Some((block, due)) = remote.queue.pop_front() else {
                         return;
                     };
+                    let Film { peers, remotes, .. } = self.film(film);
                     let mut ticket = None;
-                    if self.peers.get(&peer).is_some_and(|peer| peer.asked(&block)) {
-                        ticket = self.swarm().begin(peer, &block);
+                    if peers.get(&peer).is_some_and(|peer| peer.asked(&block)) {
+                        ticket = self.swarm_of(film).begin(peer, &block);
                     } else {
-                        self.remotes[id].unasked += 1;
+                        remotes[id].unasked += 1;
                     }
-                    let Manner { rate, burst, .. } = self.remotes[id].manner;
+                    self.write(film, id, &block, ticket.as_ref(), 0..block.length / 2);
+                    let remote = &mut self.film(film).remotes[id];
+                    let Manner { rate, burst, .. } = remote.manner;
                     let mut time = Duration::from_micros(u64::from(block.length) * 1000 / rate);
-                    time *= match self.remotes[id].sent % burst {
+                    time *= match remote.sent % burst {
                         0 => burst,
                         _ => 0,
                     };
-                    self.write(id, &block, ticket.as_ref(), 0..block.length / 2);
-                    let remote = &mut self.remotes[id];
                     remote.free = remote.free.max(due) + time + remote.manner.split;
-                    let next = remote.free;
-                    self.remotes[id].sending = Some((block, ticket, next));
+                    remote.sending = Some((block, ticket, remote.free));
                 }
                 Some((block, ticket, due)) => {
                     if due > now {
                         return;
                     }
-                    self.write(id, &block, ticket.as_ref(), block.length / 2..block.length);
-                    self.remotes[id].sending = None;
-                    self.remotes[id].sent += 1;
-                    self.sent += u64::from(block.length);
-                    self.seen.insert((block.index, block.begin));
-                    let filled = self.swarm().finish(peer, &block, ticket.as_ref());
-                    self.judged(filled);
-                    self.swarm().fill(peer);
+                    let rest = block.length / 2..block.length;
+                    self.write(film, id, &block, ticket.as_ref(), rest);
+                    let whose = self.film(film);
+                    whose.remotes[id].sending = None;
+                    whose.remotes[id].sent += 1;
+                    whose.sent += u64::from(block.length);
+                    whose.seen.insert((block.index, block.begin));
+                    let filled = self.swarm_of(film).finish(peer, &block, ticket.as_ref());
+                    self.judged(film, filled);
+                    self.swarm_of(film).fill(peer);
                 }
             }
             self.post();
         }
     }
 
-    fn judged(&mut self, filled: Filled) {
+    fn judged(&mut self, film: TorrentId, filled: Filled) {
         let liars = match filled {
             Filled::Verified(_, liars) => liars,
             Filled::Corrupt(_, senders) => {
-                self.swarm().fill_all();
+                self.swarm_of(film).fill_all();
                 Some(senders).filter(|s| s.len() == 1).unwrap_or_default()
             }
-            _ => Vec::new(),
+            _ => return,
         };
         for &liar in &liars {
             assert!(
-                self.remotes[liar as usize].manner.lies > 0,
+                self.films[&film].remotes[liar as usize].manner.lies > 0,
                 "{liar} is honest"
             );
-            self.swarm().leave(liar);
-            self.cache.distrust(TORRENT, liar);
+            self.swarm_of(film).leave(liar);
+            self.cache.distrust(film, liar);
         }
-        if !liars.is_empty() {
+        if !liars.is_empty() || self.cache.has_goal(film) {
             self.plan();
         }
     }
 
     fn write(
         &mut self,
+        film: TorrentId,
         id: usize,
         block: &Block,
         ticket: Option<&Ticket>,
         part: std::ops::Range<u32>,
     ) {
-        let start =
-            u64::from(block.index) * u64::from(self.info.piece_length) + u64::from(block.begin);
-        let remote = &self.remotes[id];
+        let Film { info, remotes, .. } = &self.films[&film];
+        let start = u64::from(block.index) * u64::from(info.piece_length) + u64::from(block.begin);
+        let remote = &remotes[id];
         let lies = remote.manner.lies;
         let lie = u8::from(lies > 0 && (remote.sent + 1).is_multiple_of(lies));
         if let Some(slot) = ticket.and_then(|ticket| self.cache.buffer(ticket)) {
             for at in part {
-                slot[at as usize] = content(start + u64::from(at)) ^ lie;
+                slot[at as usize] = content(film, start + u64::from(at)) ^ lie;
             }
         }
     }
 
     /// Gives a player what is there and checks every byte.
     fn feed(&mut self, at: usize) {
-        let honest = !self.remotes.iter().any(|remote| remote.manner.lies > 0);
         let player = &mut self.players[at];
+        let film = &self.films[&player.film];
+        let honest = !film.remotes.iter().any(|remote| remote.manner.lies > 0);
         let mut wanted = u64::MAX;
         if player.rate > 0 {
             let time = (self.now - player.since).as_millis() as u64;
@@ -384,10 +471,17 @@ impl World {
             // tells blocks and places apart as well.
             for i in (0..slice.len().min(8)).chain(slice.len().saturating_sub(8)..slice.len()) {
                 let place = player.at + given + i as u64;
-                player.deceived |= slice[i] != content(place);
-                assert!(!honest || !player.deceived, "wrong byte at {place}");
+                if slice[i] != content(player.film, place) {
+                    assert!(!honest, "wrong byte at {place}");
+                    player.deceived.get_or_insert(self.now);
+                }
             }
             given += slice.len() as u64;
+        }
+        if given == 0
+            && let Some((_, stored)) = self.cache.stored(player.reader)
+        {
+            given = (stored.end - stored.start).min(wanted);
         }
         if given > 0 {
             player.at += given;
@@ -396,7 +490,7 @@ impl World {
             if self.cache.advance(player.reader, given) {
                 self.plan();
             }
-        } else if player.at < self.info.length {
+        } else if player.at < film.info.length {
             self.cache.starve(player.reader, self.now);
             if !self.cache.admitted(player.reader) {
                 self.plan();
@@ -694,16 +788,7 @@ fn wrong_pieces(threaded: bool) {
     }
     assert!(world.peers.is_empty(), "the only sender is not to blame");
     world.stop(player);
-    world.remotes.push(Remote {
-        manner: FAST,
-        orders: VecDeque::new(),
-        queue: VecDeque::new(),
-        sending: None,
-        sent: 0,
-        unasked: 0,
-        free: world.now,
-    });
-    world.peers.insert(1, seed(&world.info));
+    world.join(TORRENT, FAST);
     world.remotes[0].manner.lies = 0;
     let player = world.play(0);
     world.watch(player, 100, PATIENCE);
@@ -740,7 +825,8 @@ fn a_liar_in_a_swarm_is_found() {
                 world.players[player].rate = 2500;
             }
         }
-        assert!(!world.players[player].deceived, "nobody told the player");
+        let deceived = world.players[player].deceived;
+        assert!(deceived.is_none(), "nobody told the player");
         assert!(!world.peers.contains_key(&3), "the liar is still there");
         assert_eq!(world.peers.len(), 9, "honest peers were left");
         assert!(cut <= 1, "cut off {cut} times");

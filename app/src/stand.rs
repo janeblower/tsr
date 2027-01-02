@@ -381,7 +381,22 @@ pub fn number(value: &Value, name: &str) -> u64 {
     }
 }
 
-/// A site with one torrent file. Gives its address.
+/// Answers one connection after another with these, and gives what was asked of it.
+pub async fn serve(listener: TcpListener, answers: Vec<String>) -> Vec<String> {
+    let mut asked = Vec::new();
+    for answer in answers {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            assert!(stream.read_buf(&mut head).await.unwrap() > 0);
+        }
+        stream.write_all(answer.as_bytes()).await.unwrap();
+        asked.push(String::from_utf8(head).unwrap());
+    }
+    asked
+}
+
+/// A site with one file. Gives its address.
 pub async fn site(file: Vec<u8>) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
