@@ -1257,6 +1257,29 @@ fn a_peer_that_names_others_all_the_time_is_not_heard() {
     });
 }
 
+/// People are shown it, in terminals too.
+#[test]
+fn what_a_peer_calls_itself_is_cut_and_cleaned() {
+    run(async {
+        let engine = engine(8 * PIECE);
+        let hash = engine.add(Source::File(&torrent(&film(), ""))).unwrap();
+        let mut peer = Leech::meet(&engine, hash, None, 1 << 20).await;
+        let name = ["\x1b[2J\n\u{9b}", &"я".repeat(100)].concat();
+        let ours = extension::Handshake {
+            client: Some(name.as_bytes()),
+            ..Default::default()
+        };
+        let mut payload = Vec::new();
+        ours.encode(&mut payload);
+        let (id, payload) = (0, &payload);
+        peer.say(&[Message::Extended { id, payload }]);
+        let shown = format!("[2J{}", "я".repeat(61));
+        while !engine.peers().iter().any(|peer| peer.client == shown) {
+            sleep(Duration::from_millis(5)).await;
+        }
+    });
+}
+
 /// Adds the film with a tracker of its own. Gives where that is told the engine takes connections.
 async fn at_tracker(engine: &Engine, film: &[u8]) -> (InfoHash, SocketAddr) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
