@@ -212,7 +212,7 @@ jobs:
       # It runs on routers, where the size matters as much as the absence of errors.
       - name: The program has not grown
         run: |
-          limit=7820000
+          limit=6300000
           docker compose cp tsr:/tsr "$RUNNER_TEMP/tsr"
           size=$(stat -c %s "$RUNNER_TEMP/tsr")
           echo "$size bytes of $limit"
