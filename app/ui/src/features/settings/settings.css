@@ -418,6 +418,9 @@
     --right: #000;
     mask-image: linear-gradient(to right, var(--left) 26px, #000 72px, #000 calc(100% - 72px), var(--right) calc(100% - 26px));
   }
+  .settings .rail::-webkit-scrollbar {
+    display: none;
+  }
   .settings .tabs.left .rail {
     --left: transparent;
   }

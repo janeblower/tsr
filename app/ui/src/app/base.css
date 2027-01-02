@@ -93,6 +93,36 @@
 ::after {
   box-sizing: border-box;
 }
+
+/* Phones keep their own, which lies over the page and takes no place. */
+@media not all and (pointer: coarse) {
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-width: 2rem;
+    min-height: 2rem;
+    border: 3px solid transparent;
+    border-radius: 5px;
+    background: var(--edge) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover,
+  ::-webkit-scrollbar-thumb:active {
+    border-width: 2px;
+    background-color: var(--accent);
+  }
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  /* Firefox knows none of these. Where both are known, this one would win. */
+  @supports (-moz-appearance: none) {
+    * {
+      scrollbar-color: var(--edge) transparent;
+      scrollbar-width: thin;
+    }
+  }
+}
 /* Sizes are in rem, so one number makes everything larger. In percent, it follows the browser's own size of letters. */
 html {
   font-size: 93.75%;
