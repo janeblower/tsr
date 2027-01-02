@@ -295,7 +295,7 @@ fn cut(bytes: Range<u64>, length: u64) -> impl Iterator<Item = Range<u64>> {
     let count = (bytes.end - bytes.start).div_ceil(length);
     (0..count).map(move |at| {
         let start = bytes.start + at * length;
-        start..(start + length).min(bytes.end)
+        start..start.saturating_add(length).min(bytes.end)
     })
 }
 
@@ -1620,6 +1620,9 @@ mod tests {
         assert_eq!(folder.units_in(&(12..15)), 1..2);
         let s3 = Layout::new(&info, "a", MIN_PART);
         assert_eq!(*s3.units, [0..12, 12..15, 15..25]);
+        // As notes may have it that are damaged.
+        let endless = Layout::new(&info, "a", u64::MAX);
+        assert_eq!(endless.units, s3.units);
         assert_eq!(part_of(MIN_PART, MIN_PART * MAX_PARTS), MIN_PART);
         assert_eq!(part_of(MIN_PART, MIN_PART * MAX_PARTS + 1), 6 << 20);
     }
