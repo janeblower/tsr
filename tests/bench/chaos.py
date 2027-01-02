@@ -230,9 +230,9 @@ class Chaos:
             self.change(("setting", key), value,
                         lambda: ask("PUT", BASE + "/api/settings", json.dumps({key: value}).encode()))
 
-    def remove(self, name, files=True):
+    def remove(self, name):
         self.change(("torrent", name), None,
-                    lambda: self.post("/torrents", action="rem", hash=name, delete_files=files))
+                    lambda: self.post("/torrents", action="rem", hash=name, delete_files=True))
 
     def upload(self, torrent, place):
         edge = "chaosboundary"
@@ -356,8 +356,7 @@ class Chaos:
         for name in self.halves | set(in_doubt):
             self.remove(name)
             if self.may["torrent", name] != {None}:
-                # Files that are gone already are taken for a disk that is not mounted.
-                self.remove(name, False)
+                self.problems.append(f"{name} cannot be removed")
         self.halves.clear()
         # An error is waited out for up to a minute, or until the settings are saved.
         ask("PUT", BASE + "/api/settings", b"{}")

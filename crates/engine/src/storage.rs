@@ -1178,9 +1178,14 @@ impl Storage {
                 let files = (0..layout.paths.len()).filter(|&file| made(file));
                 let paths: Vec<_> = files.map(|file| layout.paths[file].clone()).collect();
                 let folder = (info.files.len() > 1).then(|| name.clone());
-                let root = root.clone();
+                let (root, sign) = (root.clone(), self.sign());
                 let work = move || {
                     let paths: Vec<_> = paths.iter().map(String::as_str).collect();
+                    // Until the notes are gone, or the next try would take an empty folder for that
+                    // of a disk that is away. A full disk is no reason to keep what fills it.
+                    if fs::read_dir(&root).is_ok_and(|mut inside| inside.next().is_some()) {
+                        let _ = fs::File::create_new(root.join(&sign));
+                    }
                     folder::remove(&root, &paths, folder.as_deref())
                 };
                 block(&self.operations, OPERATIONS, work).await
@@ -1210,7 +1215,20 @@ impl Storage {
     /// Forgets what was stored; the files stay. The torrent is gone.
     pub async fn forget(&self) {
         let notes = self.notes.clone();
-        let _ = block(&self.operations, OPERATIONS, move || fs::remove_file(notes)).await;
+        let sign = match &self.place {
+            Place::Folder(root) => Some(root.join(self.sign())),
+            Place::S3(_) => None,
+        };
+        let work = move || {
+            fs::remove_file(notes)?;
+            sign.map_or(Ok(()), fs::remove_file)
+        };
+        let _ = block(&self.operations, OPERATIONS, work).await;
+    }
+
+    /// The file that tells, while the torrent is being deleted, that its disk is there.
+    fn sign(&self) -> String {
+        format!(".tsr-{}", self.torrent())
     }
 }
 
@@ -1509,6 +1527,18 @@ mod tests {
         assert_eq!(fs::read(disk.join("Show/b")).unwrap(), [1; 5]);
         storage.delete(&info, Delete::All).await.unwrap();
         assert!(!disk.join("Show").exists());
+
+        // The server was stopped before that was noted.
+        fs::rename(&disk, &away).unwrap();
+        fs::create_dir(&disk).unwrap();
+        let storage = open().unwrap();
+        assert!(storage.delete(&info, Delete::All).await.is_err());
+        fs::remove_dir(&disk).unwrap();
+        fs::rename(&away, &disk).unwrap();
+        storage.delete(&info, Delete::All).await.unwrap();
+        storage.forget().await;
+        assert_eq!(fs::read_dir(&disk).unwrap().count(), 0);
+        assert!(!notes.exists());
         fs::remove_dir_all(&root).unwrap();
     }
 
