@@ -30,7 +30,7 @@ type TextKey =
   | "s3_prefix"
   | "s3_access_key";
 type HiddenKey = (typeof SECRETS)[number];
-type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trackers" | "torznab_urls" | "log";
+type RowKey = NumberKey | SwitchKey | ModeKey | TextKey | HiddenKey | "hosts" | "trusted_proxies" | "trackers" | "torznab_urls" | "log";
 
 const switches = () => [
   { value: false, label: t().off },
@@ -343,7 +343,7 @@ const partsOf = (text: string, end: RegExp): Array<string> =>
     .filter(Boolean);
 
 /** A list as a text. As typed: the setting itself has no empty parts, and the next one starts empty. */
-function createList(form: Form, name: "hosts" | "trackers" | "torznab_urls", end: RegExp, joint: string) {
+function createList(form: Form, name: "hosts" | "trusted_proxies" | "trackers" | "torznab_urls", end: RegExp, joint: string) {
   const [typed, setTyped] = createSignal("");
   const value = (): string => {
     const now = (form.now(name) || []).join(joint);
@@ -365,6 +365,22 @@ export function HostsRow(props: { form: Form }): JSX.Element {
         label={t().hosts}
         placeholder="tsr.example.com"
         describedby={wrongId("hosts")}
+        value={list.value()}
+        onValue={list.change}
+      />
+    </Row>
+  );
+}
+
+export function ProxiesRow(props: { form: Form }): JSX.Element {
+  const list = createList(props.form, "trusted_proxies", /[\s,]+/, ", ");
+  return (
+    <Row form={props.form} name="trusted_proxies" long>
+      <TextField
+        bare
+        label={t().trusted_proxies}
+        placeholder="192.168.1.2"
+        describedby={wrongId("trusted_proxies")}
         value={list.value()}
         onValue={list.change}
       />

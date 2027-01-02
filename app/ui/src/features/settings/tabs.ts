@@ -33,7 +33,11 @@ export const TABS: ReadonlyArray<{ name: TabName; icon: IconName; keys: Readonly
       "trackers_url",
     ],
   },
-  { name: "access", icon: "lock", keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key"] },
+  {
+    name: "access",
+    icon: "lock",
+    keys: ["listen", "auth", "no_auth", "hosts", "mdns", "mdns_name", "listen_tls", "cert", "key", "trusted_proxies"],
+  },
   { name: "server", icon: "pulse", keys: ["log"] },
   { name: "look", icon: "picture", keys: [] },
 ];

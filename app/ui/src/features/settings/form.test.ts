@@ -30,6 +30,7 @@ const given = (writable: boolean): SettingsDocument => ({
     key: plain(null),
     no_auth: plain(false),
     hosts: plain([]),
+    trusted_proxies: plain([]),
     mdns: plain(true),
     mdns_name: plain("TSR nas"),
     read_ahead: plain(75),

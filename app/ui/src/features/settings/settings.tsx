@@ -15,7 +15,7 @@ import { Address, SignOut } from "./address.tsx";
 import { Buffer } from "./buffer.tsx";
 import { createForm, discard, edits, keysOf, setErrors, settle } from "./form.ts";
 import { PlayerRows } from "./players.tsx";
-import { ChoiceRow, HiddenRow, IndexersRow, HostsRow, Line, NumberRow, TextRow, TrackersRow } from "./rows.tsx";
+import { ChoiceRow, HiddenRow, IndexersRow, HostsRow, Line, NumberRow, ProxiesRow, TextRow, TrackersRow } from "./rows.tsx";
 import { dangers, mistakes, newPlace } from "./rules.ts";
 import { Server } from "./server.tsx";
 import "./settings.css";
@@ -177,6 +177,7 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
           // Less is said by the page itself, and the server leaves this much for all else.
           cache: memory === undefined ? undefined : t().between(16, memory - 64),
           hosts: t().hostsForm,
+          trusted_proxies: t().trusted_proxiesForm,
           peer_port: t().portTaken,
           trackers: t().trackersForm,
           s3_bucket: t().s3_bucketForm,
@@ -283,6 +284,8 @@ function Editor(props: { document: SettingsDocument; onSaved: (now: SettingsDocu
             <TextRow form={form} name="listen_tls" />
             <TextRow form={form} name="cert" />
             <TextRow form={form} name="key" />
+            <h3>{t().proxy}</h3>
+            <ProxiesRow form={form} />
           </Match>
           <Match when={tab() === "server"}>
             <Server form={form} />
