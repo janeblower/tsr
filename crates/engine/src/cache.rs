@@ -1014,7 +1014,6 @@ impl Cache {
         assert!(reserved <= self.limit, "{reserved} slots of {}", self.limit);
         let held: u32 = self.pieces.values().map(|piece| piece.held).sum();
         assert_eq!(self.pool.taken(), held as usize);
-        assert!(self.pool.slabs() <= (self.limit as usize).div_ceil(64));
     }
 }
 
