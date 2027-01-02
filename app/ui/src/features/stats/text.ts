@@ -43,6 +43,7 @@ const EN: Record<string, string> = {
 export const t = dictionary(
   {
     title: "Статистика",
+    close: "Закрыть статистику",
     others: "Остальные",
     word: (name: string): string => RU[name] ?? name,
     speed: "Скорость",
@@ -275,6 +276,7 @@ export const t = dictionary(
   },
   {
     title: "Statistics",
+    close: "Close statistics",
     others: "Others",
     word: (name: string): string => EN[name] ?? name,
     speed: "Speed",

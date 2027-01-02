@@ -14,15 +14,24 @@
   grid-template-columns: minmax(0, 1fr);
   padding-bottom: 2rem;
 }
+.stats > .head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+.stats > .head > .button {
+  margin-left: auto;
+}
 .stats-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 0.3rem;
-  border-bottom: 1px solid var(--line);
 }
 .stats-tabs a {
   display: flex;
-  min-height: var(--target);
+  min-height: max(3rem, var(--target));
   align-items: center;
   padding: 0 0.8rem;
   border-bottom: 3px solid transparent;
@@ -34,6 +43,13 @@
   border-color: var(--accent);
   color: var(--ink);
   font-weight: 650;
+}
+/* There the tabs take a line of their own. */
+@media (max-width: 52rem) {
+  .stats-tabs {
+    order: 1;
+    width: 100%;
+  }
 }
 .tiles,
 .charts,

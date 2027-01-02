@@ -3,8 +3,9 @@ import type { JSX } from "@solidjs/web";
 import { createEffect, For, Match, Switch } from "solid-js";
 import { getStats } from "../../shared/api.ts";
 import type { StatsTab } from "../../shared/nav.ts";
-import { STATS, STATS_TABS } from "../../shared/nav.ts";
+import { leave, STATS, STATS_TABS } from "../../shared/nav.ts";
 import { createPoll } from "../../shared/state.ts";
+import { IconButton } from "../../shared/ui/button.tsx";
 import { Loaded } from "../../shared/ui/status.tsx";
 import { Overview } from "./overview.tsx";
 import { Peers } from "./peers.tsx";
@@ -49,16 +50,20 @@ export function Statistics(props: { tab: StatsTab; hash?: string }): JSX.Element
   );
   return (
     <div class="page stats">
-      <h1>{t().title}</h1>
-      <nav class="stats-tabs">
-        <For each={STATS_TABS}>
-          {(tab) => (
-            <a href={tab === "overview" ? STATS : `${STATS}/${tab}`} aria-current={props.tab === tab ? "page" : undefined}>
-              {t()[tab]}
-            </a>
-          )}
-        </For>
-      </nav>
+      <header class="head">
+        <h1>{t().title}</h1>
+        {/* Before the cross, for a remote to come to them first. */}
+        <nav class="stats-tabs">
+          <For each={STATS_TABS}>
+            {(tab) => (
+              <a href={tab === "overview" ? STATS : `${STATS}/${tab}`} aria-current={props.tab === tab ? "page" : undefined}>
+                {t()[tab]}
+              </a>
+            )}
+          </For>
+        </nav>
+        <IconButton icon="close" label={t().close} onClick={leave} />
+      </header>
       <Switch>
         <Match when={props.tab === "peers"}>
           <Peers />

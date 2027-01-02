@@ -26,12 +26,43 @@ export function parse(address: string): Route {
   return { page: "torrents" };
 }
 
-export const [route, setRoute] = createSignal<Route>(parse(globalThis.location?.hash || ""));
+const [route, setRoute] = createSignal<Route>(parse(globalThis.location?.hash || ""));
+export { route };
+
+/** What was open before the statistics; unknown if they were opened by a link. */
+let under: Route | undefined;
+
+/** Shows the page of an address that is already in the history. */
+export function arrive(address: string): void {
+  const now = route();
+  if (now.page !== "stats") {
+    under = now;
+  }
+  setRoute(parse(address));
+}
 
 /** Fires no `hashchange`: that one means the user went back, and closes the settings. */
 export function go(href: string): void {
   history.pushState(null, "", href);
-  setRoute(parse(href));
+  arrive(href);
+}
+
+/** Where closing a page leads; nowhere from the list, which is under all others. */
+export function wayOut(now: Route, before: Route | undefined): string | undefined {
+  if (now.page === "torrents") {
+    return undefined;
+  }
+  // Statistics opened by a link may still tell of one torrent.
+  const back = now.page === "stats" ? (before ?? now) : undefined;
+  return back && "hash" in back && back.hash ? torrentHref(back.hash) : TORRENTS;
+}
+
+/** Closes the page that is open. */
+export function leave(): void {
+  const out = wayOut(route(), under);
+  if (out) {
+    go(out);
+  }
 }
 
 let handedOver = -Infinity;
