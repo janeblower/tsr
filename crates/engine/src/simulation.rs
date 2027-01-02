@@ -741,6 +741,26 @@ fn a_peer_that_lets_us_in_again_is_asked_at_the_next_tick() {
     assert!(owed(&world) > 0);
 }
 
+const ONLY: Block = Block {
+    index: 0,
+    begin: 0,
+    length: BLOCK - 5000,
+};
+
+/// It was asked for a block twice, and answers once another peer sends that as well.
+#[test]
+fn a_peer_that_has_answered_is_not_waited_for() {
+    let mut world = World::new(1, 1, 16, &[FAST; 2]);
+    let player = world.play(0);
+    world.stop(player);
+    world.play(0);
+    assert_eq!(world.schedule.orders.len(), 3, "asked, cancelled, asked");
+    assert!(world.swarm().begin(1, &ONLY).is_some());
+    assert!(world.swarm().begin(0, &ONLY).is_none());
+    world.swarm().finish(0, &ONLY, None);
+    assert_eq!(owed(&world), 0);
+}
+
 /// The first has all the room as the others come, and the peers of each are slow.
 #[test]
 fn downloads_do_not_wait_for_each_other() {

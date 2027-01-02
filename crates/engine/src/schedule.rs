@@ -701,12 +701,13 @@ impl Swarm<'_> {
             if peer.begin(block, ticket.generation(), self.now) {
                 self.schedule.orders.push(Order::Cancel(id, *block));
             }
-        } else if let Some(request) = peer.take(block, |request| request.cancelled) {
-            // Rather the answer to a request cancelled than to one made since.
-            peer.stale = Some(request.at);
-        } else if let Some(request) = peer.take(block, |_| true) {
+        } else if let Some(request) = peer.take(block, |request| !request.cancelled) {
+            // It may answer one cancelled before. But a peer that has sent all it was asked for is
+            // not to be waited for, and a block that comes once more does no harm.
             self.cache.release(self.torrent, &request.want, id);
             peer.settle();
+        } else if let Some(request) = peer.take(block, |_| true) {
+            peer.stale = Some(request.at);
         }
         ticket
     }
