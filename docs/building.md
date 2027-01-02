@@ -58,6 +58,8 @@ cargo test --release --locked --features dts
 ./build.sh
 ```
 
+и соберите страницу заново: `pnpm build` сжимает её и эти модули, а сервер берёт их уже сжатыми из `app/ui/dist`.
+
 Проверки:
 
 ```sh

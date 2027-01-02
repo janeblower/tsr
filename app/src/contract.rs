@@ -93,6 +93,7 @@ fn the_page_is_guarded_and_sent_once() {
         let (head, _) = expect(&server, &get("\"old\""), 200).await;
         for line in [
             "Content-Type: text/html; charset=utf-8",
+            "Content-Encoding: gzip",
             "Cache-Control: no-cache",
             "Content-Security-Policy: default-src 'none'; script-src 'sha256-",
             "X-Frame-Options: DENY",

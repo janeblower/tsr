@@ -21,6 +21,7 @@ WORKDIR /src/app/ui
 COPY app/ui/package.json app/ui/pnpm-lock.yaml ./
 RUN corepack enable && pnpm install --frozen-lockfile
 COPY app/ui .
+COPY app/sound/*.wasm /src/app/sound/
 COPY --from=dancers /drawn /drawn
 RUN node src/features/dancers/pack.ts /drawn public/dancers && pnpm build
 
