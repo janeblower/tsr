@@ -56,6 +56,8 @@
 .boxes {
   display: grid;
   gap: var(--stats-gap);
+}
+.boxes {
   align-items: start;
 }
 .tiles {
@@ -89,6 +91,7 @@
 .tile {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   container-type: inline-size;
 }
 .tile b {
@@ -100,6 +103,10 @@
 }
 .tile span:empty::after {
   content: "\00a0";
+}
+.chart {
+  display: flex;
+  flex-direction: column;
 }
 .chart figcaption {
   display: flex;
@@ -113,7 +120,10 @@
   gap: 0 1rem;
 }
 .chart .keys {
+  /* Keeps the lines of a row level, whatever their keys take. */
+  flex: 1;
   justify-content: flex-start;
+  align-content: start;
   padding: 0.2rem 0 0.4rem;
 }
 .chart .keys .key::before {
