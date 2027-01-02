@@ -462,7 +462,9 @@ impl Storage {
         };
         {
             let mut record = self.record.borrow_mut();
-            record.saved.resize(layout.units.len(), false);
+            let units = layout.units.len();
+            record.saved.resize(units, false);
+            record.fresh.retain(|unit| (*unit as usize) < units);
             record.made.resize(info.files.len(), false);
         }
         *self.layout.borrow_mut() = Some(Rc::clone(&layout));
@@ -1312,6 +1314,29 @@ mod tests {
         assert_eq!((saved, readable), (vec![false; 2], vec![false; 2]));
         assert!(downloads.join("theirs").exists());
         assert_eq!(fs::read(root.join("theirs")).unwrap(), [1; 10]);
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn notes_that_are_damaged_do_not_stop_a_torrent() {
+        let root = std::env::temp_dir().join(format!("tsr-notes-bad-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("Show")).unwrap();
+        let info = show(&[("a", 15), ("b", 15)]);
+        let record = Record {
+            name: Some("Show".to_string()),
+            saved: vec![false; 8],
+            made: vec![false; 2],
+            ..Record::default()
+        };
+        let mut notes = record.encode(0, false);
+        // Of a seventh piece of six.
+        notes.extend(6_u32.to_be_bytes());
+        fs::write(root.join("notes"), notes).unwrap();
+        let place = Place::Folder(root.clone());
+        let storage = Storage::open(place, root.join("notes"), Rc::default()).unwrap();
+        let (_, saved, readable) = storage.prepare(&info, &[0; 20]).await.unwrap();
+        assert_eq!((saved, readable), (vec![false; 6], vec![false; 6]));
         fs::remove_dir_all(&root).unwrap();
     }
 
