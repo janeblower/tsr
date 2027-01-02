@@ -509,6 +509,7 @@ mod tests {
     use super::*;
     use crate::history;
     use crate::stand::{Client, Directory, Server, length, number, run, start};
+    use tokio::time::sleep;
     use tsr_wire::json;
 
     async fn told(server: &Server, path: &str) -> Value {
@@ -551,7 +552,12 @@ mod tests {
             let peers = told(&server, "/api/stats/peers").await;
             assert!(number(&items(&peers)[0], "downloaded") >= length(&head) as u64);
 
-            let hash = hex(&server.engine.list()[0].hash);
+            let hash = server.engine.list()[0].hash;
+            // What ends a pause is seen only at the next tick.
+            while server.engine.details(&hash).unwrap().paused {
+                sleep(Duration::from_millis(10)).await;
+            }
+            let hash = hex(&hash);
             let one = told(&server, &format!("/api/stats/torrent/{hash}")).await;
             let engine = one.get("engine").unwrap();
             assert!(number(engine.get("tally").unwrap(), "verified") > 0);
