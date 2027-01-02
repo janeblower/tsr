@@ -14,6 +14,24 @@ const MAX_ENDING: usize = 16;
 
 /// `name` as one that every system takes.
 fn safe(name: &str) -> String {
+    let name = clean(name);
+    if name.len() <= MAX_NAME {
+        return name;
+    }
+    let (stem, ending) = split(&name);
+    let most = stem.floor_char_boundary(MAX_NAME - ending.len());
+    let cut = format!("{}{ending}", stem[..most].trim_end());
+    // What is left may be a name that is not to be: of dots and spaces alone it would be two dots,
+    // which lead out of the folder. Only a dot at its end stays: files were stored so.
+    let cleaned = clean(&cut);
+    match cut.starts_with(&cleaned) {
+        true => cut,
+        false => cleaned,
+    }
+}
+
+/// `name` without what no system lets a file be called, whatever its length.
+fn clean(name: &str) -> String {
     let forbidden = |c: char| c.is_control() || "<>:\"/\\|?*".contains(c);
     let name = name.replace(forbidden, "_");
     let mut name = name.trim_end_matches(['.', ' ']).to_string();
@@ -30,11 +48,6 @@ fn safe(name: &str) -> String {
     if name.is_empty() || numbered || devices.contains(&device.as_str()) {
         name.insert(0, '_');
     }
-    if name.len() > MAX_NAME {
-        let (stem, ending) = split(&name);
-        let most = stem.floor_char_boundary(MAX_NAME - ending.len());
-        name = format!("{}{ending}", stem[..most].trim_end());
-    }
     name
 }
 
@@ -44,6 +57,11 @@ fn split(name: &str) -> (&str, &str) {
         Some(dot) if dot > 0 && name.len() - dot <= MAX_ENDING => name.split_at(dot),
         _ => (name, ""),
     }
+}
+
+/// Whether `name` is one that [`tops`] gives: a single name, which leads neither up nor down.
+pub fn is_top(name: &str) -> bool {
+    !matches!(name, "" | "." | "..") && !name.contains(['/', '\\'])
 }
 
 fn last(path: &str) -> &str {
@@ -152,6 +170,34 @@ mod tests {
         }
         let long = safe(&format!("{}.mkv", "я".repeat(300)));
         assert!(long.len() <= MAX_NAME && long.ends_with("я.mkv"), "{long}");
+    }
+
+    #[test]
+    fn a_name_cut_short_leads_nowhere() {
+        // Dots, then what is trimmed, then a letter past the limit: cut there, it was dots alone.
+        for filler in [' ', '.', '\u{a0}', '\u{3000}'] {
+            for dots in 0..4 {
+                for length in MAX_NAME - 8..MAX_NAME + 24 {
+                    let fill = (length - dots - 1) / filler.len_utf8();
+                    let fill = filler.to_string().repeat(fill);
+                    let name = format!("{}{fill}x", ".".repeat(dots));
+                    let safe = safe(&name);
+                    assert!(!matches!(safe.as_str(), "" | "." | ".."), "{name:?}");
+                    assert!(!safe.ends_with(['.', ' ']), "{name:?}");
+                    assert!(safe.len() <= MAX_NAME, "{name:?}");
+                    assert_eq!(self::safe(&safe), safe, "{name:?}");
+                }
+            }
+        }
+        assert_eq!(safe(&format!("COM1{}x", " ".repeat(MAX_NAME))), "_COM1");
+        // Another name than before would have what is stored downloaded again.
+        let stored = format!("{}.", "я".repeat(119));
+        assert_eq!(safe(&format!("{stored} {}", "ж".repeat(40))), stored);
+
+        let up = format!("..{}x", " ".repeat(MAX_NAME - 2));
+        let first = format!("{up}/{up}/config.json");
+        let paths = paths(&info("Top", &[&first, "a"]), "Top");
+        assert_eq!(paths, ["Top/_/_/config.json", "Top/a"]);
     }
 
     #[test]

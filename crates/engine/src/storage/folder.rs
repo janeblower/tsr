@@ -1,9 +1,10 @@
 //! Files of a torrent in a folder. All of this blocks. What is in the folder may be a stranger's:
 //! nothing is followed out of it by a link, and no file is written that was not made here.
 
+use std::ffi::OsStr;
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use super::named;
@@ -28,12 +29,25 @@ impl Stamp {
     }
 }
 
+/// Whether `part` names one thing in a folder. What leads up, nowhere or to another disk does not.
+fn is_name(part: &str) -> bool {
+    let mut parts = Path::new(part).components();
+    let first = parts.next();
+    parts.next().is_none()
+        && matches!(first, Some(Component::Normal(name)) if name == OsStr::new(part))
+}
+
 /// Where a file is, if only folders lead to it. `make` those that are missing, but for the first:
 /// that was claimed, so if it is gone, its disk is.
 fn find(root: &Path, relative: &str, make: bool) -> io::Result<PathBuf> {
     let mut path = root.to_path_buf();
     let mut parts = relative.split('/').peekable();
     while let Some(part) = parts.next() {
+        // The path is made of what a stranger wrote, and the names here are the last to look at it.
+        if !is_name(part) {
+            let text = format!("{relative:?} does not stay in {}", root.display());
+            return Err(io::Error::other(text));
+        }
         path.push(part);
         if parts.peek().is_none() {
             break;
@@ -58,7 +72,7 @@ fn find(root: &Path, relative: &str, make: bool) -> io::Result<PathBuf> {
 /// Whether what was claimed is there. It is not made anew: what the notes tell of may come back with
 /// its disk, and would have gaps for what was written meanwhile.
 pub fn check(root: &Path, name: &str) -> io::Result<()> {
-    let path = root.join(name);
+    let path = find(root, name, false)?;
     match fs::symlink_metadata(&path) {
         Err(error) if error.kind() == ErrorKind::NotFound => {
             let text = format!(
@@ -77,7 +91,7 @@ pub fn check(root: &Path, name: &str) -> io::Result<()> {
 pub fn claim(root: &Path, names: &[String; 2], single: bool) -> io::Result<String> {
     fs::create_dir_all(root).map_err(|error| named(root, &error))?;
     for name in names {
-        let path = root.join(name);
+        let path = find(root, name, false)?;
         let made = match single {
             true => File::create_new(&path).map(drop),
             false => fs::create_dir(&path),
@@ -205,11 +219,26 @@ pub fn remove(root: &Path, relative: &[&str], folder: Option<&str>) -> io::Resul
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::fs::symlink;
 
+    #[test]
+    fn a_name_is_of_one_thing_in_a_folder() {
+        for name in ["a", "a b.mkv", "..a", "a.", "_"] {
+            assert!(is_name(name), "{name:?}");
+        }
+        for name in ["", ".", "..", "/", "/a", "a/", "a/b", "../a"] {
+            assert!(!is_name(name), "{name:?}");
+        }
+        for name in ["C:", "C:x", "C:\\x", "a\\b", "\\a", "..\\a"] {
+            assert_eq!(is_name(name), !cfg!(windows), "{name:?}");
+        }
+    }
+
+    #[cfg(unix)]
     #[test]
     fn nothing_is_written_through_a_link_nor_over_a_strangers_file() {
         let root = std::env::temp_dir().join(format!("tsr-folder-{}", std::process::id()));
@@ -242,6 +271,56 @@ mod tests {
         remove(&inside, &["Show/s1/e1", "Show/film"], Some("Show")).unwrap();
         assert!(!inside.join("Show/s1").exists() && inside.join("Show/theirs").exists());
         assert_eq!(fs::read(outside.join("film")).unwrap(), b"theirs");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nothing_is_reached_by_a_path_that_leads_out() {
+        let root = std::env::temp_dir().join(format!("tsr-folder-out-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (inside, outside) = (root.join("in"), root.join("out"));
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("film"), "theirs").unwrap();
+        let names = ["Show".to_string(), "Show [1]".to_string()];
+        assert_eq!(claim(&inside, &names, false).unwrap(), "Show");
+        create(&inside, "Show/e1").unwrap();
+
+        let film = outside.join("film");
+        let film = film.to_str().unwrap();
+        for path in [
+            "Show/../../out/film",
+            "../out/film",
+            "Show/./../../out/film",
+            film,
+        ] {
+            assert!(stamp(&inside, path).is_err(), "{path}");
+            assert!(create(&inside, path).is_err(), "{path}");
+            assert!(write(&inside, path, 0, b"ours").is_err(), "{path}");
+            assert!(open(&inside, path).is_err(), "{path}");
+            assert!(sync(&inside, &[path]).is_err(), "{path}");
+            assert!(remove(&inside, &[path], None).is_err(), "{path}");
+        }
+        for path in [
+            "Show/../../out/new",
+            "Show/../../new/e1",
+            "Show//e1",
+            "Show/./e2",
+            "",
+        ] {
+            assert!(create(&inside, path).is_err(), "{path}");
+        }
+        for name in ["..", "../out", ".", "", "Show/..", film] {
+            assert!(check(&inside, name).is_err(), "{name}");
+            let names = [name.to_string(), "../out/new".to_string()];
+            assert!(claim(&inside, &names, true).is_err(), "{name}");
+            assert!(remove(&inside, &[], Some(name)).is_ok(), "{name}");
+        }
+        assert_eq!(fs::read(outside.join("film")).unwrap(), b"theirs");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(&inside).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(inside.join("Show")).unwrap().count(), 1);
         fs::remove_dir_all(&root).unwrap();
     }
 }
