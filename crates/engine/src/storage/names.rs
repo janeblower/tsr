@@ -203,7 +203,7 @@ mod tests {
 
         let up = format!("..{}x", " ".repeat(MAX_NAME - 2));
         let first = format!("{up}/{up}/config.json");
-        let paths = paths(&info("Top", &[&first, "a"]), "Top");
+        let paths = laid(&[&first, "a"]);
         assert_eq!(paths, ["Top/_/_/config.json", "Top/a"]);
     }
 
