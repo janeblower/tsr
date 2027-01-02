@@ -875,6 +875,8 @@ impl Swarm<'_> {
             });
             if !released.is_empty() {
                 peer.depth = DEPTH.0;
+                // Or one that sends only something else would be asked for the same again.
+                peer.snubbed = true;
             }
             let cancels = released.into_iter().map(|block| Order::Cancel(id, block));
             self.schedule.orders.extend(cancels);

@@ -761,6 +761,27 @@ fn a_peer_that_has_answered_is_not_waited_for() {
     assert_eq!(owed(&world), 0);
 }
 
+/// However much else it sends.
+#[test]
+fn what_a_peer_does_not_send_is_asked_of_another() {
+    let mut world = World::new(1, 1, 16, &[FAST; 2]);
+    let units = std::iter::once(0..world.info.length).collect();
+    let goal = Goal::new(&world.info, units, vec![false], vec![false]);
+    world.cache.pursue(TORRENT, goal);
+    world.plan();
+    assert_eq!(owed(&world), 1);
+    let other = Block {
+        begin: BLOCK,
+        ..ONLY
+    };
+    for _ in 0..101 {
+        world.now += 100 * MS;
+        world.swarm().finish(0, &other, None);
+        world.swarm().tick();
+    }
+    assert_eq!(world.peers[&1].owes().count(), 1);
+}
+
 /// The first has all the room as the others come, and the peers of each are slow.
 #[test]
 fn downloads_do_not_wait_for_each_other() {
