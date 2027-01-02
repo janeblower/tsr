@@ -145,6 +145,11 @@ impl Cache {
         goals.filter(|(_, goal)| goal.is_active())
     }
 
+    /// Whether anything is to be stored now.
+    pub fn stores(&self) -> bool {
+        self.goals().next().is_some()
+    }
+
     /// Whether readers take a piece from where it is stored.
     pub(super) fn reads(&self, key: Key) -> bool {
         let goal = self.goal(key.torrent);

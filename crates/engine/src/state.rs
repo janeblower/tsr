@@ -665,6 +665,10 @@ impl Shared {
         for id in unused {
             self.close(state, id);
         }
+        // A torrent may have got its turn to be stored, or the room that another has left.
+        if state.ticks.is_multiple_of(SECOND) && state.cache.stores() {
+            state.plan(now);
+        }
     }
 
     /// Opens a torrent, or keeps it open.
@@ -2532,6 +2536,29 @@ pub mod tests {
             let state = shared.state.borrow();
             assert_eq!(asked(&state, stored, stored), all);
         }
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn a_torrent_nobody_sends_lets_another_be_stored() {
+        let (shared, first) = torrent();
+        let now = Instant::now();
+        let mut state = shared.state.borrow_mut();
+        let name = String::new();
+        let second = state.add(&shared, [1; 20], name, Some((info(), &[])), Vec::new());
+        state.cache.resize(PIECE as usize);
+        for id in [first, second] {
+            shared.open(&mut state, id, now);
+            store(&mut state, id, [false; 3]);
+        }
+        state.plan(now);
+        seed(&mut state, second, 7);
+        drop(state);
+        shared.tick(now);
+        assert_eq!(asked(&shared.state.borrow(), second, 7), 0);
+        for _ in 0..70 * SECOND {
+            shared.tick(now);
+        }
+        assert_eq!(asked(&shared.state.borrow(), second, 7), 2);
     }
 
     #[tokio::test(flavor = "local")]
