@@ -1157,6 +1157,23 @@ mod tests {
     }
 
     #[test]
+    fn an_index_nobody_reads_makes_room_for_what_is_stored() {
+        let mut cache = cache(4, 4);
+        let end = cache.torrents[&TORRENT].info.length;
+        let index = open(&mut cache, 7);
+        fill(&mut cache, 3, 1);
+        cache.advance(index, SLOT as u64);
+        cache.close(index);
+        // Written as one part, they take the whole cache.
+        let info = Rc::clone(&cache.torrents[&TORRENT].info);
+        let parts = [0..end / 2, end / 2..end];
+        let goal = Goal::new(&info, parts.into(), vec![false, true], vec![false; 4]);
+        cache.pursue(TORRENT, goal);
+        cache.plan(Instant::now());
+        assert_eq!(held(&cache), [0, 1]);
+    }
+
+    #[test]
     fn readers_of_what_is_stored_take_no_room() {
         let mut cache = cache(100, 16);
         pursue(&mut cache, 0..50);
