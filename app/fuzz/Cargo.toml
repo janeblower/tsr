@@ -1,0 +1,42 @@
+[package]
+name = "tsr-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tokio = { version = "1.54", default-features = false, features = ["rt", "sync", "time"] }
+tsr-engine = { path = "../../crates/engine" }
+tsr-wire = { path = "../../libs/wire" }
+
+# The targets take whole modules, and use a part of each.
+[lints.rust]
+dead_code = "allow"
+
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "mdns"
+path = "fuzz_targets/mdns.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "settings"
+path = "fuzz_targets/settings.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "viewed"
+path = "fuzz_targets/viewed.rs"
+test = false
+doc = false
+bench = false
