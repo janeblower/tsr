@@ -26,7 +26,8 @@ cargo build --release --locked -p tsr               # на Mac: target/release/t
 dist/synology/build.py target/dist/tsr-linux-*      # .spk для Synology; нужен Python 3.11
 ```
 
-Версия Rust записана в `rust-toolchain.toml`, `Cargo.toml` и `Dockerfile`: меняйте вместе.
+Версия Rust записана в `rust-toolchain.toml`, `Cargo.toml`, `app/sound/Cargo.toml`, `app/dancers/Cargo.toml` и
+`Dockerfile`: меняйте вместе.
 
 После правки `app/ui/src` соберите страницу заново, а за ней и сервер.
 
@@ -65,6 +66,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo deny check
 (cd app/ui && pnpm check)
+(cd app/dancers && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings && cargo test --locked)
 python3 dist/synology/test_build.py
 # тесты для ARM64
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUNNER=qemu-aarch64-static

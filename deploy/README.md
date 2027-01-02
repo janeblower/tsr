@@ -149,7 +149,8 @@ kubectl port-forward service/tsr 8090
   уберите `persistence.downloads`. Если убрать его потом, на основном томе может остаться папка
   `downloads` от root, и скачивать станет некуда: задайте другую, `config.downloads: /data/video`.
   `persistence.size` выбирайте сразу: растёт потом не всякий том.
-- Секретный ключ S3 передают через `env` из своего Secret.
+- Секретный ключ S3, ключи TMDB и индексаторов передают через `env` из своего Secret: `TSR_S3_SECRET_KEY`,
+  `TSR_TMDB_KEY`, `TSR_TORZNAB_KEY`. В `config` чарт их не примет.
 - Обновляйте с `--rollback-on-failure` (в Helm 3 - `--atomic`): если под не запустится, вернётся прежняя установка. С
   `LoadBalancer`, которому не выдают адрес, этот флаг не годится. Перед возвратом на старую версию с
   `persistence.config` уберите настройки, которых она не знает. Для 0.4.0 это `log`: `PUT /api/settings` с `{"log": null}`.

@@ -8,11 +8,11 @@
 TSR понимает API [TorrServer](https://github.com/YouROK/TorrServer), поэтому подходит для Lampa, TorrServe, VLC и
 PotPlayer. Внутри он написан заново на Rust.
 
-- **Лёгкий.** Один файл без зависимостей, сжатый образ - 2,3 МБ. При просмотре на 8 МиБ/с тратит почти в 7 раз меньше
-  процессора, чем TorrServer, и занимает 72 МиБ памяти против 251: [замеры](docs/performance.md).
+- **Лёгкий.** Один файл без зависимостей, сжатый образ - около 4 МБ. При просмотре на 8 МиБ/с тратит почти в 7 раз
+  меньше процессора, чем TorrServer, и занимает 72 МиБ памяти против 251: [замеры](docs/performance.md).
 - **Хватает роутера.** Фильм в 40 Мбит/с занимает пятую часть одного ядра Cortex-A53.
-- **Рассказывает о дорожках.** Если в системе есть `ffprobe`, отвечает на `/ffp`, как TorrServer:
-  [для анализаторов вроде JacRed](docs/clients.md#сведения-о-дорожках).
+- **Ищет торренты и постеры.** Через Jackett, Prowlarr и TMDB, прямо в веб-интерфейсе. Там же
+  [статистика](docs/clients.md#статистика) с графиками, а числа из неё берёт и Prometheus.
 - **Бережёт диск.** Видео идёт через оперативную память. Понравилось - скачайте раздачу в папку или в S3 и смотрите,
   не дожидаясь конца.
 - **Помнит, где вы остановились.** Начали в Lampa на телевизоре, продолжили в браузере.
@@ -37,7 +37,8 @@ docker run -d --name tsr -p 8090:8090 -v tsr:/data -e TSR_AUTH=имя:парол
 ## Документация
 
 - [Установка](docs/install.md): Linux, Windows, macOS, [Docker и Kubernetes](deploy/README.md), [Synology](dist/synology/README.md)
-- [Веб-интерфейс и плееры](docs/clients.md): Lampa, TorrServe, VLC, PotPlayer
+- [Веб-интерфейс и плееры](docs/clients.md): Lampa, TorrServe, VLC, PotPlayer,
+  [`ffprobe` для JacRed](docs/clients.md#сведения-о-дорожках)
 - [Настройки](docs/settings.md): все переменные и флаги, шифрование, IPv6
 - [Пароль и HTTPS](docs/security.md)
 - [Скачивание и раздача](docs/downloads.md): папка, S3
