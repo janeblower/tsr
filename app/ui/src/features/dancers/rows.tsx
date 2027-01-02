@@ -43,7 +43,6 @@ function Amount(props: {
     <NumberField
       label={props.label}
       value={shown()}
-      placeholder={draft() === null ? "" : "0"}
       onValue={(value) => {
         const [least, most] = props.limits;
         const good = value !== null && value >= least && value <= most;
