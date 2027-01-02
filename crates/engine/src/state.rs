@@ -20,7 +20,7 @@ use tsr_wire::peer::Message;
 use tsr_wire::torrent::Info;
 use tsr_wire::tracker::Announce;
 
-use crate::address::{Host, Rules};
+use crate::address::{Host, Rules, plain};
 use crate::cache::{Cache, Filled, PeerId, Shift, TorrentId};
 use crate::connect::{Met, Way};
 use crate::dht::{Dht, Udp};
@@ -933,6 +933,7 @@ impl Shared {
         private: bool,
     ) {
         let now = Instant::now();
+        let peers: Vec<_> = peers.iter().copied().map(plain).collect();
         let rules = Rules {
             private,
             loopback: self.loopback,
@@ -943,8 +944,8 @@ impl Shared {
         let Some(torrent) = state.torrents.get_mut(&id) else {
             return;
         };
-        let ports = Ports::of(torrent.addresses.keys().chain(peers));
-        for &peer in peers {
+        let ports = Ports::of(torrent.addresses.keys().chain(&peers));
+        for peer in peers {
             if peer.port() == 0 || !rules.allow(peer.ip()) {
                 continue;
             }
@@ -998,6 +999,7 @@ impl Shared {
 
     /// Calls a peer that is about to call us: only so do both get through their routers.
     pub fn call(self: &Rc<Shared>, id: TorrentId, peer: SocketAddr) {
+        let peer = plain(peer);
         self.found(id, &[peer], Source::Pex, false);
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
@@ -2337,6 +2339,37 @@ pub mod tests {
         };
         shared.admit(id, peers[1], met, Instant::now());
         assert_eq!(known(), 1);
+    }
+
+    #[tokio::test(flavor = "local")]
+    async fn ipv4_inside_ipv6_is_the_same_address() {
+        let (shared, id) = torrent();
+        let mut shared = Rc::into_inner(shared).unwrap();
+        shared.loopback = false;
+        let shared = Rc::new(shared);
+        shared.open(&mut shared.state.borrow_mut(), id, Instant::now());
+        let [peer, mapped, router, ourselves] = [
+            "8.8.8.8:1",
+            "[::ffff:8.8.8.8]:1",
+            "[::ffff:192.168.1.1]:1",
+            "[::ffff:127.0.0.1]:1",
+        ]
+        .map(|peer| peer.parse().unwrap());
+        let attempt = || {
+            let state = shared.state.borrow();
+            let addresses = &state.torrents[&id].addresses;
+            assert!(addresses.keys().eq([&peer]), "{:?}", addresses.keys());
+            addresses[&peer].attempt
+        };
+        for peers in [[mapped, router, ourselves], [peer; 3]] {
+            shared.found(id, &peers, Source::Tracker, false);
+            assert_eq!(attempt(), 1);
+        }
+        let mut state = shared.state.borrow_mut();
+        state.leave(id, peer, 1, None, Instant::now());
+        drop(state);
+        shared.call(id, mapped);
+        assert_eq!(attempt(), 2);
     }
 
     #[tokio::test(flavor = "local")]
