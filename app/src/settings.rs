@@ -28,8 +28,8 @@ pub const DISCONNECT: (u64, u64) = (5, 3600);
 pub const PORT: (u64, u64) = (1024, 65535);
 
 /// Asked about every torrent that is not private: the public trackers that answered at the end of
-/// 2026, and the one some providers run for their own networks.
-const TRACKERS: [&str; 10] = [
+/// 2026, that of RuTracker, and the one some providers run for their own networks.
+const TRACKERS: [&str; 11] = [
     "udp://tracker.torrent.eu.org:451/announce",
     "udp://open.stealth.si:80/announce",
     "udp://open.demonii.com:1337/announce",
@@ -39,6 +39,7 @@ const TRACKERS: [&str; 10] = [
     "http://tracker.internetwarriors.net:1337/announce",
     "http://tracker2.itzmx.com:6961/announce",
     "http://tracker.opentrackr.org:1337/announce",
+    "http://bt4.t-ru.org/ann?magnet",
     "http://retracker.local/announce",
 ];
 
