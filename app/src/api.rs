@@ -394,7 +394,7 @@ async fn raw(to: &mut Connection, head: Head, body: &str) -> io::Result<()> {
     to.respond(head, body.as_bytes()).await
 }
 
-async fn error(to: &mut Connection, status: u16, text: &str) -> io::Result<()> {
+pub async fn error(to: &mut Connection, status: u16, text: &str) -> io::Result<()> {
     fail(to, Head::new(status), text).await
 }
 

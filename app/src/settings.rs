@@ -13,7 +13,7 @@ use tsr_wire::json::Value;
 use tsr_wire::tracker::parse_list;
 use tsr_wire::url::Url;
 
-use crate::access::Accounts;
+use crate::access::{Accounts, Network};
 use crate::file;
 use crate::mdns;
 
@@ -75,6 +75,7 @@ enum Kind {
     /// One that needs no rights, or 0.
     Port,
     Names,
+    Networks,
     Trackers,
     /// Of Torznab indexers.
     Indexers,
@@ -84,7 +85,7 @@ const fn key(name: &'static str, kind: Kind) -> Key {
     Key { name, kind }
 }
 
-pub const KEYS: [Key; 42] = [
+pub const KEYS: [Key; 43] = [
     key("listen", Kind::Address),
     key("listen_tls", Kind::Address),
     key("cert", Kind::File),
@@ -92,6 +93,7 @@ pub const KEYS: [Key; 42] = [
     key("auth", Kind::Account),
     key("no_auth", Kind::Switch),
     key("hosts", Kind::Names),
+    key("trusted_proxies", Kind::Networks),
     key("mdns", Kind::Switch),
     key("mdns_name", Kind::Text),
     key("cache", Kind::Number(MIN_CACHE, MAX_CACHE)),
@@ -180,7 +182,7 @@ impl Key {
     pub fn default(&self, values: &Values) -> Value {
         match self.name {
             "listen" => "127.0.0.1:8090".into(),
-            "hosts" | "torznab_urls" => Value::Array(Vec::new()),
+            "hosts" | "trusted_proxies" | "torznab_urls" => Value::Array(Vec::new()),
             "cache" => 64.into(),
             "read_ahead" => 75.into(),
             "seconds_ahead" => 45.into(),
@@ -221,7 +223,7 @@ impl Key {
                 Ok(number) => number.into(),
                 Err(_) => text.into(),
             },
-            Kind::Names => {
+            Kind::Names | Kind::Networks => {
                 let names = text.split(',').map(str::trim);
                 let names = names.filter(|name| !name.is_empty());
                 Value::Array(names.map(Value::from).collect())
@@ -311,6 +313,11 @@ impl Key {
                 None => return Ok(()),
             },
             (Kind::Names, _) => "a list of names".to_string(),
+            (Kind::Networks, Value::Array(all)) => match all.iter().find(|it| !is_network(it)) {
+                Some(it) => return Err(format!("{} is not ADDRESS or ADDRESS/LENGTH", shown(it))),
+                None => return Ok(()),
+            },
+            (Kind::Networks, _) => "a list of addresses".to_string(),
             (Kind::Trackers, Value::Array(urls)) => {
                 return match urls.iter().find(|url| !is_tracker(url)) {
                     Some(url) => Err(format!("{} is not the URL of a tracker", shown(url))),
@@ -381,6 +388,10 @@ fn is_host(name: &Value) -> bool {
     matches!(name, Value::String(name) if !name.is_empty() && authority::split(name) == Ok((name, None)))
 }
 
+fn is_network(text: &Value) -> bool {
+    matches!(text, Value::String(text) if Network::parse(text).is_some())
+}
+
 fn is_tracker(url: &Value) -> bool {
     matches!(url, Value::String(url) if parse_list(url) == [url.as_str()])
 }
@@ -405,6 +416,8 @@ pub struct Settings {
     pub auth: Option<String>,
     /// Names to answer to without a password, besides those only a local network gives out.
     pub hosts: Vec<String>,
+    /// Believed when they say for whom they ask.
+    pub trusted_proxies: Vec<Network>,
     /// Whether the home network is told of the server.
     pub mdns: bool,
     /// What the server is called there.
@@ -523,6 +536,11 @@ impl Settings {
             tls,
             auth,
             hosts: list("hosts").unwrap_or_default(),
+            trusted_proxies: list("trusted_proxies")
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|text| Network::parse(text))
+                .collect(),
             mdns: is("mdns"),
             mdns_name: owned("mdns_name"),
             limits: Limits {

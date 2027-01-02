@@ -59,7 +59,7 @@ fn first<'a>(headers: &'a Headers, name: &str) -> Option<&'a [u8]> {
     all(headers, name).next()
 }
 
-fn all<'a>(headers: &'a Headers, name: &str) -> impl Iterator<Item = &'a [u8]> {
+fn all<'a>(headers: &'a Headers, name: &str) -> impl DoubleEndedIterator<Item = &'a [u8]> {
     headers
         .iter()
         .filter(move |(key, _)| key.eq_ignore_ascii_case(name))
@@ -73,7 +73,7 @@ impl Request {
     }
 
     /// Every value of a header, in order.
-    pub fn header_all(&self, name: &str) -> impl Iterator<Item = &[u8]> {
+    pub fn header_all(&self, name: &str) -> impl DoubleEndedIterator<Item = &[u8]> {
         all(&self.headers, name)
     }
 

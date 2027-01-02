@@ -1,4 +1,5 @@
-//! Who may ask for what: passwords, and the names a request may call this server by.
+//! Who may ask for what: passwords, the names a request may call this server by, and the proxies
+//! that are believed when they say who asks.
 
 use std::net::IpAddr;
 
@@ -97,6 +98,68 @@ pub fn is_foreign(request: &Request) -> bool {
     host.is_none_or(|host| !ours.any(|ours| ours.eq_ignore_ascii_case(host)))
 }
 
+/// The addresses whose first `length` bits are those of `start`. IPv4 is mapped to IPv6.
+pub struct Network {
+    start: u128,
+    length: u32,
+}
+
+impl Network {
+    /// Reads `ADDRESS` or `ADDRESS/LENGTH`.
+    pub fn parse(text: &str) -> Option<Network> {
+        let (ip, length) = match text.split_once('/') {
+            Some((ip, length)) => (ip, Some(authority::port(length)?.into())),
+            None => (text, None),
+        };
+        let ip = ip.parse::<IpAddr>().ok()?;
+        let most = if ip.is_ipv4() { 32 } else { 128 };
+        let length = length.unwrap_or(most);
+        (length <= most).then(|| Network {
+            start: mapped(ip),
+            length: 128 - most + length,
+        })
+    }
+
+    pub fn has(&self, ip: IpAddr) -> bool {
+        let differs = (self.start ^ mapped(ip)).checked_shr(128 - self.length);
+        differs.unwrap_or(0) == 0
+    }
+}
+
+fn mapped(ip: IpAddr) -> u128 {
+    let ip = match ip {
+        IpAddr::V4(ip) => ip.to_ipv6_mapped(),
+        IpAddr::V6(ip) => ip,
+    };
+    ip.to_bits()
+}
+
+/// Who asks over a connection from `ip`. Each proxy adds the address it was called from at the end
+/// of `X-Forwarded-For`, so it is read from there, and only for as long as it was a trusted proxy
+/// that wrote: anybody may have sent what stands before.
+pub fn client(ip: IpAddr, request: &Request, proxies: &[Network]) -> IpAddr {
+    let values = request.header_all("x-forwarded-for").rev();
+    let mut named = values.flat_map(|value| value.rsplit(|&byte| byte == b','));
+    let mut client = ip;
+    while proxies.iter().any(|proxy| proxy.has(client))
+        && let Some(next) = named.next()
+    {
+        match address(next) {
+            Some(next) => client = next,
+            None => return ip,
+        }
+    }
+    client
+}
+
+/// Reads an address, in brackets or not, with or without a port.
+fn address(text: &[u8]) -> Option<IpAddr> {
+    let text = std::str::from_utf8(text).ok()?.trim();
+    let bare = || authority::split(text).ok()?.0.parse().ok();
+    let ip = text.parse::<IpAddr>().ok().or_else(bare)?;
+    Some(ip.to_canonical())
+}
+
 pub fn base64(input: &[u8]) -> String {
     const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
@@ -176,6 +239,100 @@ mod tests {
         for (host, expected) in [("tv.example.:80", true), ("a.tv.example", false)] {
             let request = request(&format!("Host: {host}"));
             assert_eq!(is_ours(&request, &hosts), expected, "{host}");
+        }
+    }
+
+    fn networks(list: &str) -> Vec<Network> {
+        let all = list.split_whitespace().map(Network::parse);
+        all.collect::<Option<_>>().unwrap()
+    }
+
+    #[test]
+    fn networks_hold_their_addresses() {
+        for (network, inside, outside) in [
+            ("10.0.0.1", "10.0.0.1", "10.0.0.2"),
+            ("10.0.0.1", "::ffff:10.0.0.1", "::1"),
+            ("10.1.2.3/8", "10.255.0.1", "11.0.0.1"),
+            ("::ffff:10.0.0.0/104", "10.255.0.1", "11.0.0.1"),
+            ("0.0.0.0/0", "192.0.2.1", "2001:db8::1"),
+            ("2001:db8::/32", "2001:db8:1::1", "2001:db9::1"),
+            ("::1", "::1", "127.0.0.1"),
+        ] {
+            let network = Network::parse(network).unwrap();
+            assert!(network.has(inside.parse().unwrap()), "{inside}");
+            assert!(!network.has(outside.parse().unwrap()), "{outside}");
+        }
+        assert!(networks("::/0")[0].has("10.0.0.1".parse().unwrap()));
+        for wrong in [
+            "",
+            "nginx",
+            "10.0.0.0/33",
+            "10.0.0.0/",
+            "10.0.0.0/+8",
+            "::/129",
+            "10.0.0.1:80",
+            "[::1]",
+        ] {
+            assert!(Network::parse(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn only_trusted_proxies_say_who_asks() {
+        for (ip, header, expected) in [
+            // Not from a proxy.
+            ("192.0.2.1", "X-Forwarded-For: 198.51.100.1", "192.0.2.1"),
+            ("10.0.0.1", "A: b", "10.0.0.1"),
+            ("10.0.0.1", "X-Forwarded-For: 192.0.2.1", "192.0.2.1"),
+            // What the client wrote itself stands before.
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: 198.51.100.1, 192.0.2.1",
+                "192.0.2.1",
+            ),
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: 10.0.0.1, x,, 192.0.2.1",
+                "192.0.2.1",
+            ),
+            // Two proxies.
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: 198.51.100.1,192.0.2.1,fd00::2",
+                "192.0.2.1",
+            ),
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: 198.51.100.1, 192.0.2.1\r\nA: b\r\nx-forwarded-for:fd00::2",
+                "192.0.2.1",
+            ),
+            // A proxy asks for itself.
+            ("10.0.0.1", "X-Forwarded-For: fd00::3, fd00::2", "fd00::3"),
+            ("10.0.0.1", "X-Forwarded-For: 192.0.2.1:4711", "192.0.2.1"),
+            ("10.0.0.1", "X-Forwarded-For: 2001:db8::1", "2001:db8::1"),
+            ("10.0.0.1", "X-Forwarded-For: [2001:db8::1]", "2001:db8::1"),
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: [2001:db8::1]:4711",
+                "2001:db8::1",
+            ),
+            ("10.0.0.1", "X-Forwarded-For: ::ffff:192.0.2.1", "192.0.2.1"),
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: 198.51.100.1, unknown",
+                "10.0.0.1",
+            ),
+            (
+                "10.0.0.1",
+                "X-Forwarded-For: 198.51.100.1, x, fd00::2",
+                "10.0.0.1",
+            ),
+            ("10.0.0.1", "X-Forwarded-For: 192.0.2.1,", "10.0.0.1"),
+            ("10.0.0.1", "X-Forwarded-For:", "10.0.0.1"),
+        ] {
+            let proxies = networks("10.0.0.1 fd00::/8");
+            let client = client(ip.parse().unwrap(), &request(header), &proxies);
+            assert_eq!(client.to_string(), expected, "{ip} {header}");
         }
     }
 }

@@ -183,11 +183,11 @@ impl Connection {
     pub async fn run(&mut self, app: &Rc<App>) -> io::Result<()> {
         let mut patience = HEAD;
         while self.keep {
-            self.place.set_silent(true);
+            self.place.set_silent();
             let Some(request) = self.request(patience).await? else {
                 break;
             };
-            self.place.set_silent(false);
+            let has_place = self.place.set_asked(&request);
             // Else whoever came in time would stay after the address is closed to others.
             if !self.is_welcome() {
                 break;
@@ -212,7 +212,10 @@ impl Connection {
             }
             self.wish.clear();
             self.answered = (0, 0);
-            let done = api::answer(app, self, &request).await;
+            let done = match has_place {
+                true => api::answer(app, self, &request).await,
+                false => api::error(self, 503, "too many connections").await,
+            };
             let ((status, sent), wish) = (self.answered, &self.wish);
             let mut counters = app.counters.get();
             counters.count(&request.target, status, sent);
