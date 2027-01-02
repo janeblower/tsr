@@ -36,6 +36,12 @@ impl Rules {
     }
 }
 
+/// Some trackers name peers of IPv4 as `::ffff:a.b.c.d`. Each has one address here, the one that can
+/// be called without IPv6.
+pub fn plain(peer: SocketAddr) -> SocketAddr {
+    SocketAddr::new(peer.ip().to_canonical(), peer.port())
+}
+
 /// Who is behind an address, whatever the port. A customer of a provider has 2^64 addresses of
 /// IPv6. On a test stand all peers are at one address, and there it is the port that counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
