@@ -14,7 +14,7 @@ use sha1::{Digest, Sha1};
 use tsr_wire::peer::Block;
 use tsr_wire::torrent::{BLOCK, File, Info};
 
-use crate::cache::{Cache, Filled, PeerId, ReaderId, SLICES, Ticket, TorrentId};
+use crate::cache::{Cache, Filled, Goal, PeerId, ReaderId, SLICES, Ticket, TorrentId};
 use crate::schedule::{Order, Peer, Peers, Pieces, Schedule, Swarm};
 
 const B: u64 = BLOCK as u64;
@@ -336,6 +336,8 @@ impl World {
         }
         let mut owed = BTreeMap::new();
         for (&id, film) in &self.films {
+            let wronged = film.peers.iter().find(|(_, peer)| peer.wronged());
+            assert!(wronged.is_none(), "owes nothing: {wronged:?}");
             for (piece, life, begin) in film.peers.values().flat_map(Peer::owes) {
                 *owed.entry((id, piece, life, begin)).or_insert(0) += 1;
             }
@@ -737,6 +739,88 @@ fn a_peer_that_lets_us_in_again_is_asked_at_the_next_tick() {
     assert_eq!(owed(&world), 0);
     world.swarm().tick();
     assert!(owed(&world) > 0);
+}
+
+const ONLY: Block = Block {
+    index: 0,
+    begin: 0,
+    length: BLOCK - 5000,
+};
+
+/// It was asked for a block twice, and answers once another peer sends that as well.
+#[test]
+fn a_peer_that_has_answered_is_not_waited_for() {
+    let mut world = World::new(1, 1, 16, &[FAST; 2]);
+    let player = world.play(0);
+    world.stop(player);
+    world.play(0);
+    assert_eq!(world.schedule.orders.len(), 3, "asked, cancelled, asked");
+    assert!(world.swarm().begin(1, &ONLY).is_some());
+    assert!(world.swarm().begin(0, &ONLY).is_none());
+    world.swarm().finish(0, &ONLY, None);
+    assert_eq!(owed(&world), 0);
+}
+
+/// However much else it sends.
+#[test]
+fn what_a_peer_does_not_send_is_asked_of_another() {
+    let mut world = World::new(1, 1, 16, &[FAST; 2]);
+    let units = std::iter::once(0..world.info.length).collect();
+    let goal = Goal::new(&world.info, units, vec![false], vec![false]);
+    world.cache.pursue(TORRENT, goal);
+    world.plan();
+    assert_eq!(owed(&world), 1);
+    let other = Block {
+        begin: BLOCK,
+        ..ONLY
+    };
+    for _ in 0..101 {
+        world.now += 100 * MS;
+        world.swarm().finish(0, &other, None);
+        world.swarm().tick();
+    }
+    assert_eq!(world.peers[&1].owes().count(), 1);
+}
+
+/// The first has all the room as the others come, and the peers of each are slow.
+#[test]
+fn downloads_do_not_wait_for_each_other() {
+    let slow = Manner { rate: 300, ..FAST };
+    for sizes in [
+        &[1, 4][..],
+        &[4, 1],
+        &[4, 16],
+        &[8, 20],
+        &[4, 4, 4],
+        &[1, 4, 16],
+    ] {
+        let mut world = World::new(1, 1, 64, &[]);
+        for (film, &piece) in (2..).zip(sizes) {
+            world.insert(film, 800, piece, &[slow; 4]);
+            let info = Rc::clone(&world.films[&film].info);
+            let length = u64::from(info.piece_length);
+            let starts = (0..info.length).step_by(length as usize);
+            let units = starts.map(|at| at..(at + length).min(info.length));
+            let none = vec![false; info.pieces.len()];
+            let goal = Goal::new(&info, units.collect(), none.clone(), none);
+            world.cache.pursue(film, goal);
+            world.plan();
+            world.step();
+        }
+        // Alone each would take 11 seconds.
+        while world.cache.stores() {
+            world.step();
+            assert!(world.ticks < 12_000, "pieces of {sizes:?}");
+            for film in world.by_need() {
+                if let Ok(Some(unit)) = world.cache.next_write(film) {
+                    let piece = unit as u32;
+                    world.cache.written(film, unit, true);
+                    world.cache.set_readable(film, piece..piece + 1, true);
+                    world.plan();
+                }
+            }
+        }
+    }
 }
 
 /// A piece that is new to a peer is asked for at once. One it is known to have is not, even if it

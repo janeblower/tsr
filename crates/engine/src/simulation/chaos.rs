@@ -10,7 +10,7 @@ use std::thread;
 
 use super::*;
 use crate::Time;
-use crate::cache::{Goal, pieces_of};
+use crate::cache::pieces_of;
 use crate::quota::Quota;
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -444,9 +444,23 @@ impl Chaos {
 
     fn look(&mut self) {
         let now = self.world.now;
-        for (film, (peer, _)) in &self.honest {
-            let peers = &self.world.films[film].peers;
-            assert!(peers.contains_key(peer), "an honest peer was left");
+        for (film, &(id, _)) in &self.honest {
+            let film = &self.world.films[film];
+            let peer = film.peers.get(&id).expect("an honest peer was left");
+            let remote = &film.remotes[id as usize];
+            let sending = remote.sending.iter().map(|(block, ..)| *block);
+            let queued = remote.queue.iter().map(|(block, _)| *block);
+            let sent = remote.orders.iter().map(|(order, _)| order);
+            let orders = sent.chain(&film.schedule.orders);
+            let asked = orders.filter_map(|order| match order {
+                Order::Request(peer, block) if *peer == id => Some(*block),
+                _ => None,
+            });
+            let owed: BTreeSet<_> = sending.chain(queued).chain(asked).map(place).collect();
+            let forgotten = peer
+                .owes()
+                .find(|&(piece, _, begin)| !owed.contains(&(piece, begin)));
+            assert_eq!(forgotten, None, "an honest peer is waited for in vain");
         }
         for at in (0..self.world.players.len()).rev() {
             let player = &self.world.players[at];
@@ -500,6 +514,10 @@ impl Random {
     fn pick<'a, T>(&mut self, from: &'a [T]) -> &'a T {
         &from[self.below(from.len() as u64) as usize]
     }
+}
+
+fn place(block: Block) -> (u32, u32) {
+    (block.index, block.begin)
 }
 
 fn run(seed: u64) -> u64 {

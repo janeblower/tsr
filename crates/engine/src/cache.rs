@@ -1173,6 +1173,72 @@ mod tests {
     }
 
     #[test]
+    fn parts_that_share_a_piece_do_not_push_each_other_out() {
+        let mut cache = cache(100, 16);
+        let info = Rc::clone(&cache.torrents[&TORRENT].info);
+        let (length, end) = (u64::from(info.piece_length), info.length);
+        // Each part begins in the middle of the last piece of the one before.
+        let starts = (0..end).step_by(length as usize);
+        let parts: Rc<[_]> = starts
+            .map(|at| at.saturating_sub(length / 2)..at + length / 2)
+            .collect();
+        let saved = vec![false; parts.len()];
+        let reader = open(&mut cache, 80);
+        cache.pursue(TORRENT, Goal::new(&info, parts, saved, vec![false; 100]));
+        cache.plan(Instant::now());
+        cache.close(reader);
+        cache.plan(Instant::now());
+        let begun = held(&cache);
+        for _ in 0..3 {
+            cache.plan(Instant::now());
+            assert_eq!(held(&cache), begun);
+        }
+    }
+
+    #[test]
+    fn what_is_on_its_way_is_not_given_up_for_another_torrent() {
+        let mut cache = cache(100, 12);
+        pursue(&mut cache, 0..0);
+        assert_eq!(held(&cache), [0, 1, 2]);
+        // The parts of this one are larger, and its turn comes first.
+        let info = Rc::clone(&cache.torrents[&TORRENT].info);
+        let other = TORRENT + 1;
+        cache.insert(other, Rc::clone(&info));
+        let part = 8 * SLOT as u64;
+        let parts = (0..25).map(|at| at * part..(at + 1) * part).collect();
+        let goal = Goal::new(&info, parts, vec![false; 25], vec![false; 100]);
+        cache.pursue(other, goal);
+        pursue(&mut cache, 0..0);
+        assert_eq!(held(&cache), [0, 1, 2, 3]);
+        // Nobody sends any of it, and the other gets its turn.
+        for _ in 0..5 {
+            cache.measure();
+        }
+        cache.plan(Instant::now());
+        assert_eq!(cache.pieces(other).count(), 4);
+    }
+
+    #[test]
+    fn a_download_that_comes_gets_its_share_at_once() {
+        let mut cache = cache(100, 16);
+        pursue(&mut cache, 0..0);
+        assert_eq!(cache.kept.len(), 4);
+        let info = Rc::clone(&cache.torrents[&TORRENT].info);
+        let other = TORRENT + 1;
+        cache.insert(other, Rc::clone(&info));
+        let units = (0..100).map(|piece| {
+            let start = piece * 2 * SLOT as u64;
+            start..start + 2 * SLOT as u64
+        });
+        let goal = Goal::new(&info, units.collect(), vec![false; 100], vec![false; 100]);
+        cache.pursue(other, goal);
+        cache.plan(Instant::now());
+        let kept = cache.kept.iter().map(|key| (key.torrent, key.piece));
+        let both = [(TORRENT, 0), (TORRENT, 1), (other, 0), (other, 1)];
+        assert!(kept.eq(both));
+    }
+
+    #[test]
     fn readers_of_what_is_stored_take_no_room() {
         let mut cache = cache(100, 16);
         pursue(&mut cache, 0..50);

@@ -30,6 +30,8 @@ SETTINGS = {
 }
 # What the program takes besides the cache, in MiB.
 REST = 100
+# How long the server waits for the first byte of a request, in seconds.
+HEAD = 10
 
 
 class Bucket(http.server.BaseHTTPRequestHandler):
@@ -133,7 +135,7 @@ class Chaos:
         self.halves = set()
         # A liar spoils what players get before it is checked, and never what is stored.
         self.liars = seed % 2 * 2
-        self.calm = self.ended = False
+        self.calm = self.ended = self.lossy = False
         self.viewers = set()
         self.server = self.seeder = None
 
@@ -286,6 +288,7 @@ class Chaos:
 
     def network(self, how):
         self.say(f"network: {how or 'good'}")
+        self.lossy = "loss" in how
         subprocess.run(["tc", "qdisc", "del", "dev", "lo", "root"], stderr=subprocess.DEVNULL)
         if how:
             subprocess.check_call(["tc", "qdisc", "add", "dev", "lo", "root", "netem", "limit", "100000", *how.split()])
@@ -318,7 +321,14 @@ class Chaos:
 
     def check(self):
         """The lists and the settings are whole."""
-        told = self.told()
+        began = time.time()
+        try:
+            told = self.told()
+        except http.client.RemoteDisconnected:
+            # Of some requests every packet is lost until the server waits no longer.
+            if not self.lossy or time.time() - began < HEAD:
+                raise
+            told = self.told()
         for key in set(told) | set(self.may):
             value = told.get(key)
             # What the settings are at first is for the program to say.

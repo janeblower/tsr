@@ -11,6 +11,8 @@ const BESIDE: u32 = 4;
 const ALONE: u32 = 2;
 /// A torrent nobody has sent anything of for so many seconds lets others go first.
 const STALLED: u32 = 60;
+/// What was begun of one nobody has sent anything of for so many seconds may go for others.
+const QUIET: u32 = 5;
 
 /// What of a torrent is stored and what is to be.
 pub struct Goal {
@@ -25,7 +27,8 @@ pub struct Goal {
     writing: Option<usize>,
     /// Writing fails: nothing is fetched or held for it.
     paused: bool,
-    /// Blocks received, as many as were a second ago, and since how many seconds.
+    /// Blocks received, as many as were a second ago, and for how many seconds none has come though
+    /// there was room.
     received: u64,
     before: u64,
     idle: u32,
@@ -239,19 +242,34 @@ impl Cache {
         })
     }
 
-    /// The units to store next: those here, those begun, those after the readers, and the rest.
-    /// Not those the readers have fetched anyway.
+    /// The units not saved that some of is here, each with whether not all of it is and how many
+    /// slots it still has no place for: first those here, then those that lack the fewest. Else
+    /// units that share a piece would push each other out and never come to an end. Not those the
+    /// readers fetch anyway.
+    fn begun(&self, torrent: TorrentId, goal: &Goal) -> BTreeSet<(bool, u32, usize)> {
+        let mut begun = BTreeSet::new();
+        for (&key, _) in self.range(torrent, 0..u32::MAX) {
+            for unit in goal.unsaved(self.span(key)) {
+                let bytes = &goal.units[unit];
+                let absent = !self.is_here(torrent, bytes);
+                let pieces = pieces_of(bytes, self.piece_length(torrent));
+                let keys = pieces.map(|piece| Key { torrent, piece });
+                if !absent || !keys.clone().all(|key| self.is_ahead(key)) {
+                    let lacks = keys.map(|key| self.need(key, &(0..u64::MAX))).sum();
+                    begun.insert((absent, lacks, unit));
+                }
+            }
+        }
+        begun
+    }
+
+    /// The units to store next: those begun, those after the readers, and the rest.
     fn next_units<'a>(
         &'a self,
         torrent: TorrentId,
         goal: &'a Goal,
+        begun: BTreeSet<(bool, u32, usize)>,
     ) -> impl Iterator<Item = usize> + use<'a> {
-        let mut begun = BTreeSet::new();
-        for (&key, _) in self.range(torrent, 0..u32::MAX) {
-            for unit in goal.unsaved(self.span(key)) {
-                begun.insert((!self.is_here(torrent, &goal.units[unit]), unit));
-            }
-        }
         let is_ahead = move |unit: usize| {
             let mut pieces = pieces_of(&goal.units[unit], self.piece_length(torrent));
             pieces.all(|piece| self.is_ahead(Key { torrent, piece }))
@@ -262,46 +280,72 @@ impl Cache {
         });
         let rest = (from..goal.units.len()).chain(0..from);
         let rest = rest.filter(move |&unit| !goal.saved[unit] && !is_ahead(unit));
-        let begun = begun.into_iter();
-        let begun = begun.filter(move |&(absent, unit)| !absent || !is_ahead(unit));
-        begun.map(|(_, unit)| unit).chain(rest)
+        begun.into_iter().map(|(.., unit)| unit).chain(rest)
     }
 
-    /// Chooses the pieces fetched and held to be stored, the torrents taking turns.
-    pub(super) fn keep(&mut self, mut left: u32) {
-        let mut kept = BTreeSet::new();
+    /// Chooses the pieces fetched and held to be stored, in so many slots. The torrent that has the
+    /// least goes first, but what is on its way for others is given up only as far as it is more
+    /// than their share.
+    pub(super) fn keep(&mut self, room: u32) {
         let mut goals: Vec<_> = self.goals().collect();
         goals.sort_by_key(|(_, goal)| goal.turn);
+        let largest: u64 = goals.iter().map(|(_, goal)| u64::from(goal.largest)).sum();
+        // None if there is not even room for a part of each.
+        let share = (largest <= room.into()).then(|| room / (goals.len() as u32).max(1));
         let pieces = |torrent, unit: &Range<u64>| {
             let pieces = pieces_of(unit, self.piece_length(torrent));
             pieces.map(move |piece| Key { torrent, piece })
         };
+        let mut kept = BTreeSet::new();
+        let mut writing = Vec::new();
         for &(torrent, goal) in &goals {
-            if let Some(unit) = goal.writing {
-                kept.extend(pieces(torrent, &goal.units[unit]));
-            }
+            let unit = goal.writing.map(|unit| pieces(torrent, &goal.units[unit]));
+            let keys: Vec<Key> = unit.into_iter().flatten().collect();
+            writing.push(keys.iter().map(|&key| self.slots_of(key)).sum::<u32>());
+            kept.extend(keys);
         }
-        let taken: u32 = kept.iter().map(|&key| self.slots_of(key)).sum();
-        left = left.saturating_sub(taken);
-        let turns = goals.into_iter();
-        let mut turns: Vec<_> = turns
-            .map(|(torrent, goal)| (torrent, goal, self.next_units(torrent, goal)))
-            .collect();
-        while !turns.is_empty() {
-            turns.retain_mut(|(torrent, goal, units)| {
-                let Some(unit) = units.next() else {
-                    return false;
-                };
-                let more = pieces(*torrent, &goal.units[unit]).filter(|key| !kept.contains(key));
-                let more: Vec<Key> = more.collect();
-                let slots: u32 = more.iter().map(|&key| self.slots_of(key)).sum();
-                if slots > left {
-                    return false;
+        let mut left = room.saturating_sub(writing.iter().sum());
+        // An error if it takes more slots than there are, or than `most`.
+        let mut take = |turn: usize, unit: usize, most: u32| {
+            let (torrent, goal) = goals[turn];
+            let more = pieces(torrent, &goal.units[unit]).filter(|key| !kept.contains(key));
+            let more: Vec<Key> = more.collect();
+            let slots: u32 = more.iter().map(|&key| self.slots_of(key)).sum();
+            if slots > most.min(left) {
+                return Err(slots);
+            }
+            left -= slots;
+            kept.extend(more);
+            Ok(slots)
+        };
+        let mut turns = Vec::new();
+        let mut going = Vec::new();
+        for (turn, &(torrent, goal)) in goals.iter().enumerate() {
+            let begun = self.begun(torrent, goal);
+            let placed = begun.iter().take_while(|&&(_, lacks, _)| lacks == 0);
+            let placed = placed.filter(|(absent, ..)| !absent || goal.idle < QUIET);
+            let placed = (0..).zip(placed);
+            going.extend(placed.map(|(at, &(absent, _, unit))| (absent, at, turn, unit)));
+            turns.push((writing[turn], turn, self.next_units(torrent, goal, begun)));
+        }
+        going.sort_unstable();
+        for (absent, _, turn, unit) in going {
+            let taken = &mut turns[turn].0;
+            let share = share.filter(|_| absent).unwrap_or(u32::MAX);
+            *taken += take(turn, unit, share.saturating_sub(*taken)).unwrap_or(0);
+        }
+        while let Some(at) = (0..turns.len()).min_by_key(|&at| (turns[at].0, turns[at].1)) {
+            let (taken, turn, units) = &mut turns[at];
+            match units.next().map(|unit| take(*turn, unit, u32::MAX)) {
+                Some(Ok(slots)) => *taken += slots,
+                // It waits for that room, or others with smaller parts would always be there first.
+                Some(Err(slots))
+                    if share.is_some_and(|share| *taken == 0 || *taken + slots <= share) =>
+                {
+                    break;
                 }
-                left -= slots;
-                kept.extend(more);
-                true
-            });
+                _ => _ = turns.swap_remove(at),
+            }
         }
         drop(turns);
         self.kept = kept;
@@ -370,16 +414,21 @@ impl Cache {
     /// Has a torrent whose peers send nothing let others go first. To be called once in every
     /// second.
     pub(super) fn rotate(&mut self) {
-        let contents = self.torrents.values_mut();
-        let goals = contents.filter_map(|contents| contents.goal.as_mut());
-        let mut goals: Vec<&mut Goal> = goals.filter(|goal| goal.is_active()).collect();
-        for goal in &mut goals {
-            let before = std::mem::replace(&mut goal.before, goal.received);
-            goal.idle = match before == goal.received {
-                true => goal.idle + 1,
-                false => 0,
-            };
-        }
+        let kept: BTreeSet<_> = self.kept.iter().map(|key| key.torrent).collect();
+        let contents = self.torrents.iter_mut();
+        let goals = contents.filter_map(|(id, contents)| Some((id, contents.goal.as_mut()?)));
+        let goals = goals.filter(|(_, goal)| goal.is_active());
+        let mut goals: Vec<_> = goals
+            .map(|(id, goal)| {
+                let before = std::mem::replace(&mut goal.before, goal.received);
+                // One that has no room is not to blame.
+                goal.idle = match before == goal.received && kept.contains(id) {
+                    true => goal.idle + 1,
+                    false => 0,
+                };
+                goal
+            })
+            .collect();
         let others = goals.len() > 1;
         let first = goals.iter_mut().min_by_key(|goal| goal.turn);
         if let Some(first) = first.filter(|first| others && first.idle > STALLED) {
