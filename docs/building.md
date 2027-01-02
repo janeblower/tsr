@@ -86,5 +86,5 @@ cargo test --workspace --locked -- --include-ignored
 Фаззинг разборщиков: `libs/wire/fuzz/run.sh 60` и `libs/utp/fuzz/run.sh 60` (нужны `cargo-fuzz` и nightly).
 Все цели `wire` сразу занимают около 10 ГБ памяти; если её меньше, назовите несколько: `libs/wire/fuzz/run.sh 60 peer magnet`.
 
-Обмен по uTP с libtorrent в Docker: `libs/utp/interop/run.sh`. Стенд для сравнения с TorrServer - в
-[tests/bench](../tests/bench/README.md).
+Обмен по uTP с libtorrent в Docker: `libs/utp/interop/run.sh`. Стенд для сравнения с TorrServer и проверки
+сбоями - в [tests/bench](../tests/bench/README.md).
